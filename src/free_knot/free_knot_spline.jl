@@ -1,3 +1,5 @@
+import GeometricSolvers
+
 @doc raw"""
     FreeKnotSpline(S; quadrature = QuadratureRules.GaussLegendreQuadrature(4),
         descent_iterations = 100, newton_iterations = 50)
@@ -43,6 +45,12 @@ stationary too. Each step therefore runs four stages:
    ``\tau_i = \sum_{j \le i} e^{\varphi_j} / \sum_{j \le S+1} e^{\varphi_j}``, so they stay ordered
    and inside ``(0, 1)``.
 4. Newton on the full system from that point. This also frees ``q(1)``.
+
+The Newton solves of stages 1, 2 and 4 are `GeometricSolvers.Newton` with the truncated SVD.
+Each succeeds when the max norm of the residual is at most the tolerance of the step, or on the
+step-size and rate tests of the default `GeometricSolvers.Options`, which can end it above that
+tolerance. A solve that ends otherwise is accepted when its best iterate has a max-norm residual
+of at most ``10^4`` times the tolerance.
 
 For a short step the action with fixed endpoints is a minimum in the trajectory, so stage 3 is
 a descent towards the best spline and cannot settle on a collapsed point, which lies level with
@@ -207,24 +215,25 @@ end
 """
     dense_newton(F, x, tol, iterations)
 
-Newton on `F = 0` from `x`, with a ForwardDiff Jacobian and a column-pivoted QR. It stops when
-`|F|∞ ≤ tol`, or at the round-off floor: once `|F|∞ ≤ 10⁴ tol`, a step that does not halve it
-ends the solve. `nothing` if neither happens within `iterations`.
+Newton on the square system `F = 0` from `x`, by `GeometricSolvers.Newton` with the truncated
+SVD, so that a rank-deficient Jacobian takes the minimum-norm step. The solve succeeds when
+`|F|∞ ≤ tol`, and also on the step-size and rate tests of the default `GeometricSolvers.Options`,
+which can end it above `tol` once the iterate stops moving. Otherwise it ends after `iterations`
+steps, or at an earlier stop such as a stall, on the iterate of the smallest `|F|₂` that it met.
+The iterate of the solve is returned when the solve succeeds, or when its `|F|∞` is at most
+`10⁴ tol`, the round-off floor of a step; `nothing` otherwise. A NaN or negative `tol` returns
+`nothing`, and a negative `iterations` acts as `0`.
 """
 function dense_newton(F, x, tol, iterations)
-    r = F(x)
-    ρ = maximum(abs, r)
-    for _ in 1:iterations
-        isfinite(ρ) || return nothing
-        ρ ≤ tol && return x
-        J = ForwardDiff.jacobian!(similar(r, length(r), length(x)), F, x)
-        xnew = x - qr(J, ColumnNorm()) \ r
-        rnew = F(xnew)
-        ρnew = maximum(abs, rnew)
-        ρ ≤ 10_000 * tol && !(ρnew < ρ / 2) && return ρnew < ρ ? xnew : x
-        x, r, ρ = xnew, rnew, ρnew
-    end
-    ρ ≤ tol ? x : nothing
+    tol ≥ 0 || return nothing
+    problem = GeometricSolvers.NonlinearProblem((r, y, p) -> copyto!(r, F(y)))
+    method = GeometricSolvers.Newton(;
+        linsolve = GeometricSolvers.SVDFactorization(), best = true)
+    options = GeometricSolvers.Options(eltype(x); f_abstol = tol, f_reltol = 0,
+        norm = GeometricSolvers.MaxNorm(), max_iterations = max(iterations, 0))
+    y, status = GeometricSolvers.solve(problem, copy(x), method, nothing; options)
+    status.code === GeometricSolvers.SUCCESS || maximum(abs, F(y)) ≤ 10_000 * tol ? y :
+    nothing
 end
 
 """

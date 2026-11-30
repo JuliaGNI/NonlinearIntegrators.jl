@@ -15,9 +15,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GeometricBase.interface_violations` for `GeometricMethod`, which the new test below calls.
   `GeometricBase` 0.15.4 already has `interface_violations`; 0.15.5 is the release whose contract
   lets `order` on a method type answer a string, and the test checks that contract.
+- **The Newton solve of `FreeKnotSpline` is a `GeometricSolvers.solve`, and Julia 1.13 is the
+  floor.** `dense_newton`, the solve of stages 1, 2 and 4 of every step, is now one
+  `GeometricSolvers.solve` with `Newton(; linsolve = SVDFactorization(), best = true)` and
+  `Options(f_abstol = tol, f_reltol = 0, norm = MaxNorm(), max_iterations = max(iterations, 0))`,
+  in place of the hand-written Newton with a ForwardDiff Jacobian and a column-pivoted QR. It
+  returns the iterate when the solve ends `SUCCESS`, or when the max norm of the residual at the
+  returned (best) iterate is at most `10_000 * tol`, the round-off floor of a step; otherwise it
+  returns `nothing`. As before, a NaN or negative `tol` returns `nothing` and a negative
+  `iterations` takes no step, so a non-finite state still ends in the step's own error. The step
+  tolerance, the three call sites, `reduced_derivatives`, `descend_knots`, `knots_from_gaps` and
+  the error messages do not change. Three effects reach a caller:
+  - a solve that ends at its iteration cap above `tol` returns its best iterate, the one of the
+    smallest `|F|₂` of the whole solve, when that lies under the floor; before, it returned
+    `nothing`, or, once a step from under the floor did not halve `|F|∞`, the better of that
+    step's two iterates (on `x² + 1` from `0.5` with `tol = 1.5e-4`, the start `0.5`);
+  - the step-size and rate tests of the default `Options` end a solve `SUCCESS` once its iterate
+    stops moving, also above `tol`, and that iterate is returned: on `1e30 (x² − 2)` from `1` with
+    `tol = 1e-12`, the root `√2` at `|F|∞ = 4.4e14`, where the hand-written Newton returned
+    `nothing`;
+  - with `iterations = 0`, a start whose max-norm residual is in `(tol, 10⁴ tol]` is accepted. No
+    caller passes 0.
+
+  In `Project.toml`, `GeometricSolvers` is a new dependency, with `[compat]` `0.1`, and the `julia`
+  floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. An
+  environment on Julia 1.12 cannot install this release. The `ForwardDiff` floor goes from `1` to
+  `1.4`, the floor that GeometricSolvers 0.1.0 requires. `SimpleSolvers` stays: the network
+  integrators use it. In `test/Project.toml`, the `JET` bound goes from `0.10.1, 0.11, 0.12` to
+  `0.12`, because the General registry registers JET 0.10 and 0.11 for `julia = "1.12"` only, so
+  on Julia 1.13 only 0.12 resolves; the test environment of this release cannot hold an older JET.
 
 ### Tests
 
+- **The testset `dense_newton` covers the new stop rules.** In
+  `test/free_knot/free_knot_spline_unit.jl`, it gains tests of the best iterate under the floor,
+  the inclusive edge of the floor, the max norm of the floor in two dimensions, the max-norm stop,
+  the absolute stop, a rank-deficient consistent system (the root is the minimum-norm one), a
+  non-finite residual, a NaN, negative, zero or infinite `tol`, a negative `iterations` from the
+  root and off it, and that the start is not mutated.
 - **Each method type of the package keeps the contract of `AbstractMethod`.** The new file
   `test/quality/interface.jl`, in the group `core`, checks
   `isempty(GeometricBase.interface_violations(m))` on one instance of each of the seven method

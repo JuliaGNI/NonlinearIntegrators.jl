@@ -101,6 +101,23 @@
 - kind: upstream
 - found: 2026-09-28
 
+### K41 · `dense_newton` of `FreeKnotSpline` fails on a `BigFloat` iterate in GeometricSolvers 0.1.0.
+
+- location: `src/free_knot/free_knot_spline.jl:227`
+- evidence: `dense_newton(x -> x .^ 2 .- 2, BigFloat[1], 1e-60, 50)` raises `UndefRefError` in
+  `jacobian!!` of `GeometricSolvers.ChunkedForwardDiff` (`chunked.jl:115`), the forward-mode
+  Jacobian that the solve computes. The hand-written Newton that `dense_newton` replaces returned
+  `√2` in `BigFloat` there, with `|x² − 2| = 1.7e-77`. The three stages of a step build the
+  iterate of `dense_newton` from the problem's state, so a problem with a `BigFloat` state passes
+  it a `BigFloat` iterate. A `FreeKnotSpline` step on a `BigFloat` state fails without this
+  defect too: with the hand-written Newton, stage 1 completes and stage 3 raises
+  `MethodError: no method matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}; alg::RobustRepresentations, …)`
+  at `eigen` in `descend_knots`. The `UndefRefError` ends such a step in stage 1 instead. Only a
+  direct call of `dense_newton` loses a result. No test of `FreeKnotSpline` runs a type other
+  than `Float64`.
+- kind: upstream
+- found: 2026-11-30
+
 ## Training loops and losses
 
 All of these predate the move to GeometricOptimizers; none is a regression.
