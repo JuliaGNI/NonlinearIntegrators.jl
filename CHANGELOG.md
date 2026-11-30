@@ -5,14 +5,107 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — targeting 0.5.0
+## [Unreleased]
+
+### Tests
+
+- **The test-only dependencies have lower bounds that the suite passes at on Julia 1.12.** The
+  Downgrade job resolves `Project.toml` and `test/Project.toml` together at their lower bounds and
+  runs the suite there, and a test dependency without a `[compat]` entry resolves to its oldest
+  release. In `test/Project.toml`:
+  - `JLD2` gets `0.4.55, 0.5.12 - 0.6`. Without an entry it resolves to 0.4.28, which fails to
+    precompile on Julia 1.12. The releases excluded below 0.4.55 and 0.5.12 that were tried fail
+    to precompile or deadlock in `load`, so `scripts/archives.jl` cannot write and read an archive.
+  - `SafeTestsets` gets `0.1`, the release the suite runs with.
+  - `Aqua` goes from `0.8` to `0.8.18`. 0.8.17 is the first release whose persistent-tasks check
+    gives its precompilation subprocess the versions that the test process has loaded. Earlier
+    releases resolve the subprocess's environment anew: at the lower bounds it then gets newer
+    versions, such as `ForwardDiff` 1.4.7 against the loaded 1.0.0, and in the Downgrade job it
+    failed to load them ("done.log was not created, but precompilation exited"). With 0.8.0 that
+    subprocess also cannot load `Pkg` under `Pkg.test`, because `@stdlib` is not on its load path.
+    0.8.17 in turn errors in the Downgrade job, whose manifest lists `ChangesOfVariables`, a weak
+    dependency of `LogExpFunctions` 0.3.29, in its `[deps]`: "Unable to locate
+    `ChangesOfVariables`". 0.8.18 is the first release that passes there.
+  - `JET` goes from `0.10` to `0.10.1`. 0.10.0 throws "unhandled LimitedAccuracy" in its
+    captured-variable pass on the `ShallowNetAutodiff` cases of `test/quality/jet.jl`.
+  - `BFloat16s` goes from `0.6` to `0.6.1`. 0.6.0 uses the native `bfloat` type on aarch64 with
+    LLVM 18, and LLVM aborts on `-(::BFloat16)` in the `network_inputs` testset.
+
+## [0.5.1] — 2026-11-02
+
+### Fixed
+
+- **`DenseNet`'s seeding fits train at the precision of the integrator** (K37 of
+  `KNOWN_ISSUES.md`, relates to #135). `densenet_training_fit` and `densenet_lsgd_fit` built their
+  network with `NeuralNetwork(NN)`, which draws `Float64` parameters, so at `Float32` the fit ran
+  in `Float64` and only its result was converted. They now build it at the element type of the
+  network inputs, which is the integrator's. The element-type assertion of
+  `test/nvi/densenet.jl` passes at `Float32`, where it was `@test_broken`.
+- **The network integrators can be built at `BFloat16`.** The shared constructor built the
+  `extrapolation_substep + 1` warm-start nodes as the step range
+  `zero(T):(one(T) / n):one(T)`, whose length depends on the round-off of its step. At `BFloat16`
+  that range raises `rem not defined for BFloat16` with BFloat16s alone, and where the type has a
+  `rem` and an `Integer` conversion it has the wrong length at many `n`, so every `ShallowNet`,
+  `ShallowNetAutodiff`, their reversible variants and `DenseNet` failed in the constructor. The
+  nodes are now `range(zero(T), one(T); length = n + 1)`, which has `n + 1` nodes from 0 to 1 at
+  every element type; at `Float16`, `Float32` and `Float64` they are bit-identical to before.
+  `extrapolation_substep = 0` now raises an `ArgumentError` in the constructor (one node cannot
+  span 0 to 1), where it built a single `NaN` node.
+  `test/integration/methods_smoke.jl` checks the nodes at those three types and at `BFloat16`,
+  where the old constructor fails; `BFloat16s` is a new test-only dependency for it.
+
+### Tests
+
+- **A test counts the `ParameterLayout`s that `DenseNet`'s `components!` builds, and asserts none**
+  (K38). Building a layout per evaluation gives the same values as reading the cached one, so no
+  coefficient test could tell them apart. The test adds a counting method of `parameterlayout` for
+  the type of the cached parameters for one testset, and deletes it after.
+- **A test reaches the early exit of the `Adam` seeding fit** (K39). A network of the basis' layer
+  shapes with `zero` activations has zero output and zero gradient, so with labels of `1e-9` the
+  loss stays below the threshold of `5e-8` and the fit stops after one pass.
+
+## [0.5.0] — 2026-11-01
 
 The package can plot its own integrators, and the experiment suite that drives them lives in this
 repository. It had no `ext/` directory and no `[weakdeps]` at all until now, so every figure ever
 made from a `VISE` or `ShallowNet` run was made by a script carrying its own Makie code — and those
 scripts sat in a talk directory, all carrying much the same code.
 
+### Breaking
+
+- **Julia 1.12 is the floor**, from 1.11 (see *Changed*). A caller on Julia 1.11 can no longer
+  install this version.
+- **The dependency set moves to `GeometricBase` 0.15 and the releases built on it** (see *Changed*
+  for the table): `GeometricOptimizers` 0.9, `NeuralNetworkParameters` 0.5, `AbstractNeuralNetworks`
+  0.9.1, `SymbolicNeuralNetworks` 0.9, `SimpleSolvers` 0.14.2, `GeometricSolutions` 0.6.7. An
+  environment that holds an older release of any of them does not resolve this version.
+- **The internal helpers `flatten_params` and `flatten_params!` are gone**; a caller that reached
+  them qualified uses `NeuralNetworkParameters.flatten` and `flatten!` (see *Changed*). No exported
+  name is removed or renamed; `FreeKnotSpline` is new.
+
 ### Added
+
+- **`FreeKnotSpline(S)`, a variational integrator on a cubic spline with `S` free knots per
+  step.** The ansatz is an explicit cubic plus `S` truncated cubics `cᵢ(t − τᵢ)₊³` with shared
+  knots, and the action is integrated with Gauss 4 on each piece between knots. This is the
+  shallow ReLU³ network without its three rank deficiencies (the scaling gauge, the collapse onto
+  a cubic, and quadrature on the whole step). Plain Newton reaches its accurate stationary point
+  only from uniform knots, so each step solves the cubic step, minimises the action with fixed
+  endpoints over the knots, and finishes with Newton on the full system. After that solve the
+  step raises an error if a knot ends closer than `1e-3` to a neighbour or to an end of the
+  step, since the knots have then merged or left it. The descent accepts a step on Armijo or,
+  where the reduced Hessian is positive definite, when the reduced gradient halves: near a zero of
+  `q` the gain of the knots is below the round-off of the action, and with Armijo alone a step
+  collapsed onto the cubic.
+
+  On the harmonic oscillator at `h = 0.5`, `S = 4`, the endpoint error is `9.6e-14` after one
+  step, against `5.9e-10` for the cubic step, and the energy error is at most `3.2e-13` over 200
+  steps. On the pendulum the first step's error is `9.2e-14`. In the prototype, the descent
+  reached the same point from the uniform knots and from the raw, normalised and orthogonal
+  greedy seeds in 48 of 48 cases, and plain Newton in 8. Each step allocates and runs nested
+  ForwardDiff (12 ms per step in the 200-step oscillator run), and the step does not use the
+  framework's nonlinear solver. New manual page "Free-Knot Spline
+  Integrator"; scripts `free_knot_descent.jl` and `free_knot_spline_study.jl`.
 
 - **`ext/NonlinearIntegratorsPlots.jl`, this package's first extension**, on a `Makie` weakdep.
   **Two** plot functions and a theme, in a `NonlinearIntegrators.Diagnostics` submodule:
@@ -31,26 +124,12 @@ scripts sat in a talk directory, all carrying much the same code.
   `plot_convergence` draws one series against one slope, which cannot show a neural family against a
   polynomial one.
 
-  **The one exception, found by the test written to assert the opposite.**
-  `GeometricProblems.Diagnostics.plot_energy_error` and `plot_invariant_error` cannot compute the
-  energy of a *partitioned or implicit* solution, which is every solution this package produces, so
-  the invariant error is **not** reused — `plot_solution` computes it from `q` and `p` itself, and
-  `relative_invariant_error` is exported for callers who want the number.
-
-  `_invariant_error` branches on `sol isa Union{SolutionPODE, SolutionPDAE}` to decide whether to
-  pass `p`, and that test is `false` for a `GeometricSolution` of a `LODEProblem` even though
-  `SolutionPODE`'s definition names `LODEProblem`: the alias binds `probType` both as a parameter
-  and in its `where` clause, so the constraint does not apply as it reads. Verified —
-  `sol isa SolutionPODE` is `false` while `typeof(sol.problem) <: LODEProblem` is `true`. The
-  `q`-only branch is always taken and a Hamiltonian expecting `(t, q, p, params)` is called with
-  three arguments; on the harmonic oscillator that reaches the three-argument method, which expects
-  `q = [q, v]`, and raises `BoundsError`. A problem whose three-argument Hamiltonian happened to
-  accept a one-dof `q` would return a **silently wrong** energy instead.
-
-  Measured on GeometricProblems 0.8.3 / GeometricSolutions 0.6.5, and held by a `@test_broken` plus
-  an assertion pinning the cause, so a fix upstream flips the test rather than passing unnoticed.
-
-  A second, independent trap in the same place, which would still bite after that is fixed: a
+  `plot_solution` computes the relative invariant error from `q` and `p` itself, and
+  `relative_invariant_error` is exported for callers who want the number. A single solution's
+  invariant error over time is `GeometricProblems.Diagnostics.plot_energy_error`, which works on
+  the solution of a `LODEProblem` from GeometricSolutions 0.6.7 on: before that release no solution
+  matched `SolutionPODE`, so `plot_energy_error` called a Hamiltonian expecting `(t, q, p, params)`
+  without `p` ([#117](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/117)). A
   `lodeproblem` built by `EulerLagrange` carries `NullInvariants`, so there is no `:h` key and the
   Hamiltonian has to be passed as `energy = <function>`.
 
@@ -159,6 +238,68 @@ scripts sat in a talk directory, all carrying much the same code.
 
 ### Changed
 
+- **Julia 1.12 is the floor** (`[compat] julia = "1.12"`, from 1.11). A compat-only change for
+  callers on 1.12 and later; nothing in the package's code changes. The reason is the test
+  dependency JET: from 0.10 it requires Julia 1.12, so on a Dependabot pull request, where CI
+  resolves the newest compatible versions, the `Julia min` jobs on 1.11 could not install the
+  test environment at all, and every bump went red on a required check. JET 0.9, the last for
+  1.11, also reported runtime dispatch in `residual!` that 0.12 does not
+  ([#121](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/121)), so the JET gate is
+  gone. The Aqua version gate, which had no reason of its own, is gone too
+  ([#119](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/119)).
+
+- **`[compat]` for `GeometricSolutions` is `0.6.7`**, from `0.6`. A compat-only change: 0.6.7 is
+  the release in which the solution of a `LODEProblem` is a `SolutionPODE`, so
+  `GeometricProblems.Diagnostics.plot_energy_error` passes `p` to the invariant for every solution
+  this package produces. `test/plots.jl` asserts both
+  ([#117](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/117)).
+
+- **The package moves to `GeometricBase` 0.15 and the releases built on it**, in one step,
+  because the registry admits no smaller one: `GeometricSolutions` 0.6.7 needs `GeometricBase`
+  0.15, `GeometricOptimizers` 0.7 and 0.8 cap it at 0.14, and `GeometricOptimizers` 0.9 needs
+  `NeuralNetworkParameters` 0.5, which `SymbolicNeuralNetworks` 0.8 and `AbstractNeuralNetworks`
+  0.8 exclude. The `[compat]` entries:
+
+  | package | from | to |
+  |:--|:--|:--|
+  | `AbstractNeuralNetworks` | `0.8` | `0.9.1` |
+  | `CompactBasisFunctions` | `0.3, 0.4` | `0.4.2` |
+  | `GeometricBase` | `0.14.9` | `0.15` |
+  | `GeometricEquations` | `0.21` | `0.21.5` |
+  | `GeometricIntegratorsBase` | `0.6.3` | `0.6.9` |
+  | `GeometricOptimizers` | `0.7` | `0.9` |
+  | `NeuralNetworkParameters` | `0.3` | `0.5` |
+  | `QuadratureRules` | `0.2` | `0.2.2` |
+  | `SimpleSolvers` | `0.13.3` | `0.14.2` |
+  | `StaticArrays` | `1` | `1.9.13` |
+  | `SymbolicNeuralNetworks` | `0.8` | `0.9` |
+  | `GeometricProblems` (test only) | `0.8` | `0.9.1` |
+  | `GeometricIntegrators` (`scripts/` only) | `0.18.4` | `0.18.6` |
+
+  `CompactBasisFunctions`, `GeometricEquations`, `GeometricIntegratorsBase` and `QuadratureRules`
+  move only to their first release that admits `GeometricBase` 0.15, so that each floor can be
+  installed. `StaticArrays` moves to 1.9.13, the lowest release that the rest of the dependency
+  set admits, which is what the `Downgrade` job resolves.
+
+  Two call sites change with them, and neither changes a result. `GeometricOptimizers.Adam` and
+  `DecayingStatic` take no element type any more, because the `Optimizer` converts them to the
+  element type of the parameters; the `ShallowNet` and `DenseNet` `TrainingMethod` seeding loops
+  now build `Adam()` and `DecayingStatic(; η₁, η₂, n)`. A `NetworkParameters` has one element type
+  from `NeuralNetworkParameters` 0.5 on, so the `DenseNet` `LSGD` loss converts the fixed `L3`
+  layer to the element type of the `ForwardDiff` iterate before it builds the set.
+
+- **Four test files moved off the top level of `test/`**, because the test convention keeps a test
+  file there only where it mirrors `src/<name>.jl`. `test/plots_tests.jl` tests `src/plots.jl` and
+  is now `test/plots.jl`. The other three reach source files in more than one directory, or none
+  under `src/`, so they are now under `test/integration/`: `test/bases_smoke.jl` and
+  `test/methods_smoke.jl` (`src/methods.jl`, `src/nvi/`, `src/oga/`, `src/vise/`) are
+  `test/integration/bases_smoke.jl` and `test/integration/methods_smoke.jl`, and
+  `test/scripts_archives_tests.jl` (`scripts/archives.jl`) is
+  `test/integration/scripts_archives_tests.jl`.
+
+- **CI uploads coverage from the `Julia 1 - ubuntu-latest` job instead of `Julia min`**, and a test
+  job saves the Julia cache only when it succeeds.
+
 - **The Newton solve of every network integrator now uses a rank-revealing linear solver**, so a
   rank-deficient Jacobian is solved rather than reported —
   [#98](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/98).
@@ -186,32 +327,24 @@ scripts sat in a talk directory, all carrying much the same code.
   solved. Solver methods that do not solve a linear system — `Picard` among them — are built with
   the caller's options unchanged and receive no `linear_solver_method`.
 
-  ⚠️ **`Float16` is excluded and is still exposed to #98.** Both rank-revealing methods are
-  LAPACK-backed, so they accept only `Float32`, `Float64`, `ComplexF32` and `ComplexF64` and
-  refuse anything else by name. The default is therefore added only for a BLAS element type, and
-  half precision keeps the generic `LU` that `SimpleSolvers.default_linear_solver_method` picks
-  for it. Offering it unconditionally instead replaced #98 at `Float16` with an `ArgumentError`
-  raised before the first step — caught by the dictionary regression test, which asserts that the
-  only failures reachable there are the two documented ones. This is a narrower gap than it
-  sounds, since that test already records that whether the Newton solve converges at half
-  precision is not a contract; but it is a gap, and closing it needs a rank-revealing method that
-  does not go through LAPACK.
+  **`Float16` gets the same default.** `SimpleSolvers.PivotedQR` is the pure-Julia
+  Businger–Golub QR from SimpleSolvers 0.14 on, which accepts any `AbstractFloat`, so the
+  half-precision Newton solve no longer falls back to an LU and is no longer exposed to the
+  `SingularException` of #98. Whether the Newton solve converges at half precision is still not a
+  contract; the dictionary regression test records that.
 
   ⚠️ **Two different `PivotedQR`s.** This package exports one of its own — the `OGAFit` that
   truncates the Gram solve of a greedy dictionary fit. Under `using NonlinearIntegrators` the
   unqualified name is that one, so the linear solver is always written
   `SimpleSolvers.PivotedQR` here, and a caller overriding the option has to write it out too.
 
-- **`[compat]` for `SimpleSolvers` moves to `0.13.3`**, a bound about what *runs* rather than
-  what is measured. The floor is 0.13.3, the release that introduced `PivotedQR` and `SVDSolver`.
-  The name sits in a function body, so on 0.13.2 this package still precompiles and loads cleanly,
-  and the missing binding surfaces only as an `UndefVarError` the first time a network integrator
-  is constructed — which is why this is a bound and not a graceful fallback.
-
-  The cap is 0.13 because 0.14 changes what `PivotedQR` is. In 0.13 it is LAPACK-backed and
-  refuses `Float16`; in 0.14 it accepts `Float16`, and the LAPACK-backed method is renamed
-  `LapackPivotedQR`. The `BlasFloat` guard in `initsolver`, and its docstring, describe the 0.13
-  method.
+- **`[compat]` for `SimpleSolvers` moves to `0.14.2`**, a bound about what *runs* rather than
+  what is measured. 0.14 is the release in which `PivotedQR` is the pure-Julia rank-revealing QR
+  that accepts `Float16`; in 0.13.3 the same name is LAPACK-backed and refuses it, and on 0.13.2
+  and earlier it does not exist. The name sits in a function body, so on an older release this
+  package still loads, and the difference surfaces only when a network integrator is constructed
+  — which is why this is a bound and not a fallback. The patch floor, 0.14.2, is the one that
+  `GeometricOptimizers` 0.9 requires.
 
 - **Output goes to `runs/` (data) and `results/` (figures), at the repository root**, and every
   driver takes `--runs-dir` and `--results-dir`. Previously each script derived its output path from
@@ -287,6 +420,24 @@ scripts sat in a talk directory, all carrying much the same code.
   The seven files under `obsolete/` are converted too, in a separate commit, so the invariant holds
   for the whole repository rather than for the compiled part of it. They stored `ṽ`, twenty-three
   times.
+
+- **`DenseNet` flattens its parameter gradients with `NeuralNetworkParameters.flatten!` and a
+  `ParameterLayout` that its cache keeps**, and the package's own walk — `flatten_params!`,
+  `flatten_params` and `_param_arrays` — is gone. `DenseNetCache` builds the layout once, beside
+  the parameters `ps`, and `components!` hands it to each of its `2 + 2R` flattenings per dimension,
+  so no residual or Jacobian evaluation builds one. The gradients that `dqdθ` and `dvdθ` return are
+  `NetworkParameters` of the type of the parameters, so the one layout serves both, and its order is
+  the order in which `densenet_pack!` lays out the Newton unknowns. One flattening allocates 0 bytes,
+  against 96 bytes on `c709105`, in `Float64` and `Float32` (cold process, Julia 1.13.3). This
+  closes K13 of `KNOWN_ISSUES.md`.
+
+  The two seeding fits of `DenseNet` are functions of their own, `densenet_training_fit` (`Adam`)
+  and `densenet_lsgd_fit` (`GradientMethod`), which return the optimizer state and the number of
+  passes run beside the trained parameters. The bodies of their loops are unchanged; the loop
+  counter is declared before each loop so that it holds the number of passes after it. The new
+  `test/nvi/densenet.jl` asserts that the iteration number of the state equals the passes after
+  each loop, and `test/nvi/dispatch_variants_unit.jl` checks the coefficients that `components!`
+  writes against `ForwardDiff`.
 
 ### Measured
 
@@ -428,21 +579,24 @@ gets rediscovered:
 - **`test/methods_smoke.jl` asserts `isexplicit` and `issymmetric` directly**, not `== false` and
   `== true`, so a non-`Bool` result fails the test.
 
-- **The network-integrator cross product now under-reports.** A `SingularException` from the
-  Newton solve is recorded as `@test_broken` rather than failing the run, so a green suite no
-  longer means all 54 cells of that cross product passed — read the `Broken` count and the
-  `quarantined (#98):` lines. The quarantine is bounded so that a rank-deficient OGA fit still
-  fails; see `### Nonlinear solve conditioning` under `## Open Issues` for what it does and does
-  not cover, and remove it once
-  [#98](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/98) is resolved.
+- **Every cell of the network-integrator cross product asserts again**, and any exception in it
+  fails the run — [#98](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/98). The
+  `SingularException` that #98 raised on some BLAS builds came from an LU of the Newton
+  Jacobian; the rank-revealing solver under *Changed* has no throwing path, so that exception
+  cannot occur, and a `SingularException` in this loop now means a real failure elsewhere, such
+  as an OGA Gram solve. This closes K17 of `KNOWN_ISSUES.md`, and K32, which was about K17's
+  form. The Jacobian itself is still rank deficient; K35 records why that is structural and what
+  removing it would take.
 
-  **The exception it absorbs can no longer be raised** — the rank-revealing solver under
-  *Changed* has no throwing path — so the quarantine is now dead code in the sense that it should
-  never fire. It is kept until the *rank* half of #98 lands, for two reasons: it is the tripwire
-  that would show the spread returning through some path not yet understood, and removing the
-  quarantine comes last, after the rank measurement passes. If a
-  `quarantined (#98):` line appears in a CI log from here on, that is new information and not the
-  known issue.
+- **`scripts/free_knot_rank.jl`** tests whether the deficiency can be designed out of the
+  ansatz: the scaling gauge fixed (`w = +1`), an explicit cubic part, and the kinks as free knots
+  inside the element, on the harmonic oscillator at `S = 4, 5, 6` with uniform and OGA-like
+  greedy knot seeds. With ShallowNet's Gauss 8 the knots go dead (`cᵢ ≤ 1e-12`) or fit the
+  quadrature error, and the step is the cubic Galerkin step or worse. With a Gauss rule on each
+  piece between knots there is an accurate stationary point — `S = 4`, endpoint error 1e-13
+  against 6e-10 for the cubic, no gap in the spectrum — but Newton reaches it only from uniform
+  knots. From the greedy seeds the knots merge, sit at 0 or 1, or leave the element; at best one
+  interior knot survives, with error 1.6e-11 and the rank still lost.
 
 - **`scripts/newton_jacobian_rank.jl`** measures the rank of the Newton Jacobian at a converged
   point, at `S = 4, 5, 6` and three OGA seeds, and prints the residual each row was measured at
@@ -462,24 +616,20 @@ gets rediscovered:
     tests moved from `test/unit/` and `test/smoke/` to the directory of the source they test:
     `test/nvi/`, `test/oga/` and `test/vise/`, and the two smoke files to `test/`.
   - `test/quality/aqua_jet.jl` is now `test/quality/aqua.jl`. The `NI_STATIC_ANALYSIS`
-    environment variable is gone; Aqua runs on stable Julia from 1.12, as before.
+    environment variable is gone, and so is the version gate: Aqua runs on every Julia, closing
+    [#119](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/119).
   - `test/quality/jet_residual.jl` was never run by the suite; it is a script, and it is now
     `scripts/jet_residual.jl`.
-  - Each `@test_broken` names its issue: #98, and
-    [#117](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/117) for
-    `plot_energy_error`.
 
 - **JET checks the Newton hot path in the suite.** `test/quality/jet.jl` runs in `core`, directly
   after Aqua, and asserts that `JET.report_opt` finds no runtime dispatch in `residual!` for
   `ShallowNet`, `ShallowNetReversible`, `ShallowNetAutodiff` and `ShallowNetAutodiffReversible`,
-  at the argument types of `scripts/jet_residual.jl`. On Julia before 1.12 JET reports on each of
-  them, so the four lines are `@test_skip` there, with
+  at the argument types of `scripts/jet_residual.jl`. The four lines assert on every supported
+  Julia; JET 0.9 on Julia 1.11 reported runtime dispatch in each of them, which the 1.12 floor
+  removes —
   [#121](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/121). It records one
   `@test_skip` where JET does not work on the running Julia. The skipped `JET` testset and
-  `using JET` leave `test/quality/aqua.jl`. The test bound on JET admits 0.11 and 0.12 as well as
-  0.9 and 0.10. The Aqua version gate keeps its condition, and its `@test_skip` now names
-  [#119](https://github.com/JuliaGNI/NonlinearIntegrators.jl/issues/119): with JET gone from that
-  file, the gate has no reason of its own.
+  `using JET` leave `test/quality/aqua.jl`. The test bound on JET is 0.10, 0.11 and 0.12.
 
 - **Two unused destructured locals in the test suite are now `_`**, as fatou 0.21.0 reports
   them: `layout` in `test/nvi/parameter_flattening_unit.jl` and `V` in `test/oga/oga_kernels.jl`.

@@ -25,9 +25,12 @@ struct NetworkIntegratorCore{T, NNODES, basisType <: Basis{T},
         NNODES = nnodes(quadrature)
         b = SVector{NNODES, T}(QuadratureRules.weights(quadrature))
         c = SVector{NNODES, T}(QuadratureRules.nodes(quadrature))
+        # A length, not a step: the length of `zero(T):(one(T) / n):one(T)` depends on the
+        # round-off of its step. At `BFloat16` it raises for want of a `rem`, and where the type
+        # has a `rem` and an `Integer` conversion it has the wrong length at many `n`.
         network_inputs = reshape(
-            collect(zero(T):(one(T) / extrapolation_substep):one(T)), 1, extrapolation_substep +
-                                                                         1)
+            collect(range(zero(T), one(T); length = extrapolation_substep + 1)),
+            1, extrapolation_substep + 1)
         new{T, NNODES, typeof(basis), ET, IPMT}(
             basis, quadrature, b, c, extrapolation_substep, network_inputs,
             initial_trajectory_method, initial_guess_method, training_epochs, show_status,
@@ -139,21 +142,14 @@ This is a *default*, not a decision taken away from the caller: a `linear_solver
 to `GeometricIntegrator` wins, so `linear_solver_method = SimpleSolvers.LapackLU()` gives an LU
 solve to anyone who wants a singular Jacobian reported rather than solved.
 
-**`Float16` is left alone**, and keeps whatever `SimpleSolvers.default_linear_solver_method`
-picks for it — the generic `LU`. `LapackPivotedQR` and `SVDSolver` are LAPACK-backed
-(`geqp3`/`tzrzf` and `gesdd`), so they accept only `Float32`, `Float64`, `ComplexF32` and
-`ComplexF64` and refuse anything else by name; handing one a half-precision Jacobian raises
-`ArgumentError` before the first step. The consequence to be honest about: **`Float16` is still exposed to #98.** That is a
-narrower gap than it sounds — the Jacobian is ill-conditioned at half precision anyway, and
-`test/unit/network_integrators_unit.jl` already records that whether the Newton solve converges
-there is not a contract — but it is not closed. SimpleSolvers 0.14's plain-Julia `PivotedQR`
-accepts `Float16` and could close it; it is not the default here yet.
+The default holds at every element type, `Float16` included: `SimpleSolvers.PivotedQR` is a
+pure-Julia Businger–Golub QR, not a LAPACK call, so it accepts any `AbstractFloat`. Whether the
+Newton solve converges at half precision is not a contract, because the Jacobian is
+ill-conditioned there anyway.
 """
 function initsolver(solvermethod::Union{Newton, SimpleSolvers.DogLeg},
         method::NetworkIntegratorMethod, caches::CacheDict; kwargs...)
-    options = datatype(caches.problem) <: LinearAlgebra.BlasFloat ?
-              merge((; linear_solver_method = SimpleSolvers.LapackPivotedQR()), values(kwargs)) :
-              values(kwargs)
+    options = merge((; linear_solver_method = SimpleSolvers.PivotedQR()), values(kwargs))
     invoke(initsolver,
         Tuple{SimpleSolvers.NonlinearSolverMethod, GeometricMethod, CacheDict},
         solvermethod, method, caches; options...)

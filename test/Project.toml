@@ -13,6 +13,8 @@
 [deps]
 AbstractNeuralNetworks = "60874f82-5ada-4c70-bd1c-fa6be7711c8a"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+# For the `BFloat16` rows of the `network_inputs` testset in `integration/methods_smoke.jl`.
+BFloat16s = "ab4f0b2a-ad5b-11e8-123f-65d77653426b"
 # Loading a backend is what activates the `Makie` weakdep, and with it the
 # `NonlinearIntegratorsPlots` extension. CairoMakie and not GLMakie: it needs neither a GPU nor a
 # display, so it is the backend that works in CI.
@@ -20,7 +22,7 @@ CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 CompactBasisFunctions = "a09551c4-f815-4143-809e-dd1986753ba7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 GeometricBase = "9a0b12b7-583b-4f04-aa1f-d8551b6addc9"
-# For the one assertion in `plots_tests.jl` that pins an upstream bug to a problem type.
+# For the assertion in `plots.jl` that names the problem type of a solution.
 GeometricEquations = "c85262ba-a08a-430a-b926-d29770767bf2"
 # The reference CGVI of `vi_spline/free_knot_vi_unit.jl`.
 GeometricIntegrators = "dcce2d33-59f6-5b8d-9047-0defad88ae06"
@@ -47,9 +49,27 @@ Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [compat]
-Aqua = "0.8"
+# 0.8.17 is the first release whose persistent-tasks check gives its precompilation subprocess
+# the versions that the test process has loaded. Earlier releases resolve that subprocess's
+# environment anew, so at the lower bounds it gets newer versions than the test process, and on a
+# fresh depot it fails to load them ("done.log was not created"). 0.8.17 itself errors when the
+# manifest lists a weak dependency that is not installed, as the Downgrade job's manifest does for
+# `LogExpFunctions` ("Unable to locate `ChangesOfVariables`"); 0.8.18 passes there.
+Aqua = "0.8.18"
+# 0.6.1 is the first release that keeps the native `bfloat` type off aarch64 below LLVM 19. With
+# 0.6.0 on Julia 1.12 (LLVM 18) on aarch64, LLVM aborts on `-(::BFloat16)` ("Cannot select ...
+# fneg") in the `network_inputs` testset.
+BFloat16s = "0.6.1"
 CairoMakie = "0.15"
-GeometricProblems = "0.8, 0.9"
-JET = "0.9, 0.10, 0.11, 0.12"
+GeometricProblems = "0.9.1"
+# On Julia 1.12, JLD2 0.4.28 (the oldest release the resolve admits), 0.4.46 to 0.4.53 and 0.5.0
+# to 0.5.7 fail to precompile, and 0.4.54 and 0.5.8 to 0.5.11 deadlock in `load`. 0.4.55 and
+# 0.5.12 are the first releases of their series that write and read an archive.
+JLD2 = "0.4.55, 0.5.12 - 0.6"
+# 0.10.1 is the first release whose captured-variable pass strips `LimitedAccuracy` from an
+# inferred type before `widenconst`. 0.10.0 throws "unhandled LimitedAccuracy" on the
+# `ShallowNetAutodiff` cases of `jet.jl`.
+JET = "0.10.1, 0.11, 0.12"
 Logging = "1"
+SafeTestsets = "0.1"
 Test = "1"

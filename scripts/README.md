@@ -75,16 +75,8 @@ ecosystem, kept identical to the copy in `GeometricExamples/src/common.jl`, appl
 `figures.jl`. Nothing in the extension sets a size of its own, so changing the theme changes every
 figure.
 
-**`GeometricProblems.Diagnostics.plot_energy_error` cannot be reused here, and this was found the
-hard way.** It does not work on a *partitioned or implicit* solution, which is every solution these
-scripts produce. Its `_invariant_error` branches on `sol isa Union{SolutionPODE, SolutionPDAE}` to
-decide whether to pass `p` to the invariant, and that test is `false` for a `GeometricSolution` of a
-`LODEProblem` — even though `SolutionPODE`'s definition names `LODEProblem`, because the alias binds
-`probType` both as a parameter and in its `where` clause, so the constraint does not apply as it
-reads. The `q`-only branch is therefore always taken and a Hamiltonian expecting
-`(t, q, p, params)` is called with three arguments. Measured on GeometricProblems 0.8.3 /
-GeometricSolutions 0.6.5, and guarded by a `@test_broken` in `test/plots_tests.jl` with a second
-assertion pinning the cause, so a fix upstream is noticed rather than silently changing figures.
+**`GeometricProblems.Diagnostics.plot_energy_error` works on the solution of a `LODEProblem`**, with
+`energy = <function>`, from GeometricSolutions 0.6.7 on. `test/plots.jl` asserts it.
 
 ### Naming
 
@@ -224,6 +216,18 @@ The original formulation solved the fit through the normal equations, whose cond
 `κ(Φ)²`; that is what forced the `Float64` island and what goes rank-deficient in reduced precision.
 See the "Orthogonal Greedy Algorithm" section of the package documentation for the analysis, the
 variant taxonomy, and why `±1` weights suit `ReLUᵏ` but under-serve smooth activations.
+
+## Free-knot spline
+
+The rank deficiency of the `ShallowNet` Newton Jacobian, and the `FreeKnotSpline` integrator that
+removes it. Each script prints a table and writes nothing.
+
+| | |
+|:--|:--|
+| `newton_jacobian_rank.jl` | the rank of the `ShallowNet` Newton Jacobian at converged points, with the kinks and weights of each neuron |
+| `free_knot_rank.jl` | the explicit cubic plus free knots under plain Newton: Gauss 8 on the step, Gauss 4 on each piece, and knots kept inside by their gaps |
+| `free_knot_descent.jl` | the frozen prototype of the `FreeKnotSpline` solve, with its own copy of the method: descent on the reduced action from four knot seeds, against plain Newton, on the oscillator and the pendulum |
+| `free_knot_spline_study.jl` | the integrator itself: convergence in `h`, energy and knots over 200 steps, local error per step, and the endpoint error after one and two steps on the oscillator and the pendulum |
 
 ## Retained files
 
