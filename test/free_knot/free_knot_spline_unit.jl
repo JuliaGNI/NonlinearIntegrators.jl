@@ -41,9 +41,49 @@ end
     @testset "dense_newton" begin
         newton = NonlinearIntegrators.dense_newton
         # One step solves a linear system exactly, so a cap of one iteration converges.
-        @test newton(x -> x .- 1, [0.0], 1e-12, 1) == [1.0]
-        # x² + 1 has no real root.
+        @test isapprox(newton(x -> x .- 1, [0.0], 1e-12, 1), [1.0]; atol = 8eps())
+        # x² + 1 has no real root: the smallest |F|∞ of the solve, about 1, lies above the
+        # round-off floor 10⁴ tol.
         @test newton(x -> x .^ 2 .+ 1, [0.5], 1e-12, 50) === nothing
+
+        # Eight Newton iterates on x² + 1 = 0 from 0.5, by hand. The sixth has the smallest
+        # |F| = 1.0301, below the floor 10⁴ tol = 1.5, and the last, |F| = 2.4877, lies above
+        # it. The solve ends at its cap and returns its best iterate, the sixth.
+        iterates = accumulate((x, _) -> x - (x^2 + 1) / 2x, 1:8; init = 0.5)
+        residuals = abs.(iterates .^ 2 .+ 1)
+        @test argmin(residuals) == 6
+        @test abs(residuals[6] - 1.0301) < 1e-4 && residuals[8] > 1.5
+        best = newton(x -> x .^ 2 .+ 1, [0.5], 1.5e-4, 8)
+        @test best !== nothing && isapprox(best, iterates[6:6]; rtol = 8eps())
+        # With tol = 1.5e-5 the floor is 0.15, below the best |F| = 1.0301.
+        @test newton(x -> x .^ 2 .+ 1, [0.5], 1.5e-5, 8) === nothing
+
+        # The floor is inclusive. With no iteration, a start whose |F|∞ equals 10⁴ tol exactly
+        # (tol = 2⁻¹⁴, so that 10⁴ tol is exact) is returned, and one a float above it is not.
+        ρ = 10_000 * 2.0^-14
+        @test newton(x -> x .- ρ, [0.0], 2.0^-14, 0) == [0.0]
+        @test newton(x -> x .- nextfloat(ρ), [0.0], 2.0^-14, 0) === nothing
+
+        # |F(x₀)|∞ = 4 ≤ tol = 4.5 < |F(x₀)|₂ = 5: the max-norm test accepts the start.
+        @test newton(x -> x .- [3.0, 4.0], [0.0, 0.0], 4.5, 1) == [0.0, 0.0]
+
+        # The stop is |F|∞ ≤ tol, absolute: a start with tol < |F|∞ = 5 tol takes a step, and a
+        # solve from |F(x₀)|∞ ≈ 10⁴ runs to the root and not to a fraction of |F(x₀)|∞.
+        @test isapprox(newton(x -> x .- 5e-12, [0.0], 1e-12, 5), [5e-12]; rtol = 8eps())
+        @test isapprox(newton(x -> x .^ 2 .- 1e4, [1.0], 1e-12, 50), [100.0]; rtol = 8eps())
+
+        # A consistent system whose Jacobian has rank 1 has the minimum-norm root (1, 1).
+        @test isapprox(
+            newton(x -> [x[1] + x[2] - 2, x[1] + x[2] - 2], [0.0, 0.0], 1e-12, 5),
+            [1.0, 1.0]; atol = 8eps())
+
+        # A residual that is not finite is never accepted.
+        @test newton(x -> fill(NaN, 1), [0.0], 1e-12, 5) === nothing
+
+        # The start is not mutated.
+        x₀ = [0.5]
+        @test isapprox(newton(x -> x .^ 2 .- 1, x₀, 1e-12, 50), [1.0]; atol = 8eps())
+        @test x₀ == [0.5]
     end
 
     @testset "harmonic oscillator, S = $S" for S in (4, 6)
