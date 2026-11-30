@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   In `Project.toml`, `GeometricSolvers` is a new dependency, with `[compat]` `0.1`, and the `julia`
   floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. An
-  environment on Julia 1.12 cannot install this release. `SimpleSolvers` stays: the network
+  environment on Julia 1.12 cannot install this release. The `ForwardDiff` floor goes from `1` to
+  `1.4`, the floor that GeometricSolvers 0.1.0 requires. `SimpleSolvers` stays: the network
   integrators use it.
 
 ### Tests
@@ -48,8 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test/free_knot/free_knot_spline_unit.jl`, it gains tests of the best iterate under the floor,
   the inclusive edge of the floor, the max norm of the floor in two dimensions, the max-norm stop,
   the absolute stop, a rank-deficient consistent system (the root is the minimum-norm one), a
-  non-finite residual, a NaN, negative or zero `tol`, a negative `iterations`, and that the start
-  is not mutated.
+  non-finite residual, a NaN, negative, zero or infinite `tol`, a negative `iterations` from the
+  root and off it, and that the start is not mutated.
 - **Each method type of the package keeps the contract of `AbstractMethod`.** The new file
   `test/quality/interface.jl`, in the group `core`, checks
   `isempty(GeometricBase.interface_violations(m))` on one instance of each of the seven method

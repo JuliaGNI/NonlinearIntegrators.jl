@@ -46,8 +46,11 @@ stationary too. Each step therefore runs four stages:
    and inside ``(0, 1)``.
 4. Newton on the full system from that point. This also frees ``q(1)``.
 
-The Newton solves of stages 1, 2 and 4 are `GeometricSolvers.Newton` with the truncated SVD,
-stopped on the max norm of the residual.
+The Newton solves of stages 1, 2 and 4 are `GeometricSolvers.Newton` with the truncated SVD.
+Each succeeds when the max norm of the residual is at most the tolerance of the step, or on the
+step-size and rate tests of the default `GeometricSolvers.Options`, which can end it above that
+tolerance. A solve that ends otherwise is accepted when its best iterate has a max-norm residual
+of at most ``10^4`` times the tolerance.
 
 For a short step the action with fixed endpoints is a minimum in the trajectory, so stage 3 is
 a descent towards the best spline and cannot settle on a collapsed point, which lies level with

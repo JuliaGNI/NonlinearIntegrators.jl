@@ -32,7 +32,7 @@ NonlinearIntegratorsPlots = "Makie"
 [compat]
 AbstractNeuralNetworks = "0.10"
 CompactBasisFunctions = "0.4.2"
-ForwardDiff = "1"
+ForwardDiff = "1.4"
 GeometricBase = "0.15.5"
 GeometricEquations = "0.21.5"
 GeometricIntegratorsBase = "0.7.2"
