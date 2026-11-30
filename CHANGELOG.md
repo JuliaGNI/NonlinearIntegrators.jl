@@ -15,9 +15,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GeometricBase.interface_violations` for `GeometricMethod`, which the new test below calls.
   `GeometricBase` 0.15.4 already has `interface_violations`; 0.15.5 is the release whose contract
   lets `order` on a method type answer a string, and the test checks that contract.
+- **The Newton solve of `FreeKnotSpline` is a `GeometricSolvers.solve`, and Julia 1.13 is the
+  floor.** `dense_newton`, the solve of stages 1, 2 and 4 of every step, is now one
+  `GeometricSolvers.solve` with `Newton(; linsolve = SVDFactorization(), best = true)` and
+  `Options(f_abstol = tol, f_reltol = 0, norm = MaxNorm(), max_iterations = iterations)`, in place
+  of the hand-written Newton with a ForwardDiff Jacobian and a column-pivoted QR. It returns the
+  iterate when the solve ends `SUCCESS`, or when the max norm of the residual at the returned
+  (best) iterate is at most `10_000 * tol`, the round-off floor of a step; otherwise it returns
+  `nothing`. The step tolerance, the three call sites, `reduced_derivatives`, `descend_knots`,
+  `knots_from_gaps` and the error messages do not change. Two effects reach a caller:
+  - a solve that ends at its iteration cap above `tol` returns its best iterate when that lies
+    under the floor; before, it returned `nothing`;
+  - with `iterations = 0`, a start whose max-norm residual is in `(tol, 10⁴ tol]` is accepted. No
+    caller passes 0.
+
+  In `Project.toml`, `GeometricSolvers` is a new dependency, with `[compat]` `0.1`, and the `julia`
+  floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. An
+  environment on Julia 1.12 cannot install this release. `SimpleSolvers` stays: the network
+  integrators use it.
 
 ### Tests
 
+- **The testset `dense_newton` covers the new stop rules.** In
+  `test/free_knot/free_knot_spline_unit.jl`, it gains tests of the best iterate under the floor,
+  the inclusive edge of the floor, the max-norm stop, the absolute stop, a rank-deficient
+  consistent system (the root is the minimum-norm one), a non-finite residual, and that the start
+  is not mutated.
 - **Each method type of the package keeps the contract of `AbstractMethod`.** The new file
   `test/quality/interface.jl`, in the group `core`, checks
   `isempty(GeometricBase.interface_violations(m))` on one instance of each of the seven method
