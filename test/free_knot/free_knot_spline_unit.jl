@@ -83,12 +83,15 @@ end
         @test y !== nothing
         @test isapprox(y, [1.0, 1.0]; atol = 8eps())
 
-        # A NaN or negative tolerance gives `nothing`, and a negative cap acts as no iteration.
-        # A zero tolerance is valid.
+        # A NaN or negative tolerance gives `nothing`. A negative cap takes no step: the root as
+        # start is returned, and a start off the root gives `nothing`. A zero tolerance is valid,
+        # and an infinite one accepts the start.
         @test newton(x -> x .- 1, [0.0], NaN, 5) === nothing
         @test newton(x -> x .- 1, [0.0], -1.0, 5) === nothing
         @test newton(x -> x .- 1, [1.0], 1e-12, -1) == [1.0]
+        @test newton(x -> x .- 1, [0.0], 1e-12, -1) === nothing
         @test newton(x -> x .- 1, [0.0], 0.0, 1) == [1.0]
+        @test newton(x -> x .- 1, [0.0], Inf, 5) == [0.0]
 
         # A residual that is not finite is never accepted.
         @test newton(x -> fill(NaN, 1), [0.0], 1e-12, 5) === nothing
