@@ -212,19 +212,22 @@ end
 """
     dense_newton(F, x, tol, iterations)
 
-Newton on `F = 0` from `x`, by `GeometricSolvers.Newton` with the truncated SVD, so that a
-rank-deficient Jacobian takes the minimum-norm step. The solve succeeds when `|F|∞ ≤ tol`;
-otherwise it ends after `iterations` steps, or at an earlier stop such as a stall, on the
-iterate of the smallest `|F|₂` that it met. The iterate of the solve is returned when the solve
-succeeds, or when its `|F|∞` is at most `10⁴ tol`, the round-off floor of a step; `nothing`
-otherwise.
+Newton on the square system `F = 0` from `x`, by `GeometricSolvers.Newton` with the truncated
+SVD, so that a rank-deficient Jacobian takes the minimum-norm step. The solve succeeds when
+`|F|∞ ≤ tol`, and also on the step-size and rate tests of the default `GeometricSolvers.Options`,
+which can end it above `tol` once the iterate stops moving. Otherwise it ends after `iterations`
+steps, or at an earlier stop such as a stall, on the iterate of the smallest `|F|₂` that it met.
+The iterate of the solve is returned when the solve succeeds, or when its `|F|∞` is at most
+`10⁴ tol`, the round-off floor of a step; `nothing` otherwise. A NaN or negative `tol` returns
+`nothing`, and a negative `iterations` acts as `0`.
 """
 function dense_newton(F, x, tol, iterations)
+    tol ≥ 0 || return nothing
     problem = GeometricSolvers.NonlinearProblem((r, y, p) -> copyto!(r, F(y)))
     method = GeometricSolvers.Newton(;
         linsolve = GeometricSolvers.SVDFactorization(), best = true)
     options = GeometricSolvers.Options(eltype(x); f_abstol = tol, f_reltol = 0,
-        norm = GeometricSolvers.MaxNorm(), max_iterations = iterations)
+        norm = GeometricSolvers.MaxNorm(), max_iterations = max(iterations, 0))
     y, status = GeometricSolvers.solve(problem, copy(x), method, nothing; options)
     status.code === GeometricSolvers.SUCCESS || maximum(abs, F(y)) ≤ 10_000 * tol ? y :
     nothing

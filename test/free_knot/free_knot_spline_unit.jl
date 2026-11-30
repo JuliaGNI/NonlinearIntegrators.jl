@@ -72,10 +72,23 @@ end
         @test isapprox(newton(x -> x .- 5e-12, [0.0], 1e-12, 5), [5e-12]; rtol = 8eps())
         @test isapprox(newton(x -> x .^ 2 .- 1e4, [1.0], 1e-12, 50), [100.0]; rtol = 8eps())
 
+        # In two dimensions the floor reads the max norm: the solve ends at its cap on the iterate
+        # with |F|∞ = 1.0301 ≤ 10⁴ tol = 1.2 < |F|₂ = 1.4567, which is returned.
+        y = newton(x -> x .^ 2 .+ 1, [0.5, 0.5], 1.2e-4, 8)
+        @test y !== nothing
+        @test isapprox(maximum(abs, y .^ 2 .+ 1), 1.0301; atol = 1e-4)
+
         # A consistent system whose Jacobian has rank 1 has the minimum-norm root (1, 1).
-        @test isapprox(
-            newton(x -> [x[1] + x[2] - 2, x[1] + x[2] - 2], [0.0, 0.0], 1e-12, 5),
-            [1.0, 1.0]; atol = 8eps())
+        y = newton(x -> [x[1] + x[2] - 2, x[1] + x[2] - 2], [0.0, 0.0], 1e-12, 5)
+        @test y !== nothing
+        @test isapprox(y, [1.0, 1.0]; atol = 8eps())
+
+        # A NaN or negative tolerance gives `nothing`, and a negative cap acts as no iteration.
+        # A zero tolerance is valid.
+        @test newton(x -> x .- 1, [0.0], NaN, 5) === nothing
+        @test newton(x -> x .- 1, [0.0], -1.0, 5) === nothing
+        @test newton(x -> x .- 1, [1.0], 1e-12, -1) == [1.0]
+        @test newton(x -> x .- 1, [0.0], 0.0, 1) == [1.0]
 
         # A residual that is not finite is never accepted.
         @test newton(x -> fill(NaN, 1), [0.0], 1e-12, 5) === nothing
