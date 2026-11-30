@@ -41,7 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. An
   environment on Julia 1.12 cannot install this release. The `ForwardDiff` floor goes from `1` to
   `1.4`, the floor that GeometricSolvers 0.1.0 requires. `SimpleSolvers` stays: the network
-  integrators use it.
+  integrators use it. In `test/Project.toml`, the `JET` bound goes from `0.10.1, 0.11, 0.12` to
+  `0.12`, because the General registry registers JET 0.10 and 0.11 for `julia = "1.12"` only, so
+  on Julia 1.13 only 0.12 resolves; the test environment of this release cannot hold an older JET.
 
 ### Tests
 
