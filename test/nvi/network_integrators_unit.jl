@@ -95,8 +95,20 @@ import NonlinearIntegrators: GeometricSolvers
         regularization_factor = 0)).regularization == 1e-5
     @test gsmethod(GeometricIntegrator(ho_problem(T), m;
         regularization_factor = 0.0)).regularization == 0
-    @test_throws r"^ArgumentError: regularization_factor = 0\.001 differs from the regularization 1\.0e-5" GeometricIntegrator(
+    # the refusal prints both values with their types, because the comparison is exact: a Float32
+    # `1f-5` prints as `1.0e-5` and differs from the Float64 `1e-5`
+    @test_throws r"^ArgumentError: regularization_factor = 0\.001 \(Float64\) differs from the regularization 1\.0e-5 \(Float64\)" GeometricIntegrator(
         ho_problem(T), m; solver = newton_with(1e-5), regularization_factor = 1e-3)
+    @test_throws r"^ArgumentError: regularization_factor = 1\.0e-5 \(Float32\) differs from the regularization 1\.0e-5 \(Float64\)" GeometricIntegrator(
+        ho_problem(T), m; solver = newton_with(1e-5), regularization_factor = 1.0f-5)
+    # a shift that is no real number is refused by the keyword's type, and an integer shift is
+    # stored as a float, as GeometricSolvers' keyword constructor stores it
+    for μ in (missing, nothing)
+        @test_throws r"^TypeError: in keyword argument regularization_factor, expected Real" GeometricIntegrator(
+            ho_problem(T), m; regularization_factor = μ)
+    end
+    @test gsmethod(GeometricIntegrator(ho_problem(T), m;
+        regularization_factor = 1)).regularization === 1.0
     # a negative or non-finite shift is refused by GeometricSolvers' own check, also beside a
     # caller's shift
     for μ in (-1e-5, Inf, NaN), solver in (newton_with(0), newton_with(1e-5))
@@ -104,6 +116,16 @@ import NonlinearIntegrators: GeometricSolvers
         @test_throws r"^ArgumentError: Newton regularization must be finite and ≥ 0" GeometricIntegrator(
             ho_problem(T), m; solver, regularization_factor = μ)
     end
+
+    # a cap below `min_iterations` and a negative or NaN tolerance reach GeometricSolvers'
+    # `Options`, which refuses them when the integrator is built; SimpleSolvers' `Newton` accepts
+    # them, as on the base
+    @test_throws r"^ArgumentError: max_iterations = 0 is below min_iterations = 1" GeometricIntegrator(
+        ho_problem(T), m; max_iterations = 0)
+    @test_throws r"^ArgumentError: f_abstol = NaN is refused" GeometricIntegrator(
+        ho_problem(T), m; f_abstol = NaN)
+    @test GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
+        max_iterations = 0) isa GeometricIntegrator
 end
 
 @testset "a caller's solver is kept" begin
@@ -112,6 +134,7 @@ end
             SimpleSolvers.linearsolver(GeometricIntegratorsBase.solver(int)))
     end
     gsmethod(int) = GeometricIntegratorsBase.solver(int).method
+    caller_jacobian!(J, x, params) = nothing
 
     for T in TEST_TYPES
         m = NETWORK_INTEGRATORS[1].make(T)
@@ -136,7 +159,8 @@ end
         @test gsmethod(int).linsolve isa GeometricSolvers.SVDFactorization{Float64}
         @test gsmethod(int).linsolve.rtol == sqrt(eps(T))
 
-        # every other field of the caller's `Newton` survives the rebuild
+        # every other field of the caller's `Newton` survives the rebuild: the fields that the
+        # caller sets here, and a caller's `jacobian` and `update` below
         int = GeometricIntegrator(ho_problem(T), m;
             solver = GeometricSolvers.Newton(;
                 linsolve = GeometricSolvers.SVDFactorization(),
@@ -151,6 +175,18 @@ end
         @test g.keep_factor === true
         @test g.jacobian === nothing
         @test g.update === nothing
+
+        int = GeometricIntegrator(ho_problem(T), m;
+            solver = GeometricSolvers.Newton(;
+                linsolve = GeometricSolvers.SVDFactorization(),
+                jacobian = caller_jacobian!, reuse = 3,
+                update = GeometricSolvers.BroydenUpdate(2)),
+            regularization_factor = T(1e-5))
+        g = gsmethod(int)
+        @test g.linsolve.rtol == sqrt(eps(T))
+        @test g.regularization == T(1e-5)
+        @test g.jacobian === caller_jacobian!
+        @test g.update == GeometricSolvers.BroydenUpdate(2)
     end
 
     # a caller's SimpleSolvers `Newton` gets `SimpleSolvers.PivotedQR`

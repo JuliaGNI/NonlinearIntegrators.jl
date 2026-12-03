@@ -114,7 +114,7 @@ end
 
 """
     initsolver(solvermethod::GeometricSolvers.Newton, method::NetworkIntegratorMethod,
-        caches::CacheDict; regularization_factor = 0, kwargs...)
+        caches::CacheDict; regularization_factor::Real = 0, kwargs...)
 
 The solver of GeometricIntegratorsBase's extension for a GeometricSolvers `Newton`, with two
 changes to the method. `VISE` has the same method.
@@ -166,7 +166,7 @@ function initsolver(solvermethod::GeometricSolvers.Newton, method::NetworkIntegr
 end
 
 function initsolver_rank_revealing(solvermethod::GeometricSolvers.Newton,
-        method::GeometricMethod, caches::CacheDict; regularization_factor = 0, kwargs...)
+        method::GeometricMethod, caches::CacheDict; regularization_factor::Real = 0, kwargs...)
     x = nlsolution(caches)
     # a method with no cache for the problem has no iterate; the extension raises the error then
     newton = ismissing(x) ? solvermethod :
@@ -193,12 +193,14 @@ end
 
 function with_shift(m::GeometricSolvers.Newton, μ)
     iszero(μ) && return m
-    # GeometricSolvers' constructor refuses a negative or non-finite shift
-    shifted = rebuild_newton(m; regularization = μ)
+    # a float, as GeometricSolvers' keyword constructor stores it; that constructor refuses a
+    # negative or non-finite shift
+    shifted = rebuild_newton(m; regularization = float(μ))
     iszero(m.regularization) && return shifted
     m.regularization == μ && return m
-    throw(ArgumentError("regularization_factor = $(μ) differs from the regularization " *
-                        "$(m.regularization) of the GeometricSolvers Newton; pass one of the two"))
+    throw(ArgumentError("regularization_factor = $(μ) ($(typeof(μ))) differs from the " *
+                        "regularization $(m.regularization) ($(typeof(m.regularization))) of " *
+                        "the GeometricSolvers Newton, compared exactly; pass one of the two"))
 end
 
 """

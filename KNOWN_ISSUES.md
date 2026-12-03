@@ -120,8 +120,8 @@
 
 ### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
 
-- location: `src/nvi/network_integrator_core.jl:630`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:630-632`)
+- location: `src/nvi/network_integrator_core.jl:632`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:632-634`)
   and of `VISE` (`src/vise/vise.jl:412-414`) call `solve_with_status!` and pass its status to
   `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
   0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
@@ -137,6 +137,22 @@
   concretely typed solver in the extension of GeometricIntegratorsBase.
 - kind: upstream
 - found: 2026-12-03
+
+### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
+
+- location: `src/nvi/network_integrator_core.jl:194`
+- evidence: `with_shift` stores the shift in the `Newton` as a `Float64`, and GeometricSolvers'
+  constructor checks it there (finite and ≥ 0). The solve converts it to the problem's type. On
+  a `Float32` `ShallowNet`, `regularization_factor = 1e300` builds the integrator and is refused
+  only at the first step, where it converts to `Inf32`; `regularization_factor = 1e-46` builds and
+  converts to `0f0`, so the step runs with no shift and no message. `1e-46` is below the smallest
+  `Float32` subnormal, so no `Float32` shift is lost there. Reproducer, with the helpers of
+  `test/helpers/testsetup.jl`:
+  `integrate(ho_problem(Float32), NETWORK_INTEGRATORS[1].make(Float32); regularization_factor = 1e300)`.
+  A check of the shift in the problem's type, at the build, closes both.
+- kind: found late
+- found: 2026-12-03; a limit of the port's decision W1, which leaves the check of the shift to
+  GeometricSolvers' `Newton` constructor
 
 ## Training loops and losses
 

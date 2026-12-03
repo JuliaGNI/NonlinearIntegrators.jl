@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SVD, the default cut of `PivotedQR`, with `T` the real type of the iterate, on an
   `SVDFactorization` that has no cut, and keeps a caller's cut and any other linear solver. The
   line search is GeometricSolvers' `Backtracking`, with SimpleSolvers' constants `c₁ = 1e-4` and
-  `p = 0.5`. `VISE` gets the same truncated SVD step, which it did not have. Four effects reach a
+  `p = 0.5`. `VISE` gets the same truncated SVD step, which it did not have. Five effects reach a
   caller:
   - `regularization_factor = μ` becomes the diagonal shift `regularization` of the GeometricSolvers
     `Newton`; a `Newton` that already has another nonzero shift raises an `ArgumentError`, and a
@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `PivotedQR` as before.
   - A SimpleSolvers-only option, such as `linear_solver_method` or `linesearch`, needs
     `solver = SimpleSolvers.Newton()` beside it; with the default solver it raises a `MethodError`.
+  - With the default solver, a negative or NaN `f_abstol`, or a `max_iterations` below
+    `min_iterations` (1 by default, so a cap of 0 or a negative cap), raises an `ArgumentError`
+    when the integrator is built; with `solver = SimpleSolvers.Newton()` the build accepts these
+    values as before.
 
   The `ImplicitMidpoint` sub-integrations of the initial trajectory pass
   `solver = GeometricSolvers.Newton()`. In `Project.toml`, the `GeometricIntegratorsBase` floor
