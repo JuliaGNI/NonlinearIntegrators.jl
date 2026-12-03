@@ -44,6 +44,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   integrators use it. In `test/Project.toml`, the `JET` bound goes from `0.10.1, 0.11, 0.12` to
   `0.12`, because the General registry registers JET 0.10 and 0.11 for `julia = "1.12"` only, so
   on Julia 1.13 only 0.12 resolves; the test environment of this release cannot hold an older JET.
+- **The network integrators and `VISE` solve their steps with GeometricSolvers' `Newton`.** The
+  `default_solver` of the five network integrators and of `VISE` is
+  `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = Backtracking())`, in
+  place of SimpleSolvers' `Newton()`, whose linear solve the network integrators set to
+  `SimpleSolvers.PivotedQR()`. The Newton Jacobian of these methods is exactly rank deficient, so
+  the step stays a minimum-norm one: `initsolver` sets the cut `rtol = √eps(T)` of the truncated
+  SVD, the default cut of `PivotedQR`, with `T` the real type of the iterate, on an
+  `SVDFactorization` that has no cut, and keeps a caller's cut and any other linear solver. The
+  line search is GeometricSolvers' `Backtracking`, with SimpleSolvers' constants `c₁ = 1e-4` and
+  `p = 0.5`. `VISE` gets the same truncated SVD step, which it did not have. Four effects reach a
+  caller:
+  - `regularization_factor = μ` becomes the diagonal shift `regularization` of the GeometricSolvers
+    `Newton`; a `Newton` that already has another nonzero shift raises an `ArgumentError`, and a
+    negative or non-finite `μ` raises GeometricSolvers' `ArgumentError`.
+  - The `default_options` of these methods add `max_iterations = 1000`, the cap of SimpleSolvers'
+    `Newton`, which GeometricSolvers' `Options` would lower to 100; a caller's `max_iterations`
+    wins.
+  - `Float16` runs on SimpleSolvers only: the dense SVD of GeometricSolvers factorises a LAPACK
+    element type only, so a `Float16` caller passes `solver = SimpleSolvers.Newton()`, which keeps
+    `PivotedQR` as before.
+  - A SimpleSolvers-only option, such as `linear_solver_method` or `linesearch`, needs
+    `solver = SimpleSolvers.Newton()` beside it; with the default solver it raises a `MethodError`.
+
+  The `ImplicitMidpoint` sub-integrations of the initial trajectory pass
+  `solver = GeometricSolvers.Newton()`. In `Project.toml`, the `GeometricIntegratorsBase` floor
+  goes from `0.7.2` to `0.7.4`, the first release whose extension takes a GeometricSolvers method
+  as a `default_solver`, and the `GeometricSolvers` floor from `0.1` to `0.1.2`.
 
 ### Tests
 

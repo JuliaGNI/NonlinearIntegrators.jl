@@ -81,7 +81,20 @@ GeometricIntegratorsBase.isimplicit(::Union{VISE, Type{<:VISE}}) = true
 GeometricIntegratorsBase.issymmetric(::Union{VISE, Type{<:VISE}}) = missing
 GeometricIntegratorsBase.issymplectic(::Union{VISE, Type{<:VISE}}) = missing
 
-default_solver(::VISE) = Newton()
+# The solver of the network integrators: GeometricSolvers' `Newton` with a truncated SVD and a
+# backtracking line search, the cut and the shift of their `initsolver`, and their cap of 1000
+# Newton steps (`nvi/network_integrator_core.jl`).
+function default_solver(::VISE)
+    GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(),
+        globalization = GeometricSolvers.Backtracking())
+end
+function initsolver(solvermethod::GeometricSolvers.Newton, method::VISE, caches::CacheDict;
+        kwargs...)
+    initsolver_rank_revealing(solvermethod, method, caches; kwargs...)
+end
+function GeometricIntegratorsBase.default_options(method::VISE, problem::GeometricProblem)
+    network_default_options(method, problem)
+end
 extrapolation_substep(method::VISE) = method.extrapolation_substep
 default_iguess_integrator(::VISE) = GeometricIntegratorsBase.ImplicitMidpoint()
 
@@ -213,7 +226,7 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
 
     tem_ode = similar(problem, [zero(h), h], h / 100,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    tem_sol = integrate(tem_ode, integrator)
+    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton())
 
     for k in 1:D
         cache(int).p̃[k] = tem_sol.p[:, k][end]

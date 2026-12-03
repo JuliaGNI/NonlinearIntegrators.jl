@@ -46,10 +46,10 @@ import SimpleSolvers
 # `import`, not `using`: `GeometricOptimizers.Newton` is a *different type* from the `Newton` on the
 # line above — an `OptimizerMethod` of its own, against SimpleSolvers' `NonlinearSolverMethod` — and
 # it is exported. A blanket `using` would therefore put a second, unrelated `Newton` in scope beside
-# the one `default_solver(::VISE) = Newton()` means; the explicit `using SimpleSolvers: Newton`
-# above would still win the unqualified name, but that is a precedence rule to rely on rather than a
-# design. `import` introduces no name at all, so the question does not arise and every optimizer
-# call site has to say `GeometricOptimizers.`.
+# the one the SimpleSolvers method of `initsolver` dispatches on; the explicit
+# `using SimpleSolvers: Newton` above would still win the unqualified name, but that is a precedence
+# rule to rely on rather than a design. `import` introduces no name at all, so the question does
+# not arise and every optimizer call site has to say `GeometricOptimizers.`.
 #
 # The other two shared names are not clashes: `update!` is GeometricBase's generic in all three
 # packages, and `solve!` is SimpleSolvers' own, which GeometricOptimizers `import`s rather than
@@ -57,6 +57,10 @@ import SimpleSolvers
 # `solve_with_status!` — but qualifying the one remaining call keeps it reading as the optimizer's,
 # next to the rest of the seeding code.
 import GeometricOptimizers
+# `import`, for the same reason: `GeometricSolvers.Newton`, the default solver of the network
+# integrators and of `VISE`, is a third `Newton`. Loading GeometricSolvers also loads the extension
+# of GeometricIntegratorsBase that solves a step with a GeometricSolvers method.
+import GeometricSolvers
 using SymbolicNeuralNetworks
 using AbstractNeuralNetworks
 # The parameter container lives in `NeuralNetworkParameters` as of `AbstractNeuralNetworks` 0.7,

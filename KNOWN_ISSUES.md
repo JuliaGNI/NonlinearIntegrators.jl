@@ -103,7 +103,7 @@
 
 ### K41 · `dense_newton` of `FreeKnotSpline` fails on a `BigFloat` iterate in GeometricSolvers 0.1.0.
 
-- location: `src/free_knot/free_knot_spline.jl:227`
+- location: `src/free_knot/free_knot_spline.jl:225`
 - evidence: `dense_newton(x -> x .^ 2 .- 2, BigFloat[1], 1e-60, 50)` raises `UndefRefError` in
   `jacobian!!` of `GeometricSolvers.ChunkedForwardDiff` (`chunked.jl:115`), the forward-mode
   Jacobian that the solve computes. The hand-written Newton that `dense_newton` replaces returned
@@ -117,6 +117,26 @@
   than `Float64`.
 - kind: upstream
 - found: 2026-11-30
+
+### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
+
+- location: `src/nvi/network_integrator_core.jl:630`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:630-632`)
+  and of `VISE` (`src/vise/vise.jl:412-414`) call `solve_with_status!` and pass its status to
+  `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
+  0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
+  (ext:81), so
+  `Base.return_types(SimpleSolvers.solve_with_status!, Tuple{typeof(x), typeof(s), typeof(st), typeof(params)})`
+  gives `Any[GeometricSolvers.SolverStatus]` for `ShallowNet` at `Float64` and `Float32`, and
+  `check_solver_status` dispatches at run time on every step. Measured in a cold process
+  (Julia 1.13.4, `--check-bounds=auto`, 2 threads, GeometricSolvers 0.1.2, one solve from the
+  same iterate, two runs equal), one `solve_with_status!` through the extension allocates 133 152
+  bytes at `Float64` and 90 368 at `Float32`, and `GeometricSolvers.solve!` on the held solver
+  130 560 and 88 128: the extension adds 2 592 and 2 240 bytes per step, about 2 % of the step
+  solve. No inference or allocation test of this package reaches the step solve. The fix is a
+  concretely typed solver in the extension of GeometricIntegratorsBase.
+- kind: upstream
+- found: 2026-12-03
 
 ## Training loops and losses
 
@@ -285,8 +305,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   configuration `OGA1dStable` does not converge at any `S`, and `OGA1dNormalized` does not at
   `S = 4`; those rows are not evidence.
 
-  The solve is not affected: `initsolver` gives every network integrator
-  `SimpleSolvers.PivotedQR`, which returns the minimum-norm step and cannot raise. What the
+  The solve is not affected: the default solver of every network integrator is GeometricSolvers'
+  `Newton` with a truncated SVD, and `initsolver` gives a caller's SimpleSolvers `Newton`
+  `SimpleSolvers.PivotedQR`; both return the minimum-norm step. What the
   deficiency costs is that `3S + 1` unknowns carry far fewer degrees of freedom; on the `OGA1d`
   rows, the 5 of a cubic step.
 

@@ -1,5 +1,3 @@
-import GeometricSolvers
-
 @doc raw"""
     FreeKnotSpline(S; quadrature = QuadratureRules.GaussLegendreQuadrature(4),
         descent_iterations = 100, newton_iterations = 50)
