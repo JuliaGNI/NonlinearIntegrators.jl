@@ -52,7 +52,13 @@ Random = "1"
 # fallback. The patch floor, 0.14.2, is the one that GeometricOptimizers 0.10 requires.
 SimpleSolvers = "0.14.2"
 StaticArrays = "1.9.13"
-Statistics = "1"
+# Julia 1.13 ships Statistics 1.11.2, whose `SparseArrays` is a weak dependency with the
+# extension `SparseArraysExt`. 1.11.1 is the first registered release that declares both, and it
+# also keeps `SparseArrays` in `[deps]`. At the floor `1`, a resolve to the lowest versions records
+# 1.11.0, which has no `[weakdeps]` and no `[extensions]`; the stdlib's `SparseArraysExt` then fails
+# to precompile ("Cannot load (`using/import`) module LinearAlgebra into module SparseArraysExt"),
+# and CairoMakie fails to load in the tests.
+Statistics = "1.11.1"
 SymbolicNeuralNetworks = "0.10"
 Symbolics = "7.0.2"
 julia = "1.13"
