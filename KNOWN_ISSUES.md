@@ -129,12 +129,13 @@
   `Base.return_types(SimpleSolvers.solve_with_status!, Tuple{typeof(x), typeof(s), typeof(st), typeof(params)})`
   gives `Any[GeometricSolvers.SolverStatus]` for `ShallowNet` at `Float64` and `Float32`, and
   `check_solver_status` dispatches at run time on every step. Measured in a cold process
-  (Julia 1.13.4, `--check-bounds=auto`, 2 threads, GeometricSolvers 0.1.2, one solve from the
-  same iterate, two runs equal), one `solve_with_status!` through the extension allocates 133 152
-  bytes at `Float64` and 90 368 at `Float32`, and `GeometricSolvers.solve!` on the held solver
-  130 560 and 88 128: the extension adds 2 592 and 2 240 bytes per step, about 2 % of the step
-  solve. No inference or allocation test of this package reaches the step solve. The fix is a
-  concretely typed solver in the extension of GeometricIntegratorsBase.
+  (Julia 1.13.4, `--check-bounds=auto`, 2 threads, GeometricSolvers 0.1.2), the first step solve
+  of `ShallowNet` on `ho_problem`, run again from its first iterate (3 Newton iterations at
+  `Float64`, 2 at `Float32`; two runs equal), allocates 371 424 bytes at `Float64` and 169 120 at
+  `Float32` through the extension's `solve_with_status!`, and 368 832 and 166 880 through
+  `GeometricSolvers.solve!` on the held solver: the extension adds 2 592 and 2 240 bytes per step
+  solve, 0.7 % and 1.3 % of it. No inference or allocation test of this package reaches the step
+  solve. The fix is a concretely typed solver in the extension of GeometricIntegratorsBase.
 - kind: upstream
 - found: 2026-12-03
 
