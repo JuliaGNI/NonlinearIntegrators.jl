@@ -155,6 +155,42 @@
 - found: 2026-12-03; a limit of the port's decision W1, which leaves the check of the shift to
   GeometricSolvers' `Newton` constructor
 
+## Scripts
+
+### K44 · The scripts that rely on SimpleSolvers' default solver fail, or record a wrong status, on the GeometricSolvers default.
+
+- location: `scripts/oga_sweep.jl:111`
+- evidence: Five scripts in `scripts/` pass no `solver` and assume SimpleSolvers' `Newton`.
+
+  - **`Float16` rows.** `TYPES` holds `Float16` (`oga_sweep.jl:36`, `oga_double_pendulum.jl:30`),
+    and no `solver` is passed. Each `Float16` row records the `MethodError` that the default
+    raises at the first step:
+    `MethodError: no method matching factorize!!(::GeometricSolvers.DenseSVD{Matrix{Float16}, …})`.
+  - **The iteration count.** `oga_sweep.jl:110-116` and `oga_double_pendulum.jl:139-142` read
+    `solverstate(int).iterations`. The state of GeometricIntegratorsBase 0.7.4's extension has
+    the field `status` only, so the read raises a `FieldError` that names `status` as the one
+    available field. The `try` swallows it and keeps `iters = NaN`, so the check
+    `iters ≥ MAXIT` (`oga_sweep.jl:126`, `oga_double_pendulum.jl:152`) never holds, and a run
+    that ends at `MAXIT = 1000` records `ok`. The extension only warns on `MAXITERS`, so
+    nothing else reports it. `oga_double_pendulum.jl:10, 63` takes its λ from those rows of `oga_sweep_relu.csv`.
+  - **`VISE_SOLVER_OPTIONS`.** `run_vise.jl:47` and `run_convergence.jl:148` pass
+    `VISE_SOLVER_OPTIONS` (`experiments.jl:81-84`), which holds
+    `linesearch = SimpleSolvers.Backtracking()`. Beside the default solver the build raises
+    `MethodError: no method matching GeometricSolvers.Options(::Type{Float64}; …, linesearch::…)`.
+  - **`newton_jacobian_rank.jl:94, 134, 140`** reads SimpleSolvers' internals of the solver
+    (`SimpleSolvers.status(s, st)`, `SimpleSolvers.linearsolver(s)`).
+
+  Reproducer: a cold run with the helpers of `test/helpers/testsetup.jl`, Julia
+  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the three errors above
+  for a `Float16` `ShallowNet` on the harmonic oscillator, for `solverstate(int).iterations` after
+  a `Float64` run, and for a `VISE` build with `max_iterations = 1000, linesearch =
+  SimpleSolvers.Backtracking()`; the same `VISE` build with `solver = SimpleSolvers.Newton()`
+  succeeds. The workaround is to pass `solver = SimpleSolvers.Newton()`, which
+  `scripts/Project.toml` already provides.
+- kind: defect
+- found: 2026-12-04; the plan gives `scripts/` to the later part that removes SimpleSolvers from
+  them
+
 ## Training loops and losses
 
 All of these predate the move to GeometricOptimizers; none is a regression.
