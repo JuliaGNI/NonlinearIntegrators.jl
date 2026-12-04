@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
   the first registered release whose `SparseArrays` is a weak dependency with the extension
-  `SparseArraysExt`, as in the Statistics 1.11.2 to 1.11.5 that Julia 1.13 ships. At the floor `1`,
+  `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships. At the floor `1`,
   the Downgrade job's manifest recorded Statistics 1.11.0, with `SparseArrays` as a plain
   dependency. The stdlib's `SparseArraysExt` then failed to precompile, and the `Plots` testset
   failed to load CairoMakie (``UndefVarError: `ComputePipeline` not defined in `Makie` ``).
