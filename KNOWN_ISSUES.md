@@ -155,6 +155,25 @@
 - found: 2026-12-03; a limit of the port's decision W1, which leaves the check of the shift to
   GeometricSolvers' `Newton` constructor
 
+### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
+
+- location: `src/nvi/network_integrator_core.jl:190`
+- evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
+  real type of the solver's iterate, also where `TF` is coarser than `T`. With
+  `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
+  the `Float64` `ShallowNet` of `ho_problem(Float64)`, the integrator holds an
+  `SVDFactorization{Float32, Float32}` with `rtol = 1.4901161f-8`. GeometricSolvers' own cut for
+  that factor, `√m · eps(Float32)` with `m = 13` unknowns, is 4.3e-7, so the cut can keep singular
+  values that lie in the rounding noise of the `Float32` factor. Measured in a cold process
+  (Julia 1.13.4, GeometricSolvers 0.1.2, GeometricIntegratorsBase 0.7.4), two steps with
+  `regularization_factor = 1e-5, max_iterations = 100` end within 5.6e-17 of the default in the
+  maximum norm of `q`, so this case shows no loss; no other case was measured. The workaround is an
+  explicit cut, which `with_cut` keeps:
+  `GeometricSolvers.SVDFactorization(Float32; rtol = 4.3e-7)` gives the held `rtol = 4.3f-7`.
+- kind: found late
+- found: 2026-12-04, review of #146; a limit of the decided cut `√eps(T)` with `T` the real
+  type of the iterate
+
 ## Scripts
 
 ### K44 · The scripts that rely on SimpleSolvers' default solver fail, or record a wrong status, on the GeometricSolvers default.
