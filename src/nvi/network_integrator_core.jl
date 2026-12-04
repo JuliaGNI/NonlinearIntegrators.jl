@@ -121,7 +121,8 @@ changes to the method. `VISE` has the same method.
 
 - A `GeometricSolvers.SVDFactorization` with no cut (`rtol === nothing`) gets the cut
   `rtol = √eps(T)`, `T` the real type of the solver's iterate, and keeps its factorisation
-  precision. A cut that the caller sets, `0` included, and any other linear solver are kept.
+  precision, except at `Float16` (below). A cut that the caller sets, `0` included, and any other
+  linear solver are kept.
 - A `regularization_factor = μ` becomes the method's diagonal shift `regularization`, because
   GeometricSolvers' `Options` takes no such key. `μ = 0` changes nothing. A method with no shift
   gets `μ`; a method with the shift `μ` is kept; a method with another shift raises an

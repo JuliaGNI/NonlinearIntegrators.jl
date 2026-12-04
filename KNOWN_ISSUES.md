@@ -120,8 +120,8 @@
 
 ### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
 
-- location: `src/nvi/network_integrator_core.jl:641`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:641-643`)
+- location: `src/nvi/network_integrator_core.jl:642`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:642-644`)
   and of `VISE` (`src/vise/vise.jl:414-416`) call `solve_with_status!` and pass its status to
   `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
   0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
@@ -141,7 +141,7 @@
 
 ### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
 
-- location: `src/nvi/network_integrator_core.jl:201`
+- location: `src/nvi/network_integrator_core.jl:202`
 - evidence: `with_shift` stores the shift in the `Newton` as `float(μ)`, a `Float64` for a
   `Float64` `μ`, and GeometricSolvers' constructor checks it there (finite and ≥ 0). The solve
   converts it to the problem's type. On a `Float32` `ShallowNet`, `regularization_factor = 1e300`
@@ -157,7 +157,7 @@
 
 ### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
 
-- location: `src/nvi/network_integrator_core.jl:192`
+- location: `src/nvi/network_integrator_core.jl:193`
 - evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
   real type of the solver's iterate, also where `TF` is coarser than `T`. With
   `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
