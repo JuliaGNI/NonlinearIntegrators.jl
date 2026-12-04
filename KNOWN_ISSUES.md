@@ -172,21 +172,25 @@
     available field. The `try` swallows it and keeps `iters = NaN`, so the check
     `iters ≥ MAXIT` (`oga_sweep.jl:126`, `oga_double_pendulum.jl:152`) never holds, and a run
     that ends at `MAXIT = 1000` records `ok`. The extension only warns on `MAXITERS`, so
-    nothing else reports it. `oga_double_pendulum.jl:10, 63` takes its λ from those rows of `oga_sweep_relu.csv`.
+    nothing else reports it. `oga_double_pendulum.jl:10, 63` takes its λ from those rows of
+    `oga_sweep_relu.csv`.
   - **`VISE_SOLVER_OPTIONS`.** `run_vise.jl:47` and `run_convergence.jl:148` pass
     `VISE_SOLVER_OPTIONS` (`experiments.jl:81-84`), which holds
     `linesearch = SimpleSolvers.Backtracking()`. Beside the default solver the build raises
     `MethodError: no method matching GeometricSolvers.Options(::Type{Float64}; …, linesearch::…)`.
-  - **`newton_jacobian_rank.jl:94, 134, 140`** reads SimpleSolvers' internals of the solver
-    (`SimpleSolvers.status(s, st)`, `SimpleSolvers.linearsolver(s)`).
+  - **`newton_jacobian_rank.jl:94, 130, 134, 140`** reads SimpleSolvers' internals of the solver
+    (`SimpleSolvers.cache(s)`, `SimpleSolvers.status(s, st)`, `SimpleSolvers.linearsolver(s)`).
+    The first of them, at line 130, raises
+    `MethodError: no method matching cache(::GeometricIntegratorsBaseGeometricSolversExt.GeometricSolver{…})`.
 
-  Reproducer: a cold run with the helpers of `test/helpers/testsetup.jl`, Julia
-  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the three errors above
-  for a `Float16` `ShallowNet` on the harmonic oscillator, for `solverstate(int).iterations` after
-  a `Float64` run, and for a `VISE` build with `max_iterations = 1000, linesearch =
-  SimpleSolvers.Backtracking()`; the same `VISE` build with `solver = SimpleSolvers.Newton()`
-  succeeds. The workaround is to pass `solver = SimpleSolvers.Newton()`, which
-  `scripts/Project.toml` already provides.
+  Reproducer: cold runs with the helpers of `test/helpers/testsetup.jl`, Julia
+  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the four errors above
+  for a `Float16` `ShallowNet` on the harmonic oscillator, for `solverstate(int).iterations` and
+  `SimpleSolvers.cache(s)` after a `Float64` run, and for a `VISE` build with
+  `max_iterations = 1000, linesearch = SimpleSolvers.Backtracking()`; the same `VISE` build with
+  `solver = SimpleSolvers.Newton()` succeeds, and after a `Float64` run with
+  `solver = SimpleSolvers.Newton()` the state gives `iterations = 3`. The workaround is to pass
+  `solver = SimpleSolvers.Newton()`, which `scripts/Project.toml` already provides.
 - kind: defect
 - found: 2026-12-04; the plan gives `scripts/` to the later part that removes SimpleSolvers from
   them

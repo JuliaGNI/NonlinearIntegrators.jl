@@ -119,7 +119,7 @@ import NonlinearIntegrators: GeometricSolvers
 
     # a cap below `min_iterations` and a negative or NaN tolerance reach GeometricSolvers'
     # `Options`, which refuses them when the integrator is built; SimpleSolvers' `Newton` accepts
-    # them, as on the base
+    # them
     @test_throws r"^ArgumentError: max_iterations = 0 is below min_iterations = 1" GeometricIntegrator(
         ho_problem(T), m; max_iterations = 0)
     @test_throws r"^ArgumentError: f_abstol = NaN is refused" GeometricIntegrator(
