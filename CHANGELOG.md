@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
   the first registered release whose `SparseArrays` is a weak dependency with the extension
-  `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships. At the floor `1`,
-  the Downgrade job's manifest recorded Statistics 1.11.0, with `SparseArrays` as a plain
-  dependency. The stdlib's `SparseArraysExt` then failed to precompile, and the `Plots` testset
-  failed to load CairoMakie (``UndefVarError: `ComputePipeline` not defined in `Makie` ``).
+  `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships; 1.11.1 also keeps
+  `SparseArrays` in `[deps]`. At the floor `1`, the Downgrade job's manifest recorded Statistics
+  1.11.0, which has no `[weakdeps]` and no `[extensions]`. The stdlib's `SparseArraysExt` then
+  failed to precompile, and the `Plots` testset failed to load CairoMakie
+  (``UndefVarError: `ComputePipeline` not defined in `Makie` ``).
 - **`GeometricBase` 0.15.5 and `GeometricIntegratorsBase` 0.7.2 are the floors.** In
   `Project.toml`, `GeometricBase` goes from `0.15` to `0.15.5` and `GeometricIntegratorsBase` from
   `0.7` to `0.7.2`. `GeometricIntegratorsBase` 0.7.2 is the first release with the method of

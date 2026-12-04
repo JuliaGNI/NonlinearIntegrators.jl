@@ -53,11 +53,11 @@ Random = "1"
 SimpleSolvers = "0.14.2"
 StaticArrays = "1.9.13"
 # Julia 1.13 ships Statistics 1.11.2, whose `SparseArrays` is a weak dependency with the
-# extension `SparseArraysExt`. 1.11.1 is the first registered release with that layout. At the
-# floor `1`, a resolve to the lowest versions records 1.11.0, where `SparseArrays` is a plain
-# dependency; the stdlib's `SparseArraysExt` then fails to precompile ("Cannot load
-# (`using/import`) module LinearAlgebra into module SparseArraysExt"), and CairoMakie fails to load
-# in the tests.
+# extension `SparseArraysExt`. 1.11.1 is the first registered release that declares both, and it
+# also keeps `SparseArrays` in `[deps]`. At the floor `1`, a resolve to the lowest versions records
+# 1.11.0, which has no `[weakdeps]` and no `[extensions]`; the stdlib's `SparseArraysExt` then fails
+# to precompile ("Cannot load (`using/import`) module LinearAlgebra into module SparseArraysExt"),
+# and CairoMakie fails to load in the tests.
 Statistics = "1.11.1"
 SymbolicNeuralNetworks = "0.10"
 Symbolics = "7.0.2"
