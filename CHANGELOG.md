@@ -72,9 +72,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     values as before.
 
   The `ImplicitMidpoint` sub-integrations of the initial trajectory pass
-  `solver = GeometricSolvers.Newton()`. In `Project.toml`, the `GeometricIntegratorsBase` floor
-  goes from `0.7.2` to `0.7.4`, the first release whose extension takes a GeometricSolvers method
-  as a `default_solver`, and the `GeometricSolvers` floor from `0.1` to `0.1.2`.
+  `solver = GeometricSolvers.Newton()` with `max_iterations = 1000`, the cap of SimpleSolvers'
+  `Newton`, so they keep their cap of 1000 Newton steps; GeometricSolvers' default is 100. In
+  `Project.toml`, the `GeometricIntegratorsBase` floor goes from `0.7.2` to `0.7.4`, the first
+  release whose extension takes a GeometricSolvers method as a `default_solver`, and the
+  `GeometricSolvers` floor from `0.1` to `0.1.2`.
 
 ### Tests
 

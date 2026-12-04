@@ -226,7 +226,9 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
 
     tem_ode = similar(problem, [zero(h), h], h / 100,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton())
+    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
+        max_iterations = 1000)
 
     for k in 1:D
         cache(int).p̃[k] = tem_sol.p[:, k][end]

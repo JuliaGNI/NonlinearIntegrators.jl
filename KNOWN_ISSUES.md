@@ -120,9 +120,9 @@
 
 ### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
 
-- location: `src/nvi/network_integrator_core.jl:632`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:632-634`)
-  and of `VISE` (`src/vise/vise.jl:412-414`) call `solve_with_status!` and pass its status to
+- location: `src/nvi/network_integrator_core.jl:634`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:634-636`)
+  and of `VISE` (`src/vise/vise.jl:414-416`) call `solve_with_status!` and pass its status to
   `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
   0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
   (ext:81), so
@@ -291,7 +291,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - location: `src/nvi/shallownet.jl:274-293`
 - evidence: `components!` evaluates
   `DQDθ`/`DVDθ` node by node — the loops at `src/nvi/shallownet.jl:274-293`,
-  `src/nvi/shallownet_reversible.jl:223-242` and `src/nvi/densenet.jl:484-496` — which is
+  `src/nvi/shallownet_reversible.jl:223-242` and `src/nvi/densenet.jl:486-498` — which is
   `2R + 2` calls per dimension per Newton iteration, sixteen of them at the benchmark's
   `R = 8`. `SymbolicNeuralNetworks` evaluates a whole batch through one in-place kernel and a
   single allocation, so the same work is two calls if the nodes are passed as one batch. The
@@ -507,10 +507,10 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.5.
 
 ### K26 · `V_func` returns a 1×1 matrix that both of its call sites immediately unwrap.
 
-- location: `src/nvi/densenet.jl:518`
+- location: `src/nvi/densenet.jl:520`
 - evidence: The shape
   is an honest consequence of the Jacobian of a scalar-in/scalar-out network being 1×1, but it
-  carries no information: the one integrator that consumes it (`src/nvi/densenet.jl:518`)
+  carries no information: the one integrator that consumes it (`src/nvi/densenet.jl:520`)
   strips it with `[1]`, and so do both kernel testsets in
   `test/nvi/dispatch_variants_unit.jl`, one with `vec` and one with `[1]`.
   `ShallowNetBasis` builds the slot as well, and no integrator reads that one at all. Either

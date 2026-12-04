@@ -514,7 +514,9 @@ function initial_trajectory!(
     tem_ode = similar(int.problem, [zero(h), h], h / N,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
     local integrator = default_iguess_integrator(method(int))
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton())
+    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
+        max_iterations = 1000)
 
     for k in 1:D
         cache(int).network_labels[:, k] = tem_sol.q[:, k]
