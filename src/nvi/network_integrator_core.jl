@@ -193,8 +193,8 @@ end
 
 function with_shift(m::GeometricSolvers.Newton, μ)
     iszero(μ) && return m
-    # a float, as GeometricSolvers' keyword constructor stores it; that constructor refuses a
-    # negative or non-finite shift
+    # a float, as GeometricSolvers' keyword constructor stores it; the inner constructor, which
+    # this call reaches too, refuses a negative or non-finite shift
     shifted = rebuild_newton(m; regularization = float(μ))
     iszero(m.regularization) && return shifted
     m.regularization == μ && return m
