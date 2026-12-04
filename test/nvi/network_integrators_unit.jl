@@ -302,10 +302,10 @@ end
 # The assertion is split deliberately. What this file can state as a *fact* is that the seed
 # runs and returns a finite Float16 fit — checked directly, without an integrator, so it holds
 # independently of rounding. Whether the subsequent Newton solve converges at half precision is
-# not a contract: the Jacobian is ill-conditioned there, and which side of the divergence a
-# machine lands on is decided by rounding (measured: the same configuration converges at some
-# initial conditions and raises `NonlinearSolverException` at others a few percent away). So
-# the end-to-end run guards only against a *new class* of failure.
+# not a contract: the Jacobian is ill-conditioned there, and rounding decides whether a step
+# completes, stalls or gives up (measured on the default solver: the last step stalls with no
+# exception at q₀ = 0.45, 0.5 and 0.55). So the end-to-end run guards only against a *new
+# class* of failure.
 @testset "Float16 OGA dictionary construction is robust (dict_amount = 70000)" begin
     # ---- the seed, directly: deterministic and rounding-independent -----------
     nodes = Float16.((0:10) ./ 10)                      # the method's `network_inputs`
