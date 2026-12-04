@@ -121,7 +121,8 @@ changes to the method. `VISE` has the same method.
 
 - A `GeometricSolvers.SVDFactorization` with no cut (`rtol === nothing`) gets the cut
   `rtol = √eps(T)`, `T` the real type of the solver's iterate, and keeps its factorisation
-  precision. A cut that the caller sets, `0` included, and any other linear solver are kept.
+  precision, except at `Float16` (below). A cut that the caller sets, `0` included, and any other
+  linear solver are kept.
 - A `regularization_factor = μ` becomes the method's diagonal shift `regularization`, because
   GeometricSolvers' `Options` takes no such key. `μ = 0` changes nothing. A method with no shift
   gets `μ`; a method with the shift `μ` is kept; a method with another shift raises an
@@ -157,8 +158,10 @@ The truncated SVD gives the minimum-norm step. Its cut `√eps(T)` is the defaul
 cut wins, and a caller who wants a singular Jacobian reported rather than solved passes
 `GeometricSolvers.Newton()`, whose linear solver is an LU.
 
-The dense SVD of GeometricSolvers factorises a LAPACK element type only, so a `Float16` caller
-passes `solver = SimpleSolvers.Newton()`.
+The dense SVD of GeometricSolvers factorises a LAPACK element type only, so at `Float16` an
+`SVDFactorization` with no factor type and no cut, the default's or a caller's, factorises in
+`Float32` with the cut `√eps(Float16)`. One with no factor type and a numeric cut is kept, and
+fails at `Float16`.
 """
 function initsolver(solvermethod::GeometricSolvers.Newton, method::NetworkIntegratorMethod,
         caches::CacheDict; kwargs...)
@@ -189,6 +192,11 @@ end
 with_cut(linsolve, ::Type) = linsolve
 function with_cut(::GeometricSolvers.SVDFactorization{TF, Nothing}, ::Type{T}) where {TF, T}
     GeometricSolvers.SVDFactorization{TF}(; rtol = sqrt(eps(T)))
+end
+# the dense SVD factorises a LAPACK element type only, so the default factorises a `Float16`
+# Jacobian in `Float32`; the cut stays the one of the `Float16` iterate
+function with_cut(::GeometricSolvers.SVDFactorization{Nothing, Nothing}, ::Type{Float16})
+    GeometricSolvers.SVDFactorization(Float32; rtol = sqrt(eps(Float16)))
 end
 
 function with_shift(m::GeometricSolvers.Newton, μ)

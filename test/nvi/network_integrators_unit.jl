@@ -204,6 +204,29 @@ end
         NETWORK_INTEGRATORS[1].make(Float16); solver = SimpleSolvers.Newton())
     @test lsm(int16) isa SimpleSolvers.PivotedQR
 
+    # At `Float16` the default factorises in `Float32`, because the dense SVD of GeometricSolvers
+    # factorises a LAPACK element type only; the cut stays `√eps(Float16)` of the iterate. A
+    # caller's SVD with no factor type and a numeric cut is kept as it is.
+    prob16 = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
+        timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1))
+    g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
+        regularization_factor = Float16(1e-3)))
+    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float32, Float32}
+    @test g16.linsolve.rtol === Float32(sqrt(eps(Float16)))
+    @test g16.globalization isa GeometricSolvers.Backtracking
+    @test g16.regularization == Float16(1e-3)
+    g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
+        solver = GeometricSolvers.Newton(;
+            linsolve = GeometricSolvers.SVDFactorization(; rtol = 1e-3))))
+    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Nothing, Float64}
+    @test g16.linsolve.rtol == 1e-3
+    # a caller's factor type is kept, and gets the cut
+    g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
+        solver = GeometricSolvers.Newton(;
+            linsolve = GeometricSolvers.SVDFactorization(Float64))))
+    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float64}
+    @test g16.linsolve.rtol == sqrt(eps(Float16))
+
     # It is a default, not a decision taken away from the caller: a `linear_solver_method` passed
     # to `GeometricIntegrator` wins, so one keyword restores an LU.
     T = Float64
@@ -279,10 +302,10 @@ end
 # The assertion is split deliberately. What this file can state as a *fact* is that the seed
 # runs and returns a finite Float16 fit — checked directly, without an integrator, so it holds
 # independently of rounding. Whether the subsequent Newton solve converges at half precision is
-# not a contract: the Jacobian is ill-conditioned there, and which side of the divergence a
-# machine lands on is decided by rounding (measured: the same configuration converges at some
-# initial conditions and raises `NonlinearSolverException` at others a few percent away). So
-# the end-to-end run guards only against a *new class* of failure.
+# not a contract: the Jacobian is ill-conditioned there, and rounding decides whether a step
+# completes, stalls or gives up (measured on the default solver: the last step stalls with no
+# exception at q₀ = 0.45, 0.5 and 0.55). So the end-to-end run guards only against a *new
+# class* of failure.
 @testset "Float16 OGA dictionary construction is robust (dict_amount = 70000)" begin
     # ---- the seed, directly: deterministic and rounding-independent -----------
     nodes = Float16.((0:10) ./ 10)                      # the method's `network_inputs`
@@ -297,16 +320,14 @@ end
     @test isfinite(r.residual)
 
     # ---- end to end: only that the failure mode is one of the documented ones --
-    # On SimpleSolvers' `Newton`: the dense SVD of the default factorises a LAPACK element type
-    # only, and `Float16` is none.
+    # On the default solver, whose SVD factorises in `Float32` at this element type.
     prob = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
         timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1))
     method = ShallowNet(cached_shallownet_basis(Float16; S = 4), gauss(Float16, 8);
         show_status = false, bias_interval = [-Float16(pi), Float16(pi)], dict_amount = 70000)
 
     err = try
-        integrate(prob, method; solver = SimpleSolvers.Newton(),
-            regularization_factor = Float16(1e-3), max_iterations = 100)
+        integrate(prob, method; regularization_factor = Float16(1e-3), max_iterations = 100)
         nothing
     catch e
         e
