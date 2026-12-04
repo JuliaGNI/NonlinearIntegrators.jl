@@ -120,8 +120,8 @@
 
 ### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
 
-- location: `src/nvi/network_integrator_core.jl:634`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:634-636`)
+- location: `src/nvi/network_integrator_core.jl:641`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:641-643`)
   and of `VISE` (`src/vise/vise.jl:414-416`) call `solve_with_status!` and pass its status to
   `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
   0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
@@ -141,7 +141,7 @@
 
 ### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
 
-- location: `src/nvi/network_integrator_core.jl:194`
+- location: `src/nvi/network_integrator_core.jl:201`
 - evidence: `with_shift` stores the shift in the `Newton` as `float(μ)`, a `Float64` for a
   `Float64` `μ`, and GeometricSolvers' constructor checks it there (finite and ≥ 0). The solve
   converts it to the problem's type. On a `Float32` `ShallowNet`, `regularization_factor = 1e300`
@@ -157,7 +157,7 @@
 
 ### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
 
-- location: `src/nvi/network_integrator_core.jl:190`
+- location: `src/nvi/network_integrator_core.jl:192`
 - evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
   real type of the solver's iterate, also where `TF` is coarser than `T`. With
   `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
@@ -181,10 +181,6 @@
 - location: `scripts/oga_sweep.jl:111`
 - evidence: Five scripts in `scripts/` pass no `solver` and assume SimpleSolvers' `Newton`.
 
-  - **`Float16` rows.** `TYPES` holds `Float16` (`oga_sweep.jl:36`, `oga_double_pendulum.jl:30`),
-    and no `solver` is passed. Each `Float16` row records the `MethodError` that the default
-    raises at the first step:
-    `MethodError: no method matching factorize!!(::GeometricSolvers.DenseSVD{Matrix{Float16}, …})`.
   - **The iteration count.** `oga_sweep.jl:110-116` and `oga_double_pendulum.jl:139-142` read
     `solverstate(int).iterations`. The state of GeometricIntegratorsBase 0.7.4's extension has
     the field `status` only, so the read raises a `FieldError` that names `status` as the one
@@ -203,11 +199,10 @@
     `MethodError: no method matching cache(::GeometricIntegratorsBaseGeometricSolversExt.GeometricSolver{…})`.
 
   Reproducer: cold runs with the helpers of `test/helpers/testsetup.jl`, Julia
-  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the four errors above
-  for a `Float16` `ShallowNet` on the harmonic oscillator, for `solverstate(int).iterations` and
-  `SimpleSolvers.cache(s)` after a `Float64` run, and for a `VISE` build with
-  `max_iterations = 1000, linesearch = SimpleSolvers.Backtracking()`; the same `VISE` build with
-  `solver = SimpleSolvers.Newton()` succeeds, and after a `Float64` run with
+  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the three errors above
+  for `solverstate(int).iterations` and `SimpleSolvers.cache(s)` after a `Float64` run, and for
+  a `VISE` build with `max_iterations = 1000, linesearch = SimpleSolvers.Backtracking()`; the
+  same `VISE` build with `solver = SimpleSolvers.Newton()` succeeds, and after a `Float64` run with
   `solver = SimpleSolvers.Newton()` the state gives `iterations = 3`. The workaround is to pass
   `solver = SimpleSolvers.Newton()`, which `scripts/Project.toml` already provides.
 - kind: defect

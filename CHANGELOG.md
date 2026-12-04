@@ -68,9 +68,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The `default_options` of these methods add `max_iterations = 1000`, the cap of SimpleSolvers'
     `Newton`, which GeometricSolvers' `Options` would lower to 100; a caller's `max_iterations`
     wins.
-  - `Float16` runs on SimpleSolvers only: the dense SVD of GeometricSolvers factorises a LAPACK
-    element type only, so a `Float16` caller passes `solver = SimpleSolvers.Newton()`, which keeps
-    `PivotedQR` as before.
+  - At `Float16` the default linear solve is `SVDFactorization(Float32; rtol = √eps(Float16))`:
+    the dense SVD of GeometricSolvers factorises a LAPACK element type only, so the `Float16`
+    Jacobian is factorised in `Float32`, and the cut stays the one of the `Float16` iterate. A
+    caller's `SVDFactorization` with no factor type and no cut gets the same; one with no factor
+    type and a numeric `rtol` is kept, and raises a `MethodError` at `Float16`.
   - A SimpleSolvers-only option, such as `linear_solver_method` or `linesearch`, needs
     `solver = SimpleSolvers.Newton()` beside it; with the default solver it raises a `MethodError`.
   - With the default solver, a negative or NaN `f_abstol`, or a `max_iterations` below
