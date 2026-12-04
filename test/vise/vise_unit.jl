@@ -15,6 +15,8 @@
 using Test
 using NonlinearIntegrators
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
+# the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
+import NonlinearIntegrators: GeometricSolvers
 
 function vise_method(; kwargs...)
     VISE(build_vise_basis(Float64), gauss(Float64, 4),
@@ -86,6 +88,21 @@ end
         @test length(internal_values) == 2
         @test all(i -> isassigned(internal_values, i), eachindex(internal_values))
         @test all(i -> isassigned(x_list, i), eachindex(x_list))
+    end
+
+    # the default solver: GeometricSolvers' `Newton` with the rank-revealing step of the network
+    # integrators, an SVD cut at `√eps(Float64)` and a backtracking line search, no shift and a
+    # cap of 1000 steps
+    @testset "the default solver" begin
+        prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+            timespan = (0.0, 0.1), timestep = 0.1, parameters = params)
+        s = GeometricIntegratorsBase.solver(GeometricIntegrator(prob, vise_method()))
+        @test s.method isa GeometricSolvers.Newton
+        @test s.method.linsolve isa GeometricSolvers.SVDFactorization{Nothing}
+        @test s.method.linsolve.rtol == sqrt(eps(Float64))
+        @test s.method.globalization isa GeometricSolvers.Backtracking
+        @test s.method.regularization == 0
+        @test SimpleSolvers.config(s).max_iterations == 1000
     end
 
     # These four used to be defined *unqualified*, which created a shadowing

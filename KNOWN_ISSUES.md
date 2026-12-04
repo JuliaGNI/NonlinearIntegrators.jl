@@ -103,7 +103,7 @@
 
 ### K41 · `dense_newton` of `FreeKnotSpline` fails on a `BigFloat` iterate in GeometricSolvers 0.1.0.
 
-- location: `src/free_knot/free_knot_spline.jl:227`
+- location: `src/free_knot/free_knot_spline.jl:225`
 - evidence: `dense_newton(x -> x .^ 2 .- 2, BigFloat[1], 1e-60, 50)` raises `UndefRefError` in
   `jacobian!!` of `GeometricSolvers.ChunkedForwardDiff` (`chunked.jl:115`), the forward-mode
   Jacobian that the solve computes. The hand-written Newton that `dense_newton` replaces returned
@@ -117,6 +117,102 @@
   than `Float64`.
 - kind: upstream
 - found: 2026-11-30
+
+### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
+
+- location: `src/nvi/network_integrator_core.jl:634`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:634-636`)
+  and of `VISE` (`src/vise/vise.jl:414-416`) call `solve_with_status!` and pass its status to
+  `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
+  0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
+  (ext:81), so
+  `Base.return_types(SimpleSolvers.solve_with_status!, Tuple{typeof(x), typeof(s), typeof(st), typeof(params)})`
+  gives `Any[GeometricSolvers.SolverStatus]` for `ShallowNet` at `Float64` and `Float32`, and
+  `check_solver_status` dispatches at run time on every step. Measured in a cold process
+  (Julia 1.13.4, `--check-bounds=auto`, 2 threads, GeometricSolvers 0.1.2), the first step solve
+  of `ShallowNet` on `ho_problem`, run again from its first iterate (3 Newton iterations at
+  `Float64`, 2 at `Float32`; two runs equal), allocates 371 424 bytes at `Float64` and 169 120 at
+  `Float32` through the extension's `solve_with_status!`, and 368 832 and 166 880 through
+  `GeometricSolvers.solve!` on the held solver: the extension adds 2 592 and 2 240 bytes per step
+  solve, 0.7 % and 1.3 % of it. No inference or allocation test of this package reaches the step
+  solve. The fix is a concretely typed solver in the extension of GeometricIntegratorsBase.
+- kind: upstream
+- found: 2026-12-03
+
+### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
+
+- location: `src/nvi/network_integrator_core.jl:194`
+- evidence: `with_shift` stores the shift in the `Newton` as `float(μ)`, a `Float64` for a
+  `Float64` `μ`, and GeometricSolvers' constructor checks it there (finite and ≥ 0). The solve
+  converts it to the problem's type. On a `Float32` `ShallowNet`, `regularization_factor = 1e300`
+  builds the integrator and is refused only at the first step, where it converts to `Inf32`;
+  `regularization_factor = 1e-46` builds and converts to `0f0`, so the step runs with no shift and
+  no message. `1e-46` is below the smallest `Float32` subnormal, so no `Float32` shift is lost
+  there. Reproducer, with the helpers of `test/helpers/testsetup.jl`:
+  `integrate(ho_problem(Float32), NETWORK_INTEGRATORS[1].make(Float32); regularization_factor = 1e300)`.
+  A check of the shift in the problem's type, at the build, closes both.
+- kind: found late
+- found: 2026-12-03; a limit of the port's decision W1, which leaves the check of the shift to
+  GeometricSolvers' `Newton` constructor
+
+### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
+
+- location: `src/nvi/network_integrator_core.jl:190`
+- evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
+  real type of the solver's iterate, also where `TF` is coarser than `T`. With
+  `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
+  the `Float64` `ShallowNet` of `ho_problem(Float64)`, the integrator holds an
+  `SVDFactorization{Float32, Float32}` with `rtol = 1.4901161f-8`. GeometricSolvers' own cut for
+  that factor, `√m · eps(Float32)` with `m = 13` unknowns, is 4.3e-7, so the cut can keep singular
+  values that lie in the rounding noise of the `Float32` factor. Measured in a cold process
+  (Julia 1.13.4, GeometricSolvers 0.1.2, GeometricIntegratorsBase 0.7.4), two steps with
+  `regularization_factor = 1e-5, max_iterations = 100` end within 5.6e-17 of the default in the
+  maximum norm of `q`, so this case shows no loss; no other case was measured. The workaround is an
+  explicit cut, which `with_cut` keeps:
+  `GeometricSolvers.SVDFactorization(Float32; rtol = 4.3e-7)` gives the held `rtol = 4.3f-7`.
+- kind: found late
+- found: 2026-12-04, review of #146; a limit of the decided cut `√eps(T)` with `T` the real
+  type of the iterate
+
+## Scripts
+
+### K44 · The scripts that rely on SimpleSolvers' default solver fail, or record a wrong status, on the GeometricSolvers default.
+
+- location: `scripts/oga_sweep.jl:111`
+- evidence: Five scripts in `scripts/` pass no `solver` and assume SimpleSolvers' `Newton`.
+
+  - **`Float16` rows.** `TYPES` holds `Float16` (`oga_sweep.jl:36`, `oga_double_pendulum.jl:30`),
+    and no `solver` is passed. Each `Float16` row records the `MethodError` that the default
+    raises at the first step:
+    `MethodError: no method matching factorize!!(::GeometricSolvers.DenseSVD{Matrix{Float16}, …})`.
+  - **The iteration count.** `oga_sweep.jl:110-116` and `oga_double_pendulum.jl:139-142` read
+    `solverstate(int).iterations`. The state of GeometricIntegratorsBase 0.7.4's extension has
+    the field `status` only, so the read raises a `FieldError` that names `status` as the one
+    available field. The `try` swallows it and keeps `iters = NaN`, so the check
+    `iters ≥ MAXIT` (`oga_sweep.jl:126`, `oga_double_pendulum.jl:152`) never holds, and a run
+    that ends at `MAXIT = 1000` records `ok`. The extension only warns on `MAXITERS`, so
+    nothing else reports it. `oga_double_pendulum.jl:10, 63` takes its λ from those rows of
+    `oga_sweep_relu.csv`.
+  - **`VISE_SOLVER_OPTIONS`.** `run_vise.jl:47` and `run_convergence.jl:148` pass
+    `VISE_SOLVER_OPTIONS` (`experiments.jl:81-84`), which holds
+    `linesearch = SimpleSolvers.Backtracking()`. Beside the default solver the build raises
+    `MethodError: no method matching GeometricSolvers.Options(::Type{Float64}; …, linesearch::…)`.
+  - **`newton_jacobian_rank.jl:94, 130, 134, 140`** reads SimpleSolvers' internals of the solver
+    (`SimpleSolvers.cache(s)`, `SimpleSolvers.status(s, st)`, `SimpleSolvers.linearsolver(s)`).
+    The first of them, at line 130, raises
+    `MethodError: no method matching cache(::GeometricIntegratorsBaseGeometricSolversExt.GeometricSolver{…})`.
+
+  Reproducer: cold runs with the helpers of `test/helpers/testsetup.jl`, Julia
+  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the four errors above
+  for a `Float16` `ShallowNet` on the harmonic oscillator, for `solverstate(int).iterations` and
+  `SimpleSolvers.cache(s)` after a `Float64` run, and for a `VISE` build with
+  `max_iterations = 1000, linesearch = SimpleSolvers.Backtracking()`; the same `VISE` build with
+  `solver = SimpleSolvers.Newton()` succeeds, and after a `Float64` run with
+  `solver = SimpleSolvers.Newton()` the state gives `iterations = 3`. The workaround is to pass
+  `solver = SimpleSolvers.Newton()`, which `scripts/Project.toml` already provides.
+- kind: defect
+- found: 2026-12-04; the plan gives `scripts/` to the later part that removes SimpleSolvers from
+  them
 
 ## Training loops and losses
 
@@ -214,7 +310,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - location: `src/nvi/shallownet.jl:274-293`
 - evidence: `components!` evaluates
   `DQDθ`/`DVDθ` node by node — the loops at `src/nvi/shallownet.jl:274-293`,
-  `src/nvi/shallownet_reversible.jl:223-242` and `src/nvi/densenet.jl:484-496` — which is
+  `src/nvi/shallownet_reversible.jl:223-242` and `src/nvi/densenet.jl:486-498` — which is
   `2R + 2` calls per dimension per Newton iteration, sixteen of them at the benchmark's
   `R = 8`. `SymbolicNeuralNetworks` evaluates a whole batch through one in-place kernel and a
   single allocation, so the same work is two calls if the nodes are passed as one batch. The
@@ -285,8 +381,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   configuration `OGA1dStable` does not converge at any `S`, and `OGA1dNormalized` does not at
   `S = 4`; those rows are not evidence.
 
-  The solve is not affected: `initsolver` gives every network integrator
-  `SimpleSolvers.PivotedQR`, which returns the minimum-norm step and cannot raise. What the
+  The solve is not affected: the default solver of every network integrator is GeometricSolvers'
+  `Newton` with a truncated SVD, and `initsolver` gives a caller's SimpleSolvers `Newton`
+  `SimpleSolvers.PivotedQR`; both return the minimum-norm step. What the
   deficiency costs is that `3S + 1` unknowns carry far fewer degrees of freedom; on the `OGA1d`
   rows, the 5 of a cubic step.
 
@@ -429,10 +526,10 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.5.
 
 ### K26 · `V_func` returns a 1×1 matrix that both of its call sites immediately unwrap.
 
-- location: `src/nvi/densenet.jl:518`
+- location: `src/nvi/densenet.jl:520`
 - evidence: The shape
   is an honest consequence of the Jacobian of a scalar-in/scalar-out network being 1×1, but it
-  carries no information: the one integrator that consumes it (`src/nvi/densenet.jl:518`)
+  carries no information: the one integrator that consumes it (`src/nvi/densenet.jl:520`)
   strips it with `[1]`, and so do both kernel testsets in
   `test/nvi/dispatch_variants_unit.jl`, one with `vec` and one with `[1]`.
   `ShallowNetBasis` builds the slot as well, and no integrator reads that one at all. Either

@@ -19,11 +19,14 @@
 using Test
 using NonlinearIntegrators
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
+# the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
+import NonlinearIntegrators: GeometricSolvers
 
 # ---- the linear solver every network integrator gets ------------------------
 #
-# `initsolver` hands these methods `SimpleSolvers.PivotedQR()`, because their Newton
-# Jacobian is *exactly* rank deficient — see the docstring in `network_integrator_core.jl` and
+# The default solver of these methods is GeometricSolvers' `Newton` with a truncated
+# `SVDFactorization`, cut at `√eps(T)`, because their Newton Jacobian is *exactly* rank
+# deficient — see the docstring of `initsolver` in `network_integrator_core.jl` and
 # `scripts/newton_jacobian_rank.jl`, which measures rank 5 of 13 unknowns at `S = 4` with a gap
 # of fourteen orders in the spectrum. An LU raises `SingularException` on such a matrix, and
 # which pivot it reaches first is decided by the BLAS build rather than by the problem, which is
@@ -38,28 +41,176 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
         SimpleSolvers.method(
             SimpleSolvers.linearsolver(GeometricIntegratorsBase.solver(int)))
     end
+    gsmethod(int) = GeometricIntegratorsBase.solver(int).method
+    gsoptions(int) = SimpleSolvers.config(GeometricIntegratorsBase.solver(int))
 
+    # the default: GeometricSolvers' `Newton`, an SVD cut at `√eps(T)` of the working type, a
+    # backtracking line search, no shift and a cap of 1000 steps; a caller's cap and shift reach it
     for row in NETWORK_INTEGRATORS, T in TEST_TYPES
 
         int = GeometricIntegrator(ho_problem(T), row.make(T))
+        m = gsmethod(int)
+        @test m isa GeometricSolvers.Newton
+        @test m.linsolve isa GeometricSolvers.SVDFactorization{Nothing}
+        @test m.linsolve.rtol == sqrt(eps(T))
+        @test m.globalization isa GeometricSolvers.Backtracking
+        @test m.regularization == 0
+        @test gsoptions(int).max_iterations == 1000
+
+        @test gsoptions(GeometricIntegrator(ho_problem(T), row.make(T);
+            max_iterations = 100)).max_iterations == 100
+
+        shifted = GeometricIntegrator(ho_problem(T), row.make(T);
+            regularization_factor = T(1e-5))
+        @test shifted isa GeometricIntegrator
+        @test gsmethod(shifted).regularization == T(1e-5)
+        @test gsmethod(shifted).linsolve.rtol == sqrt(eps(T))
+    end
+
+    T = Float64
+    m = NETWORK_INTEGRATORS[1].make(T)
+
+    # the framework's own solver options reach the default solver beside the cap
+    int = GeometricIntegrator(ho_problem(T), m)
+    opts = GeometricIntegratorsBase.default_options(
+        GeometricIntegratorsBase.method(int), ho_problem(T))
+    @test opts.max_iterations == 1000
+    for k in (:min_iterations, :f_abstol, :max_iterations)
+        @test getfield(gsoptions(int), k) == opts[k]
+    end
+
+    # a problem with no cache of the method has no iterate: the extension's own error, with a shift
+    # beside it too
+    @test_throws r"^ArgumentError: ShallowNet does not support problems of type ODE\." GeometricIntegrator(
+        HarmonicOscillator.odeproblem(), m; regularization_factor = 1e-5)
+
+    # a shift that the caller's `Newton` already holds: kept when it is the same, refused when it
+    # differs, and `regularization_factor = 0` changes nothing
+    newton_with(μ) = GeometricSolvers.Newton(;
+        linsolve = GeometricSolvers.SVDFactorization(),
+        globalization = GeometricSolvers.Backtracking(), regularization = μ)
+    @test gsmethod(GeometricIntegrator(ho_problem(T), m; solver = newton_with(1e-5),
+        regularization_factor = 1e-5)).regularization == 1e-5
+    @test gsmethod(GeometricIntegrator(ho_problem(T), m; solver = newton_with(1e-5),
+        regularization_factor = 0)).regularization == 1e-5
+    @test gsmethod(GeometricIntegrator(ho_problem(T), m;
+        regularization_factor = 0.0)).regularization == 0
+    # the refusal prints both values with their types, because the comparison is exact: a Float32
+    # `1f-5` prints as `1.0e-5` and differs from the Float64 `1e-5`
+    @test_throws r"^ArgumentError: regularization_factor = 0\.001 \(Float64\) differs from the regularization 1\.0e-5 \(Float64\)" GeometricIntegrator(
+        ho_problem(T), m; solver = newton_with(1e-5), regularization_factor = 1e-3)
+    @test_throws r"^ArgumentError: regularization_factor = 1\.0e-5 \(Float32\) differs from the regularization 1\.0e-5 \(Float64\)" GeometricIntegrator(
+        ho_problem(T), m; solver = newton_with(1e-5), regularization_factor = 1.0f-5)
+    # a shift that is no real number is refused by the keyword's type, and an integer shift is
+    # stored as a float, as GeometricSolvers' keyword constructor stores it
+    for μ in (missing, nothing)
+        @test_throws r"^TypeError: in keyword argument regularization_factor, expected Real" GeometricIntegrator(
+            ho_problem(T), m; regularization_factor = μ)
+    end
+    @test gsmethod(GeometricIntegrator(ho_problem(T), m;
+        regularization_factor = 1)).regularization === 1.0
+    # a negative or non-finite shift is refused by GeometricSolvers' own check, also beside a
+    # caller's shift
+    for μ in (-1e-5, Inf, NaN), solver in (newton_with(0), newton_with(1e-5))
+
+        @test_throws r"^ArgumentError: Newton regularization must be finite and ≥ 0" GeometricIntegrator(
+            ho_problem(T), m; solver, regularization_factor = μ)
+    end
+
+    # a cap below `min_iterations` and a negative or NaN tolerance reach GeometricSolvers'
+    # `Options`, which refuses them when the integrator is built; SimpleSolvers' `Newton` accepts
+    # them
+    @test_throws r"^ArgumentError: max_iterations = 0 is below min_iterations = 1" GeometricIntegrator(
+        ho_problem(T), m; max_iterations = 0)
+    @test_throws r"^ArgumentError: f_abstol = NaN is refused" GeometricIntegrator(
+        ho_problem(T), m; f_abstol = NaN)
+    @test GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
+        max_iterations = 0) isa GeometricIntegrator
+end
+
+@testset "a caller's solver is kept" begin
+    function lsm(int)
+        SimpleSolvers.method(
+            SimpleSolvers.linearsolver(GeometricIntegratorsBase.solver(int)))
+    end
+    gsmethod(int) = GeometricIntegratorsBase.solver(int).method
+    caller_jacobian!(J, x, params) = nothing
+
+    for T in TEST_TYPES
+        m = NETWORK_INTEGRATORS[1].make(T)
+
+        # a caller's cut, 0 included, is kept
+        for rtol in (1e-3, 0.0)
+            svd = GeometricSolvers.SVDFactorization(; rtol)
+            int = GeometricIntegrator(ho_problem(T), m;
+                solver = GeometricSolvers.Newton(; linsolve = svd))
+            @test gsmethod(int).linsolve.rtol == rtol
+        end
+
+        # a caller's other linear solver and globalization are kept, with no cut
+        int = GeometricIntegrator(ho_problem(T), m; solver = GeometricSolvers.Newton())
+        @test gsmethod(int).linsolve isa GeometricSolvers.LUFactorization
+        @test gsmethod(int).globalization isa GeometricSolvers.Static
+
+        # a caller's SVD with no cut keeps its factorisation precision and gets the cut
+        int = GeometricIntegrator(ho_problem(T), m;
+            solver = GeometricSolvers.Newton(;
+                linsolve = GeometricSolvers.SVDFactorization(Float64)))
+        @test gsmethod(int).linsolve isa GeometricSolvers.SVDFactorization{Float64}
+        @test gsmethod(int).linsolve.rtol == sqrt(eps(T))
+
+        # every other field of the caller's `Newton` survives the rebuild: the fields that the
+        # caller sets here, and a caller's `jacobian` and `update` below
+        int = GeometricIntegrator(ho_problem(T), m;
+            solver = GeometricSolvers.Newton(;
+                linsolve = GeometricSolvers.SVDFactorization(),
+                refinement = true, reuse = 3, best = true, keep_factor = true),
+            regularization_factor = T(1e-5))
+        g = gsmethod(int)
+        @test g.linsolve.rtol == sqrt(eps(T))
+        @test g.regularization == T(1e-5)
+        @test g.refinement isa GeometricSolvers.Refinement
+        @test g.reuse === Int32(3)
+        @test g.best === Val(true)
+        @test g.keep_factor === true
+        @test g.jacobian === nothing
+        @test g.update === nothing
+
+        int = GeometricIntegrator(ho_problem(T), m;
+            solver = GeometricSolvers.Newton(;
+                linsolve = GeometricSolvers.SVDFactorization(),
+                jacobian = caller_jacobian!, reuse = 3,
+                update = GeometricSolvers.BroydenUpdate(2)),
+            regularization_factor = T(1e-5))
+        g = gsmethod(int)
+        @test g.linsolve.rtol == sqrt(eps(T))
+        @test g.regularization == T(1e-5)
+        @test g.jacobian === caller_jacobian!
+        @test g.update == GeometricSolvers.BroydenUpdate(2)
+    end
+
+    # a caller's SimpleSolvers `Newton` gets `SimpleSolvers.PivotedQR`
+    for row in NETWORK_INTEGRATORS, T in TEST_TYPES
+
+        int = GeometricIntegrator(ho_problem(T), row.make(T); solver = SimpleSolvers.Newton())
         @test lsm(int) isa SimpleSolvers.PivotedQR
     end
 
-    # `Float16` gets the same default: `SimpleSolvers.PivotedQR` is a pure-Julia QR, not a
-    # LAPACK call, so it accepts a half-precision matrix.
+    # `Float16` gets the same: `SimpleSolvers.PivotedQR` is a pure-Julia QR, not a LAPACK call,
+    # so it accepts a half-precision matrix.
     int16 = GeometricIntegrator(
         HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
             timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1)),
-        NETWORK_INTEGRATORS[1].make(Float16))
+        NETWORK_INTEGRATORS[1].make(Float16); solver = SimpleSolvers.Newton())
     @test lsm(int16) isa SimpleSolvers.PivotedQR
 
     # It is a default, not a decision taken away from the caller: a `linear_solver_method` passed
     # to `GeometricIntegrator` wins, so one keyword restores an LU.
     T = Float64
     m = NETWORK_INTEGRATORS[1].make(T)
-    @test lsm(GeometricIntegrator(ho_problem(T), m;
+    @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
         linear_solver_method = SimpleSolvers.LapackLU())) isa SimpleSolvers.LapackLU
-    @test lsm(GeometricIntegrator(ho_problem(T), m;
+    @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
         linear_solver_method = SimpleSolvers.SVDSolver())) isa SimpleSolvers.SVDSolver
 
     # Only the solvers that solve a linear system get the default. `Picard` takes no
@@ -71,12 +222,12 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
     @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.DogLeg())) isa
           SimpleSolvers.PivotedQR
 
-    # and the framework's own solver options still reach the solver beside it
-    int = GeometricIntegrator(ho_problem(T), m)
+    # and the framework's own solver options still reach the SimpleSolvers solver beside it
+    int = GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton())
     opts = GeometricIntegratorsBase.default_options(
         GeometricIntegratorsBase.method(int), ho_problem(T))
     cfg = SimpleSolvers.config(GeometricIntegratorsBase.solver(int))
-    for k in (:min_iterations, :f_abstol, :f_stall_window)
+    for k in (:min_iterations, :f_abstol, :f_stall_window, :max_iterations)
         @test getfield(cfg, k) == opts[k]
     end
 
@@ -105,10 +256,10 @@ end
 # the Gram matrix rank-deficient for *any* fit. With that fixed it behaves like the rest.
 #
 # Every cell asserts, and any exception fails the run. The Newton Jacobian of these methods is
-# exactly rank deficient (issue #98), but the `SimpleSolvers.PivotedQR` the first testset pins
-# solves it in the minimum-norm sense and has no throwing path, so a `SingularException` from
-# the Newton solve cannot occur. One that does comes from somewhere else, such as an OGA Gram
-# solve, and is a real failure.
+# exactly rank deficient (issue #98), but the truncated SVD the first testset pins solves it in
+# the minimum-norm sense and factorises no LU, so a `SingularException` from the Newton solve
+# cannot occur. One that does comes from somewhere else, such as an OGA Gram solve, and is a
+# real failure.
 for row in NETWORK_INTEGRATORS,
     T in TEST_TYPES,
     (seed, seed_name) in row.seeds,
@@ -146,13 +297,16 @@ end
     @test isfinite(r.residual)
 
     # ---- end to end: only that the failure mode is one of the documented ones --
+    # On SimpleSolvers' `Newton`: the dense SVD of the default factorises a LAPACK element type
+    # only, and `Float16` is none.
     prob = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
         timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1))
     method = ShallowNet(cached_shallownet_basis(Float16; S = 4), gauss(Float16, 8);
         show_status = false, bias_interval = [-Float16(pi), Float16(pi)], dict_amount = 70000)
 
     err = try
-        integrate(prob, method; regularization_factor = Float16(1e-3), max_iterations = 100)
+        integrate(prob, method; solver = SimpleSolvers.Newton(),
+            regularization_factor = Float16(1e-3), max_iterations = 100)
         nothing
     catch e
         e

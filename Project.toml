@@ -35,18 +35,19 @@ CompactBasisFunctions = "0.4.2"
 ForwardDiff = "1.4"
 GeometricBase = "0.15.5"
 GeometricEquations = "0.21.5"
-GeometricIntegratorsBase = "0.7.2"
+GeometricIntegratorsBase = "0.7.4"
 GeometricOptimizers = "0.10"
 GeometricSolutions = "0.6.7, 0.7"
-GeometricSolvers = "0.1"
+GeometricSolvers = "0.1.2"
 LinearAlgebra = "1"
 Makie = "0.24"
 NeuralNetworkParameters = "0.5.3"
 QuadratureRules = "0.2.2"
 Random = "1"
-# The floor is 0.14 because `initsolver` in `src/nvi/network_integrator_core.jl` gives every element
-# type `SimpleSolvers.PivotedQR`, which is the pure-Julia QR that accepts `Float16` from 0.14 on. In
-# 0.13.3 the same name is LAPACK-backed and refuses `Float16`, and 0.13.2 does not have it. The name
+# The floor is 0.14 because the SimpleSolvers method of `initsolver` in
+# `src/nvi/network_integrator_core.jl` gives every element type `SimpleSolvers.PivotedQR`,
+# which is the pure-Julia QR that accepts `Float16` from 0.14 on. In 0.13.3 the same name is
+# LAPACK-backed and refuses `Float16`, and 0.13.2 does not have it. The name
 # sits in a function body, so on an older release the package still loads and the difference
 # surfaces only when a network integrator is constructed. That is why this is a bound and not a
 # fallback. The patch floor, 0.14.2, is the one that GeometricOptimizers 0.10 requires.

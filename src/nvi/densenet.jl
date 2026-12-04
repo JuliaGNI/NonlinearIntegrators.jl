@@ -247,7 +247,9 @@ function initial_trajectory!(sol, history, params, int::GeometricIntegrator{<:De
 
     tem_ode = similar(problem, [zero(h), h], h / extrapolation_substep,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    tem_sol = integrate(tem_ode, integrator)
+    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
+        max_iterations = 1000)
 
     for k in 1:D
         network_labels[:, k] = tem_sol.q[:, k]#[1].s
