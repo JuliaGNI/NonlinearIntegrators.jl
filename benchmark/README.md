@@ -21,8 +21,9 @@ surface package issues that hurt performance, (c) identify robust solver strateg
 Problems (from GeometricProblems): harmonic oscillator, pendulum (a degenerate 2-component
 IODE — no `lodeproblem` exists), double pendulum, Toda lattice with `N = 16`.
 
-Solver strategies: `Newton` with `Static` / `Backtracking` / `StrongWolfe` line search, and
-trust-region `DogLeg`. Initial-guess (trajectory) strategies: `midpoint`
+Solver strategies: GeometricSolvers' `Newton(; globalization = …)` with the truncated SVD
+solve and one of the globalizations `Static`, `Backtracking`, `StrongWolfe` (line searches)
+and the trust-region `DogLeg`. Initial-guess (trajectory) strategies: `midpoint`
 (`IntegratorExtrapolation`, the default), `Hermite` (`HermiteExtrapolation`), and
 `previous solution` (`NoExtrapolation`).
 
@@ -43,7 +44,7 @@ Each run file takes a mode as `ARGS[1]` or `ENV["SHALLOWNET_BENCH_PRESET"]` (def
 | R | 4, 8, 16 | 8 (16 for double pendulum & Toda) |
 | S | 4, 6, 8 | 4 (8 for double pendulum & Toda) |
 | activation | relu², relu³, relu⁴, tanh | relu³, tanh |
-| solver | Newton/{Static,Backtracking,StrongWolfe}, DogLeg | DogLeg |
+| solver | `Newton(; globalization = …)`: Static, Backtracking, StrongWolfe, DogLeg | Backtracking, DogLeg |
 | λ (regularization) | 0.0, 1e-7, 1e-5, 1e-3, 16√eps(T) | 16√eps(T) |
 | initial guess | midpoint, Hermite, previous | midpoint |
 | max_iterations | 10000 | 100 |

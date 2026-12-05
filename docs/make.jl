@@ -75,7 +75,8 @@ function generate_benchmark_figures()
     isempty(absent) || error("""
         Benchmarks page references $(length(absent)) figure(s) the sweep did not produce:
           $(join(absent, "\n  "))
-        The reporting step only plots cases that produced a trajectory (`ok` or `maxiter`),
+        The reporting step only plots cases that produced a trajectory (`ok`, `maxiter`,
+        `stalled` or `linesearch_failed`),
         so this usually means the benchmark harness itself failed — check the per-case
         `status` column above.""")
     return nothing

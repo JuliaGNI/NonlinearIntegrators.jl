@@ -141,7 +141,8 @@ const PROB_DOUBLE = mkproblem("double_pendulum", double_prob, double_ham, 16, 10
 # Selected by label, not by index: `SOLVERS_QUICK` is a `filter` over `SOLVERS_FULL`, so
 # reordering the latter would silently change which strategy this file measures.
 # Newton/Backtracking rather than the trust-region DogLeg because it is the one that
-# converges here — measured on the harmonic oscillator at Float64, DogLeg exhausts its
+# converges here — measured with the solver package the benchmark used before
+# GeometricSolvers, on the harmonic oscillator at Float64, DogLeg exhausts its
 # 1000-iteration budget where Newton/Backtracking converges (see `SOLVERS_QUICK`).
 const STRAT = only(filter(s -> (s.solver, s.linesearch) == ("Newton", "Backtracking"), SOLVERS_QUICK))
 const IG = only(filter(g -> g.label == "midpoint", IGS_QUICK))   # IntegratorExtrapolation
@@ -601,7 +602,7 @@ function write_backend_report(rows, krows, arows; mode, outdir)
         println(io,
             "- Total cases: **$(ntot)**  •  converged (`ok`): **$(nok)** " *
             "($(fmt_pct(ntot == 0 ? 0.0 : nok/ntot)))  •  produced a trajectory " *
-            "(`ok` + `maxiter`): **$(nmeas)**.")
+            "(`ok`, `maxiter`, `stalled`, `linesearch_failed`): **$(nmeas)**.")
         println(io, "- Every case is solved **twice**: `cold_secs` is the first solve on a")
         println(io, "  fresh integrator (it carries the specialization of the generated kernels")
         println(io, "  or of the ForwardDiff tape), `warm_secs` is the second and is what all")

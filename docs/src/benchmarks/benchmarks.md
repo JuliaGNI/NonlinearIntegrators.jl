@@ -34,7 +34,7 @@ per case as `(0, 10·dt)`. The sweep spans, per problem:
 | `R` | Gauss–Legendre quadrature order |
 | `S` | number of hidden neurons (network width) |
 | activation | `ReLUᵏ` (`k = 2, 3, 4`), `ELU`, `GELU`, or `tanh` |
-| solver strategy | `Newton` with `Static` / `Backtracking` / `StrongWolfe` line search, or trust-region `DogLeg` |
+| solver strategy | GeometricSolvers' `Newton(; globalization = …)` with the truncated SVD solve, and the line search `Static`, `Backtracking` or `StrongWolfe`, or the trust-region `DogLeg` |
 | `λ` | Jacobian regularization (`regularization_factor`) |
 | initial guess | `midpoint` (`IntegratorExtrapolation`), `Hermite` (`HermiteExtrapolation`), or `previous` (`NoExtrapolation`) |
 
@@ -62,7 +62,7 @@ command-line argument or from the `SHALLOWNET_BENCH_PRESET` environment variable
 | `R` | 4, 8, 16 | 8 (16 for double pendulum) |
 | `S` | 4, 6, 8 | per problem: 10 harmonic, 8 pendulum, 10 double pendulum |
 | activation | ReLU², ReLU³, ReLU⁴, ELU, GELU, tanh | GELU, tanh |
-| solver | Newton/{Static, Backtracking, StrongWolfe}, DogLeg | DogLeg |
+| solver | `Newton(; globalization = …)`: Static, Backtracking, StrongWolfe, DogLeg | Backtracking, DogLeg |
 | `λ` | 0.0, 1e-7, 1e-5, 1e-3, 16√eps(T) | 16√eps(T) |
 | initial guess | midpoint, Hermite, previous | midpoint |
 | `max_iterations` | 10000 | solver default (1000) |
@@ -142,10 +142,12 @@ cost of everything in the table above.
 
 For each case the suite records:
 
-- **status** — `ok`, or a failure class: `maxiter` (the nonlinear solve exhausted
-  `max_iterations` — it still returns a finite state, so this is *not* convergence and is
-  counted separately, following the same rule as the OGA studies in `scripts/`),
-  `singular`, `diverged`, `nonfinite`, or the short name of any other exception raised;
+- **status** — `ok` (the last step's return code is `SUCCESS`), or a failure class:
+  `maxiter` (the nonlinear solve exhausted `max_iterations`), `stalled` (the iterate or the
+  residual stopped improving before the tolerance held) or `linesearch_failed` (the
+  globalization found no acceptable step) — each still returns a finite state, so none is
+  convergence and each is counted separately — or `singular`, `diverged`, `nonfinite`, or
+  the short name of any other exception raised;
 - **`ref_err`** — the relative max-norm error of the final state against a reference,
   which is a `Gauss(8)` integration at `Float64` using the smallest timestep in the
   sweep (over the same 10-step horizon);
@@ -208,8 +210,9 @@ The figures on this page are **not committed**: they are regenerated at document
 time by a fresh `quick` run over the four problems (driven from `docs/make.jl`), so they
 track the current package. The narrative and tables are kept as an illustrative reference
 from one representative `quick` run — the numbers are not a fixed reference and may not
-match the freshly generated figures exactly. That run used the `DogLeg` solver, the
-`midpoint` initial guess, and the precision-scaled regularization `λ = 16√eps(T)`.
+match the freshly generated figures exactly. That run used SimpleSolvers, before the
+benchmark moved to GeometricSolvers, with the `DogLeg` solver, the `midpoint` initial guess,
+and the precision-scaled regularization `λ = 16√eps(T)`.
 
 Results are organised as a summary across all problems followed by one section per problem
 (harmonic oscillator, pendulum, double pendulum, Toda lattice). The summary scatters are
@@ -253,9 +256,9 @@ Success rate broken down by problem, by solver strategy, and by solver × precis
 
 Accuracy, energy drift, run time and nonlinear-iteration counts versus the timestep, with
 all four problems overlaid and **coloured by problem** (each dot is one case that produced a
-trajectory, `ok` or `maxiter`). Accuracy and energy conservation degrade sharply as the
-timestep grows; at `dt = 10` the 10-step horizon is far too coarse and the relative error is
-`O(1)`.
+trajectory, `ok`, `maxiter`, `stalled` or `linesearch_failed`). Accuracy and energy
+conservation degrade sharply as the timestep grows; at `dt = 10` the 10-step horizon is far
+too coarse and the relative error is `O(1)`.
 
 ![Accuracy versus timestep](figures/shallownet_benchmark_accuracy_vs_dt.png)
 
