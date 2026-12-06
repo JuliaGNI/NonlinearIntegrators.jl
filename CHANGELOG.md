@@ -86,6 +86,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Project.toml`, the `GeometricIntegratorsBase` floor goes from `0.7.2` to `0.7.4`, the first
   release whose extension takes a GeometricSolvers method as a `default_solver`, and the
   `GeometricSolvers` floor from `0.1` to `0.1.2`.
+- **The benchmark in `benchmark/` solves with GeometricSolvers.** Its four solver strategies are
+  `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = G)`, with `G` one of
+  `Static()`, `Backtracking()`, `StrongWolfe()` and `DogLeg()`, each with its GeometricSolvers
+  defaults, in place of SimpleSolvers' `Newton` with three line searches and SimpleSolvers'
+  `DogLeg`. The labels and their order stay, so the quick preset, the reports and the CSV columns
+  are unchanged. The status of a run that returns is the return code of its last step: `SUCCESS`
+  is `ok`, `MAXITERS` is `maxiter`, and the two new classes `stalled` and `linesearch_failed` name
+  a solve that stopped improving or found no acceptable step. A run in one of these three classes
+  still integrated ten steps, so the reports measure its accuracy, drift and timing, and do not
+  count it as converged. `run_case` reads the iteration count and the residual norm of the last
+  step from that status, and returns the residual norm as a sixth field; a failed read raises in
+  place of a silent `NaN`. In `benchmark/Project.toml`, `GeometricSolvers` replaces
+  `SimpleSolvers`. In `Project.toml`, the `GeometricSolvers` floor goes from `0.1.2` to `0.1.5`:
+  at `Float16`, the `SVDFactorization` that the network `initsolver` gives the factor type
+  `Float32` is wider than the iterate. Before 0.1.5, a failed `Float32` factor or refinement, or
+  two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which raised a
+  `MethodError` that `integrate` does not catch. Under 0.1.5, the six `Float16` cases of the quick
+  harmonic oscillator preset raise no `MethodError` on any of the four strategies.
 
 ### Tests
 

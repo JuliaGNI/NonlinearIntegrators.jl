@@ -48,12 +48,12 @@ strategy_label(r) = r.solver == "DogLeg" ? "DogLeg" : "$(r.solver)/$(r.linesearc
 
 # Two different questions, so two predicates. `is_ok`: did the solve meet its convergence
 # criterion — what the success rates count. `has_metrics`: did the run produce a trajectory
-# worth measuring — a `maxiter` run met no tolerance but still integrated ten steps, and its
-# accuracy, drift and timing are real. Dropping those from the accuracy plots would discard
-# the reduced-precision cases the page exists to compare; counting them as `ok` would
-# overstate convergence.
+# worth measuring — a `maxiter`, `stalled` or `linesearch_failed` run met no tolerance but
+# still integrated ten steps, and its accuracy, drift and timing are real. Dropping those
+# from the accuracy plots would discard the reduced-precision cases the page exists to
+# compare; counting them as `ok` would overstate convergence.
 is_ok(r) = r.status == "ok"
-has_metrics(r) = r.status == "ok" || r.status == "maxiter"
+has_metrics(r) = r.status in ("ok", "maxiter", "stalled", "linesearch_failed")
 
 # Group rows by a key function, returning key => Vector{row} with keys sorted.
 function groupby(rows, keyfn)
@@ -143,9 +143,9 @@ end
 # x-jitter per series so overlapping points at the same dt stay distinguishable).
 # `colorby` selects the series field: `:T` (precision — the default, used by per-problem
 # reports) or `:problem` (used by the combined report so the four problems stay
-# distinguishable). Each dot is one case that produced a trajectory (`ok` or `maxiter` —
-# see `has_metrics`); the spread at a given dt reflects the remaining swept axes
-# (activation, R, S, solver, λ, initial guess).
+# distinguishable). Each dot is one case that produced a trajectory (`ok`, `maxiter`,
+# `stalled` or `linesearch_failed` — see `has_metrics`); the spread at a given dt reflects
+# the remaining swept axes (activation, R, S, solver, λ, initial guess).
 function plot_metric_vs_dt(rows, field, ylabel, title, path;
         ylog = true, colorby = :T, colortitle = "Precision")
     getv(r) = Float64(getproperty(r, field))
@@ -190,8 +190,9 @@ function _stats_table(io, rows, keyfn, colname)
     cells = [[string(k), string(s.n), string(s.ok), fmt_pct(s.frac), string(s.measured),
                  fmt_sci(s.med_ref), fmt_sci(s.med_ham), fmt_iter(s.med_iter), fmt_secs(s.med_secs)]
              for (k, v) in groups for s in (group_stats(v),)]
-    # `ok` counts convergence; `measured` counts runs that produced a trajectory (`ok` plus
-    # `maxiter`), which is the set the medians are taken over.
+    # `ok` counts convergence; `measured` counts runs that produced a trajectory (`ok`,
+    # `maxiter`, `stalled` and `linesearch_failed`), which is the set the medians are taken
+    # over.
     _table(io,
         [colname, "n", "ok", "success", "measured", "med ref_err", "med ham_drift",
             "med iter", "med total_s"],
@@ -276,10 +277,12 @@ function write_report(rows; title, mode, outdir, prefix)
         nmeas = count(has_metrics, rows)
         println(io,
             "- Total cases: **$(ntot)**  •  converged (`ok`): **$(nok)** ($(fmt_pct(ntot == 0 ? 0.0 : nok/ntot)))")
-        println(io, "  •  produced a trajectory (`ok` + `maxiter`): **$(nmeas)**. A `maxiter` run")
-        println(io, "  exhausted `max_iterations` without meeting the residual tolerance; it is *not*")
-        println(io, "  counted as converged, but its accuracy, drift and timing are measured and are")
-        println(io, "  what the medians and the scatter plots below are taken over.")
+        println(io, "  •  produced a trajectory (`ok`, `maxiter`, `stalled`, `linesearch_failed`):")
+        println(io, "  **$(nmeas)**. A `maxiter` run exhausted `max_iterations`, a `stalled` run stopped")
+        println(io, "  improving and a `linesearch_failed` run found no acceptable step, each without")
+        println(io, "  meeting the residual tolerance; none is counted as converged, but its accuracy,")
+        println(io, "  drift and timing are measured and are what the medians and the scatter plots")
+        println(io, "  below are taken over.")
         println(io, "- Each case integrates **10 steps**. `ref_err` is the relative max-norm error")
         println(io, "  of the final state vs a `Gauss(8)` / Float64 reference at the smallest timestep;")
         println(io, "  `ham_drift` is the max relative Hamiltonian drift; `iter` is the nonlinear-solver")
@@ -312,7 +315,8 @@ function write_report(rows; title, mode, outdir, prefix)
         end
 
         println(io, "## Performance metrics vs timestep\n")
-        println(io, "Each dot is one case that produced a trajectory (`ok` or `maxiter`),")
+        println(io, "Each dot is one case that produced a trajectory (`ok`, `maxiter`, `stalled`")
+        println(io, "or `linesearch_failed`),")
         println(io, "coloured by precision (small x-jitter per")
         println(io, "precision keeps overlapping points visible).\n")
         have_acc && println(io, "![accuracy]($(p_acc))\n")

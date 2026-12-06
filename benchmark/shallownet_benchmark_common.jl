@@ -13,9 +13,9 @@
 
 using NonlinearIntegrators
 using GeometricIntegrators                       # integrate, Gauss, relative_maximum_error, extrapolations
-import GeometricIntegratorsBase: solverstate, solver  # read iteration count / solver config after a run
+import GeometricIntegratorsBase: solverstate  # read the status of the last step after a run
 using QuadratureRules
-import SimpleSolvers
+import GeometricSolvers
 using LinearAlgebra: SingularException
 using Printf
 
@@ -41,10 +41,10 @@ gelu(x) = x / 2 * (one(x) + tanh(sqrt(oftype(x, 2 / pi)) *
 # `max(8, solversize) * eps(datatype(problem))`, is scaled to the working precision and is
 # merged with the options `run_case` does pass. An absolute tolerance that does not scale
 # with `eps(T)` is unreachable in reduced precision, and a run that cannot meet its
-# tolerance burns its whole iteration budget parked on the right answer — measured on the
-# harmonic oscillator at `Float32`, the entire budget against a single iteration. That is a
-# `maxiter` here, not an `ok`, so getting the tolerance right is what keeps the
-# reduced-precision columns meaningful.
+# tolerance ends parked on the right answer — measured with the solver package the benchmark
+# used before GeometricSolvers, on the harmonic oscillator at `Float32`, after the entire
+# budget against a single iteration. That is a `maxiter` or a `stalled` here, not an `ok`, so
+# getting the tolerance right is what keeps the reduced-precision columns meaningful.
 
 # ---- axis definitions -------------------------------------------------------
 
@@ -53,23 +53,36 @@ const ACTIVATIONS_FULL = [("relu2", relu_k(2)), ("relu3", relu_k(3)),
     ("gelu", gelu), ("tanh", tanh)]
 const ACTIVATIONS_QUICK = [("gelu", gelu), ("tanh", tanh)]
 
-# A solver strategy: a labelled `NonlinearSolverMethod` plus an optional linesearch
-# factory (built at the working type `T`). `DogLeg` takes no linesearch.
+# A solver strategy: a labelled solver-method factory plus an optional linesearch factory
+# (built at the working type `T`), passed as the integrator's `linesearch` option. Every
+# strategy below is a GeometricSolvers `Newton` that carries its globalization, and
+# GeometricSolvers' `Options` takes no `linesearch` key, so each `makels` is `nothing`.
 function mkstrat(solver, ls, makesolver, makels)
     (solver = solver, linesearch = ls, makesolver = makesolver, makels = makels)
 end
 
+# A GeometricSolvers `Newton` with the truncated SVD solve and the globalization `G`, each with
+# its GeometricSolvers defaults. The network integrators' `initsolver` gives the SVD its cut
+# `√eps(T)` and maps `regularization_factor` onto the method's shift.
+function svd_newton(G)
+    () -> GeometricSolvers.Newton(;
+        linsolve = GeometricSolvers.SVDFactorization(), globalization = G())
+end
+
+# The labels name the strategy: `DogLeg` is a globalization of GeometricSolvers' `Newton`, and
+# keeps its own label so that the reports and the quick preset below find it by name.
 const SOLVERS_FULL = [
-    mkstrat("Newton", "Static", () -> SimpleSolvers.Newton(), T -> SimpleSolvers.Static(T)),
-    mkstrat("Newton", "Backtracking", () -> SimpleSolvers.Newton(), T -> SimpleSolvers.Backtracking(T)),
-    mkstrat("Newton", "StrongWolfe", () -> SimpleSolvers.Newton(), T -> SimpleSolvers.StrongWolfe(T)),
-    mkstrat("DogLeg", "-", () -> SimpleSolvers.DogLeg(), nothing)
+    mkstrat("Newton", "Static", svd_newton(GeometricSolvers.Static), nothing),
+    mkstrat("Newton", "Backtracking", svd_newton(GeometricSolvers.Backtracking), nothing),
+    mkstrat("Newton", "StrongWolfe", svd_newton(GeometricSolvers.StrongWolfe), nothing),
+    mkstrat("DogLeg", "-", svd_newton(GeometricSolvers.DogLeg), nothing)
 ]
 # DogLeg and Newton with backtracking. Two strategies rather than one because they diverge
 # in ways the suite exists to compare, and one of them alone leaves a whole precision column
-# uninformative: measured at `Float64` on the harmonic oscillator, DogLeg exhausts the
-# 1000-iteration budget while Newton/Backtracking converges in 767. Selected by label rather
-# than by index so reordering `SOLVERS_FULL` cannot silently change the quick preset.
+# uninformative: measured with the solver package the benchmark used before GeometricSolvers,
+# at `Float64` on the harmonic oscillator, DogLeg exhausts the 1000-iteration budget while
+# Newton/Backtracking converges in 767. Selected by label rather than by index so reordering
+# `SOLVERS_FULL` cannot silently change the quick preset.
 const SOLVERS_QUICK = filter(
     s -> (s.solver, s.linesearch) in
          (("DogLeg", "-"), ("Newton", "Backtracking")),
@@ -167,13 +180,28 @@ function compute_ham_drift(sol, hamfn, params)
     end
 end
 
-# One integration. Returns (status, ref_err, ham_drift, iters, total_secs).
-# `iters` is the nonlinear-solver iteration count of the final step (read from the
-# solver state); the integrator is built explicitly so we can query that state.
+# The GeometricSolvers status of the last step of a run: its return code, its iterations and
+# its residual norm. The only reader of the solver state.
+last_step_status(int) = solverstate(int).status
+
+# The status of a run that returns, from the return code of its last step: `SUCCESS` is `ok`,
+# `MAXITERS` is `maxiter`, and every other code is its name in lower case (`stalled`,
+# `linesearch_failed`). A `NONFINITE` or `SINGULAR` step throws a `NonlinearSolverException`
+# that leaves `integrate`, so such a run does not return: `classify_error` labels it
+# `diverged`.
+function status_label(code)
+    code == GeometricSolvers.SUCCESS && return "ok"
+    code == GeometricSolvers.MAXITERS && return "maxiter"
+    return lowercase(string(code))
+end
+
+# One integration. Returns (status, ref_err, ham_drift, iters, fnorm, total_secs).
+# `iters` and `fnorm` are the nonlinear-solver iteration count and residual norm of the
+# final step, read from its status; the integrator is built explicitly so we can query
+# that state. A read that fails raises, and `classify_error` names the exception.
 #
-# `maxit = nothing` leaves the solver's own `max_iterations` in place. The cap that
-# actually applied is then read back off the solver's configuration rather than assumed,
-# which is what the `maxiter` status below compares against.
+# `maxit = nothing` leaves the integrator's own `max_iterations` in place. The status is
+# the return code of the final step, so a cap met at an earlier step is not seen.
 #
 # `total_secs` is the wall-clock time of the whole `integrate` call — the network
 # integrators no longer record per-step nonlinear-solve time, so this is the only
@@ -190,17 +218,16 @@ function run_case(
     ref_err = NaN
     ham_drift = NaN
     iters = NaN
+    fnorm = NaN
     total_secs = NaN
     try
         int = GeometricIntegrator(prob, method; kw...)
-        itcap = SimpleSolvers.config(solver(int)).max_iterations
         t0 = time()
         sol, _ = integrate(int)
         total_secs = time() - t0
-        try
-            iters = Float64(solverstate(int).iterations)
-        catch
-        end
+        st = last_step_status(int)
+        iters = Float64(st.iterations)
+        fnorm = Float64(st.fnorm)
         qend = collect(sol.q[:])[end]
         if any(x -> !isfinite(x), qend)
             status = "nonfinite"
@@ -210,14 +237,13 @@ function run_case(
             # A finite result is not a converged one: `integrate` returns a finite state
             # after exhausting `max_iterations`, and stalls concentrate in the
             # reduced-precision rows the suite is read for. Accuracy and drift are recorded
-            # above regardless, so a stall can be told apart from a divergence. Same rule as
-            # `scripts/oga_sweep.jl`.
-            (!isnan(iters) && iters ≥ itcap) && (status = "maxiter")
+            # above regardless, so a stall can be told apart from a divergence.
+            status = status_label(st.code)
         end
     catch e
         status = classify_error(e)
     end
-    return (; status, ref_err, ham_drift, iters, total_secs)
+    return (; status, ref_err, ham_drift, iters, fnorm, total_secs)
 end
 
 # ---- CSV --------------------------------------------------------------------
@@ -298,7 +324,7 @@ function run_sweep(;
                             λ = lamspec.f(T)
                             r = run_case(prob, method, T, ig, strat, λ,
                                 cfg.maxit, refq, hamiltonian, params)
-                            lslabel = strat.makels === nothing ? strat.solver :
+                            lslabel = strat.linesearch == "-" ? strat.solver :
                                       "$(strat.solver)/$(strat.linesearch)"
                             @printf("%-6s %-8.3g %5d/%d %2d %2d %-6s %-11s %-9s %-11s | %-10s %-10s %-10s %-5s %-8s\n",
                                 string(T), dt, idx, total, R, S, actlabel, lslabel, ig.label,

@@ -174,6 +174,37 @@
 - found: 2026-12-04, review of #146; a limit of the decided cut `√eps(T)` with `T` the real
   type of the iterate
 
+### K48 · On the double pendulum, the midpoint extrapolation of a starting value overflows, and the benchmark records the class `DomainError`.
+
+- location: `benchmark/shallownet_benchmark_common.jl:134`
+- evidence: `classify_error` (`:134-139`) labels an exception that is neither a
+  `SingularException` nor a `NonlinearSolverException` by its type name, so a `DomainError` from
+  `integrate` becomes the class `DomainError`, which is not a status of the benchmark. On the
+  quick double pendulum (`S = 10`, `R = 16`, midpoint guess, `LAMBDAS_FULL`, cap 1000), 84 of the
+  360 cases end in it, at `Float64` and `Float32` and on all four strategies: `Newton/Static` 14 at
+  `Float64` and 10 at `Float32`, and `Newton/Backtracking`, `Newton/StrongWolfe` and `DogLeg/-`
+  10 each at both types; none at `Float16`. By step and activation: `dt = 10` gelu 40, `dt = 10`
+  tanh 40, `dt = 1` tanh 3, `dt = 0.1` tanh 1; the last four are `Newton/Static` at `Float64`.
+  Each `dt = 10` case fails within 0.008 s, before any nonlinear solve: the network
+  integrator's `solutionstep` (`src/nvi/network_integrator_core.jl:657`) fills the history with
+  GeometricIntegratorsBase's `initialize!` (`src/solutionstep.jl:455`), whose
+  `MidpointExtrapolation` (`src/extrapolation/midpoint.jl:318`, `:275`) evaluates the velocity of
+  GeometricProblems' double pendulum at an overflowed state, and `θ̇₁`
+  (`src/double_pendulum.jl:46`) throws `DomainError with Inf: cos(x) is only defined for finite
+  x.` The `dt = 1` tanh `Newton/Static` case at `λ = 0` throws the same exception from the same
+  frames, reached on a later step through the starting trajectory of `initial_trajectory!`
+  (`src/nvi/network_integrator_core.jl:526`). Measured with the steps of `run_case` outside its
+  `try`, on Julia 1.13.4, GeometricSolvers 0.1.5, GeometricIntegratorsBase 0.7.5 and
+  GeometricProblems 0.10.3, for `Float64` gelu `dt = 10` `Newton/Static`, `Float32` gelu
+  `dt = 10` `DogLeg/-` and `Float64` tanh `dt = 1` `Newton/Static`, each at `λ = 0`. The class
+  is older than the move to GeometricSolvers: with the SimpleSolvers strategies on `2e8864d`, the
+  same sweep also has 84 `DomainError` cases, with the same 80 at `dt = 10` and 3 at `Float16`
+  `dt = 10` gelu `Newton/Static`; between the two, 4 `Float64` tanh `Newton/Static` cases at
+  `dt ≤ 1` go from `ok` to `DomainError`, 1 goes from `DomainError` to `stalled`, and the 3
+  `Float16` cases go to `diverged`.
+- kind: upstream
+- found: 2026-12-06, the benchmark's move to GeometricSolvers
+
 ## Scripts
 
 ### K44 · The scripts that rely on SimpleSolvers' default solver fail, or record a wrong status, on the GeometricSolvers default.
@@ -476,6 +507,21 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   splitting into per-family pages, which is a docs reorganisation rather than a fix.
 - kind: docs
 - found: 2026-08-14
+
+### K46 · `compare_float16_activations.jl` labels its strategy `DogLeg`, but it measures `Newton/Backtracking`.
+
+- location: `benchmark/compare_float16_activations.jl:3`
+- evidence: the script takes `const STRAT = SOLVERS_QUICK[1]` with the comment `# DogLeg`
+  (`:69`), and its header (`:3`) and its report text (`:137`) name the `DogLeg` solver.
+  `SOLVERS_QUICK` is a `filter` over `SOLVERS_FULL` in the order of `SOLVERS_FULL`
+  (`benchmark/shallownet_benchmark_common.jl`), whose second entry is
+  `("Newton", "Backtracking")` and whose fourth is `("DogLeg", "-")`, so `SOLVERS_QUICK[1]` is
+  `Newton/Backtracking`. The CSV rows of the script carry `STRAT.solver` and `STRAT.linesearch`
+  (`:107`), so they record `Newton,Backtracking`; only the comment, the header and the report text
+  are wrong.
+- kind: docs
+- found: 2026-12-05, the benchmark's move to GeometricSolvers; the part's spec records the label
+  and leaves its fix out
 
 ## Symbolic derivatives
 
