@@ -119,8 +119,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ends at its cap records `maxiter` and its iteration count is no longer a silent `NaN`;
   `VISE_SOLVER_OPTIONS` of `experiments.jl` holds `max_iterations = 1000` only, because the
   default solver of `VISE` already searches the line with `Backtracking`; and
-  `newton_jacobian_rank.jl` builds the Jacobian with `ForwardDiff` and reads the residual norm and
-  the truncation of the solver's SVD.
+  `newton_jacobian_rank.jl` passes the default `Newton` with a `jacobian` callback that builds the
+  Jacobian with `ForwardDiff` at the solve's own iterate and parameters and keeps the last one,
+  and reads the residual norm and the truncation of the solver's SVD. It measures rank 5 of 13 at
+  `S = 4` with a gap of nine orders, and K35, the `initsolver` docstring and the comment of
+  `test/nvi/network_integrators_unit.jl` state that gap.
 
 ### Tests
 

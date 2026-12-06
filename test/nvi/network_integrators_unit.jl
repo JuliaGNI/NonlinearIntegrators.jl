@@ -28,7 +28,7 @@ import NonlinearIntegrators: GeometricSolvers
 # `SVDFactorization`, cut at `√eps(T)`, because their Newton Jacobian is *exactly* rank
 # deficient — see the docstring of `initsolver` in `network_integrator_core.jl` and
 # `scripts/newton_jacobian_rank.jl`, which measures rank 5 of 13 unknowns at `S = 4` with a gap
-# of fourteen orders in the spectrum. An LU raises `SingularException` on such a matrix, and
+# of nine orders in the spectrum. An LU raises `SingularException` on such a matrix, and
 # which pivot it reaches first is decided by the BLAS build rather than by the problem, which is
 # issue #98.
 #

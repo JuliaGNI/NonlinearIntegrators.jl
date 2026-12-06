@@ -352,7 +352,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 - location: `src/nvi/shallownet.jl`
 - evidence: `julia --startup-file=no --project=scripts scripts/newton_jacobian_rank.jl` reports
-  rank 5 of 13 unknowns at `S = 4`, with a gap of fourteen orders between the fifth and sixth
+  rank 5 of 13 unknowns at `S = 4`, with a gap of nine orders between the fifth and sixth
   singular values, and deficiencies of 8, 9 and 10 on the converged `OGA1d` rows at
   `S = 4, 5, 6`. The script prints the kinks `τᵢ = −bᵢ/wᵢ` and the weights `cᵢ` of each row,
   and they show three mechanisms.
@@ -364,13 +364,12 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
     3.14, −1.65 and 1.35, all outside `[0, 1]`: rank 5 is the cubic's 4 coefficients and `p̃`,
     and the step is the cubic Galerkin step.
   - **Dead neurons.** `OGA1d` at `S = 5, 6` keeps the same four outside kinks and adds neurons
-    with kinks inside at 0.499 and 0.314 but `cᵢ` of 1e-25 … 1e-27, which leaves their `wᵢ` and
-    `bᵢ` free.
+    with kinks inside at 0.499 and 0.314 but `cᵢ` of 6e-8 at `S = 5` and of 4e-9 and 1e-9 at
+    `S = 6`, against 0.01 to 0.026 for the four outside kinks, which leaves their `wᵢ` and `bᵢ`
+    free.
 
-  The converged `OGA1dNormalized` rows at `S = 5, 6` have three and five live kinks inside the
-  element (`cᵢ` up to 1.2e4) and are deficient by 4 and 7, close to the gauge alone. In this
-  configuration `OGA1dStable` does not converge at any `S`, and `OGA1dNormalized` does not at
-  `S = 4`; those rows are not evidence.
+  In this configuration neither `OGA1dNormalized` nor `OGA1dStable` converges at any `S`; those
+  rows are not evidence.
 
   The solve is not affected: the default solver of every network integrator is GeometricSolvers'
   `Newton` with a truncated SVD, which returns the minimum-norm step. What the
@@ -389,6 +388,20 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   point — a globalised step, descent on the action for example.
 - kind: defect
 - found: 2026-10-16
+
+### K49 · At `Float16`, the `OGA1dNormalEquations` seed raises `SingularException` in its normal-equations solve, before any Newton step.
+
+- location: `src/oga/normal_equations.jl:91`
+- evidence: the first case of `oga_sweep.jl` (`Float16`, `relu1`, seed `reference`, λ = 0) and
+  of `oga_double_pendulum.jl` (`Float16`, `relu3`, seed `reference`, λ = 16√eps), each run
+  through the script's own `run_case`, record status `singular` with `iters = NaN`. The
+  exception is a `SingularException` from LinearAlgebra's `checknonsingular`, under
+  `initial_params!` at `src/oga/normal_equations.jl:91` (`xk = Gk \ rhs`), and no frame between
+  the throw and `run_case` is in `solve_with_status!` or GeometricSolvers, so no solver choice
+  changes it. The same cases at `Float32` and `Float64` end `ok` or `stalled`. The scripts record
+  the case as `singular` and go on to the next one.
+- kind: defect
+- found: 2026-12-06
 
 ## Dead code and documentation
 

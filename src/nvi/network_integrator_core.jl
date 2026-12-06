@@ -142,8 +142,9 @@ positively homogeneous — `σ(λx) = λᵏσ(x)` — so rescaling a neuron as
 depends on the parameters only through the trajectory, so it is invariant and its Jacobian
 annihilates those orbit tangents. And whenever every pre-activation keeps one sign across the
 element, `max(0, z)ᵏ = zᵏ` identically and the ansatz collapses onto a polynomial, mapping many
-more parameters onto its few coefficients. Measured at a converged `S = 4` point the Jacobian
-had rank 5 of 13, with a gap of fourteen orders between the fifth and sixth singular values.
+more parameters onto its few coefficients. At a converged `S = 4` point the Jacobian has rank 5
+of 13, with a gap of nine orders between the fifth and sixth singular values
+(`scripts/newton_jacobian_rank.jl`).
 
 An LU on such a matrix raises `SingularException`, and *which* pivot it reaches first is decided
 by the BLAS build rather than by the problem — which is why the same commit passed on macOS and

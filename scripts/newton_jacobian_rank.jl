@@ -22,37 +22,39 @@
 # What is measured here is their *combined* effect, the rank, and not the split between them.
 # Each row also prints the kinks `τᵢ = −bᵢ/wᵢ` and the weights `cᵢ`, which show the mechanism at
 # work: a kink outside `[0, 1]` is a neuron collapsed onto a cubic, and a `cᵢ` near zero is a dead
-# neuron, whose `wᵢ` and `bᵢ` are free. What the `S`-dependence shows is an **offset**. Mechanism 1 alone predicts a
-# deficiency of exactly `S` — one generator per neuron — i.e. 4, 5, 6. Measured on the converged
-# `OGA1d` rows it is 8, 9, 10: the slope is 1, so mechanism 1 accounts for all of the growth, and
-# a constant 4 sits on top of it. Four is what a cubic collapse would contribute, `k + 1`
-# coefficients of the polynomial the ansatz degenerates to.
+# neuron, whose `wᵢ` and `bᵢ` are free. What the `S`-dependence shows is an **offset**.
+# Mechanism 1 alone predicts a deficiency of exactly `S` — one generator per neuron — i.e. 4, 5,
+# 6. Measured on the converged `OGA1d` rows it is 8, 9, 10 (rank 5 of 13, 7 of 16, 9 of 19): the
+# slope is 1, so mechanism 1 accounts for all of the growth, and a constant 4 sits on top of it.
+# Four is what a cubic collapse would contribute, `k + 1` coefficients of the polynomial the
+# ansatz degenerates to.
 #
-# **Why ForwardDiff and not finite differences.** The null directions here are annihilated to
-# `σ_{r+1}/σ₁ ≈ 5e-18` — below `eps(Float64)` relative to the largest singular value. A
-# central-difference Jacobian of a function whose argument has `‖x‖ ≈ 1.6e4` cannot resolve
-# anything of that size: its own truncation and cancellation error puts a floor many orders
-# above, which makes an exact null space look merely "suppressed" and turns the measurement into
-# the ill-conditioning reading this script exists to refute. (The floor itself is not measured
-# here — the point is only that it is far above 5e-18, which the column reports.) The Jacobian is
-# `ForwardDiff.jacobian` of the integrator's `residual!` at the iterate and the parameters that
-# the GeometricSolvers solver of the last step holds, ForwardDiff through the symbolic basis with
-# no fallback.
+# **Why ForwardDiff and not finite differences.** On the converged rows the null directions are
+# annihilated to `σ_{r+1}/σ₁` between 6e-13 and 5e-11 of the row-equilibrated Jacobian, five to
+# nine orders below the last kept singular value. A central-difference Jacobian carries a
+# truncation and cancellation error of the order of `eps^(2/3) ≈ 4e-11` relative at its best
+# step, as large as the dropped singular values, which makes an exact null space look merely
+# "suppressed" and turns the measurement into the ill-conditioning reading this script exists to
+# refute. (That floor is not measured here.) The Jacobian is `ForwardDiff.jacobian` of the
+# integrator's `residual!`, ForwardDiff through the symbolic basis with no fallback, taken by a
+# `jacobian` callback of the Newton solve at the solve's own iterate and parameters; the table
+# reads the last one of the last step.
 #
 # **Why a converged point.** The constraint row annihilates the scaling fibre unconditionally,
 # but the second-derivative rows only do so at a critical point of the discrete action, so a rank
 # measured where Newton did not converge means nothing. The table shows this directly: the rows
 # marked `NOT CONVERGED` report ranks anywhere from 4 to full rank, against a converged 5 of 13 at
-# the same `S`. Their gaps are not evidence either way — measured `Inf, 4.6, 1.5, 1.9, 2.6`, where
-# the `Inf` is structural (a full-rank row has no dropped singular value to compare against) — but
-# none of them is the twelve-to-fourteen the converged rows show. Every row therefore carries the
-# residual it was measured at, and only the unmarked ones are evidence.
+# the same `S`. Their gaps are not evidence either way — measured `Inf, 4.6, 5.8, 1.9, 0.5, 2.6`,
+# where the `Inf` is structural (a full-rank row has no dropped singular value to compare against)
+# and the 5.8 equals a converged row's. Every row therefore carries the final residual of its
+# solve, and only the unmarked ones are evidence.
 
 using LinearAlgebra
 using Printf
 using QuadratureRules
 using ForwardDiff
 using GeometricIntegratorsBase
+import GeometricSolvers
 using GeometricProblems.HarmonicOscillator
 using NonlinearIntegrators
 
@@ -77,9 +79,30 @@ function ho_problem(::Type{T}) where {T}
         timespan = (T(0.0), T(1.0)), timestep = T(0.5))
 end
 
+"The last Jacobian that the Newton solve evaluated, and the iterate it evaluated it at."
+const LAST_J = Ref{Matrix{T}}()
+const LAST_X = Ref{Vector{T}}()
+
 """
-Integrate two steps and hand back the GeometricSolvers solver of the last step and its status,
-so that the Jacobian at its iterate and its residual can be read off together. Two steps and not
+The Jacobian callback of the Newton solve: `ForwardDiff.jacobian` of the integrator's `residual!`
+at the solve's own iterate `x` and parameters `p`, written into the solver's buffer `J`, with a
+copy of `J` and `x` kept in `LAST_J` and `LAST_X`.
+
+The Jacobian is taken inside the solve because the parameters do not keep the step's system:
+when `integrate` returns, the solution that `p` holds is already the updated state, and the
+residual there is not the one that the solve drove to zero.
+"""
+function recording_jacobian!(J, x, p)
+    ForwardDiff.jacobian!(J, (r, y) -> GeometricIntegratorsBase.residual!(r, y, p), similar(x), x)
+    LAST_J[] = copy(J)
+    LAST_X[] = copy(x)
+    return J
+end
+
+"""
+Integrate two steps with the integrator's default Newton method and `recording_jacobian!` as its
+Jacobian, and hand back the GeometricSolvers solver of the last step and its status. `LAST_J` and
+`LAST_X` then hold the last Jacobian of the last step's solve and its iterate. Two steps and not
 one: the first is driven from the initial condition, and it is the second that runs from a state
 the method itself produced.
 """
@@ -89,15 +112,12 @@ function converged_solver(S, seed)
         show_status = false, bias_interval = [-T(pi), T(pi)], dict_amount = 400,
         initial_guess_method = seed)
     prob = ho_problem(T)
-    int = GeometricIntegrator(prob, method)
+    solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(),
+        globalization = GeometricSolvers.Backtracking(), jacobian = recording_jacobian!)
+    int = GeometricIntegrator(prob, method; solver)
     integrate(int)
     GeometricIntegratorsBase.solver(int).held[],
     GeometricIntegratorsBase.solverstate(int).status
-end
-
-"The Jacobian of the integrator's `residual!` at the iterate `x` and the parameters `p`."
-function residual_jacobian(x, p)
-    ForwardDiff.jacobian((r, y) -> GeometricIntegratorsBase.residual!(r, y, p), similar(x), x)
 end
 
 """
@@ -133,8 +153,8 @@ const SEEDS = (("OGA1d", OGA1d()),
 for S in (4, 5, 6), (seed_name, seed) in SEEDS
 
     s, st = converged_solver(S, seed)
-    x = s.x
-    J = residual_jacobian(x, s.p)
+    x = LAST_X[]
+    J = LAST_J[]
     σ = svdvals(row_equilibrate(J))
     n = size(J, 2)
     r = count(>(RTOL * σ[1]), σ)
