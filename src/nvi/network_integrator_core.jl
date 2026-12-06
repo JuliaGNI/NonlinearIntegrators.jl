@@ -154,7 +154,8 @@ failed on Linux (issue
 converges to `3e-12` whenever it does not throw. That is exactly the situation a minimum-norm
 solve is defined for, so the deficient directions are dropped instead of divided by.
 
-The truncated SVD gives the minimum-norm step, cut at `√eps(T)`. A caller's cut wins, and a caller who wants a singular Jacobian reported rather than solved passes
+The truncated SVD gives the minimum-norm step, cut at `√eps(T)`. A caller's cut wins, and a
+caller who wants a singular Jacobian reported rather than solved passes
 `GeometricSolvers.Newton()`, whose linear solver is an LU.
 
 The dense SVD of GeometricSolvers factorises a LAPACK element type only, so at `Float16` an

@@ -120,8 +120,8 @@
 
 ### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
 
-- location: `src/nvi/network_integrator_core.jl:597`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:597-599`)
+- location: `src/nvi/network_integrator_core.jl:599`
+- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:599-601`)
   and of `VISE` (`src/vise/vise.jl:411-413`) call `solve_with_status!` and pass its status to
   `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
   0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
@@ -141,7 +141,7 @@
 
 ### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
 
-- location: `src/nvi/network_integrator_core.jl:200`
+- location: `src/nvi/network_integrator_core.jl:202`
 - evidence: `with_shift` stores the shift in the `Newton` as `float(μ)`, a `Float64` for a
   `Float64` `μ`, and GeometricSolvers' constructor checks it there (finite and ≥ 0). The solve
   converts it to the problem's type. On a `Float32` `ShallowNet`, `regularization_factor = 1e300`
@@ -157,7 +157,7 @@
 
 ### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
 
-- location: `src/nvi/network_integrator_core.jl:191`
+- location: `src/nvi/network_integrator_core.jl:193`
 - evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
   real type of the solver's iterate, also where `TF` is coarser than `T`. With
   `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
@@ -186,14 +186,14 @@
   10 each at both types; none at `Float16`. By step and activation: `dt = 10` gelu 40, `dt = 10`
   tanh 40, `dt = 1` tanh 3, `dt = 0.1` tanh 1; the last four are `Newton/Static` at `Float64`.
   Each `dt = 10` case fails within 0.008 s, before any nonlinear solve: the network
-  integrator's `solutionstep` (`src/nvi/network_integrator_core.jl:612`) fills the history with
+  integrator's `solutionstep` (`src/nvi/network_integrator_core.jl:614`) fills the history with
   GeometricIntegratorsBase's `initialize!` (`src/solutionstep.jl:455`), whose
   `MidpointExtrapolation` (`src/extrapolation/midpoint.jl:318`, `:275`) evaluates the velocity of
   GeometricProblems' double pendulum at an overflowed state, and `θ̇₁`
   (`src/double_pendulum.jl:46`) throws `DomainError with Inf: cos(x) is only defined for finite
   x.` The `dt = 1` tanh `Newton/Static` case at `λ = 0` throws the same exception from the same
   frames, reached on a later step through the starting trajectory of `initial_trajectory!`
-  (`src/nvi/network_integrator_core.jl:481`). Measured with the steps of `run_case` outside its
+  (`src/nvi/network_integrator_core.jl:483`). Measured with the steps of `run_case` outside its
   `try`, on Julia 1.13.4, GeometricSolvers 0.1.5, GeometricIntegratorsBase 0.7.5 and
   GeometricProblems 0.10.3, for `Float64` gelu `dt = 10` `Newton/Static`, `Float32` gelu
   `dt = 10` `DogLeg/-` and `Float64` tanh `dt = 1` `Newton/Static`, each at `λ = 0`. The class
