@@ -174,26 +174,6 @@
 - found: 2026-12-04, review of #146; a limit of the decided cut `√eps(T)` with `T` the real
   type of the iterate
 
-### K47 · At `Float16`, a step whose `Float32` SVD factor fails raises a `MethodError`, because GeometricSolvers promotes the factor to `Float16`.
-
-- location: `benchmark/shallownet_benchmark_common.jl:226`
-- evidence: at `Float16` the network `initsolver` gives the `SVDFactorization` of the default and
-  of the benchmark's strategies the factor type `Float32`. When the mixed-precision step of
-  GeometricSolvers 0.1.4's `Newton` gives up on that factor, `promote_factor!!`
-  (`src/nonlinear/newton.jl:1596`) factorises the Jacobian again in the type of the iterate,
-  `Float16`, and the dense SVD has no method for it:
-  `MethodError: no method matching factorize!!(::GeometricSolvers.DenseSVD{Matrix{Float16}, …}, ::GeometricSolvers.SVDFactorization{Float16, Float16}, ::Matrix{Float16})`.
-  The exception is no `NonlinearSolverException`, so `integrate` does not catch it, and
-  `run_case` records the class `MethodError`. Measured with
-  `julia --project=<benchmark env> benchmark/run_harmonic_oscillator.jl quick` (Julia 1.13.4,
-  GeometricSolvers 0.1.4, GeometricIntegratorsBase 0.7.4): 5 of the 12 `Float16` cases,
-  `Newton/Backtracking` and `DogLeg` at `dt = 10` with `gelu` and `tanh`, and `DogLeg` at
-  `dt = 0.1` with `gelu`. The arms `Newton/Static` and `Newton/StrongWolfe` are not measured at
-  `Float16`. The same path is open to any `Float16` integration on the default solver.
-- kind: upstream
-- found: 2026-12-05, the benchmark's move to GeometricSolvers; the part's spec records a class
-  outside its status set here
-
 ## Scripts
 
 ### K44 · The scripts that rely on SimpleSolvers' default solver fail, or record a wrong status, on the GeometricSolvers default.

@@ -98,7 +98,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   count it as converged. `run_case` reads the iteration count and the residual norm of the last
   step from that status, and returns the residual norm as a sixth field; a failed read raises in
   place of a silent `NaN`. In `benchmark/Project.toml`, `GeometricSolvers` replaces
-  `SimpleSolvers`.
+  `SimpleSolvers`. In `Project.toml`, the `GeometricSolvers` floor goes from `0.1.2` to `0.1.5`:
+  at `Float16`, the `SVDFactorization` that the network `initsolver` gives the factor type
+  `Float32` is wider than the iterate. Before 0.1.5, a failed `Float32` factor or refinement, or
+  two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which raised a
+  `MethodError` that `integrate` does not catch. Under 0.1.5, the six `Float16` cases of the quick
+  harmonic oscillator preset raise none on any of the four strategies.
 
 ### Tests
 
