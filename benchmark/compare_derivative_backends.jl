@@ -141,9 +141,9 @@ const PROB_DOUBLE = mkproblem("double_pendulum", double_prob, double_ham, 16, 10
 # Selected by label, not by index: `SOLVERS_QUICK` is a `filter` over `SOLVERS_FULL`, so
 # reordering the latter would silently change which strategy this file measures.
 # Newton/Backtracking rather than the trust-region DogLeg because it is the one that
-# converges here — measured with the SimpleSolvers strategies, on the harmonic
-# oscillator at Float64, DogLeg exhausts its 1000-iteration budget where
-# Newton/Backtracking converges (see `SOLVERS_QUICK`).
+# converges here — measured with the solver package the benchmark used before
+# GeometricSolvers, on the harmonic oscillator at Float64, DogLeg exhausts its
+# 1000-iteration budget where Newton/Backtracking converges (see `SOLVERS_QUICK`).
 const STRAT = only(filter(s -> (s.solver, s.linesearch) == ("Newton", "Backtracking"), SOLVERS_QUICK))
 const IG = only(filter(g -> g.label == "midpoint", IGS_QUICK))   # IntegratorExtrapolation
 const LAM = only(filter(l -> l.label == "16sqrt(eps)", LAMBDAS_QUICK))
