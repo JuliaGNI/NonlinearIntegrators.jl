@@ -176,10 +176,10 @@ end
 Newton residual and per Jacobian column. It runs inside the forward-mode Jacobian of the step
 solve, so `ps` and `q` arrive as `Dual`s of that Jacobian's tag.
 A `ForwardDiff.derivative(tt -> NN_ansatz(…, tt, …), t)` at that call site would nest a
-second tag inside them, and every evaluation of the residual would carry both levels of
-`Dual`s.
+second tag inside them, and the whole network evaluation, every neuron and every sum, would
+run on both levels of `Dual`s.
 
-Differentiating by hand sidesteps the nesting. With
+Differentiating by hand confines the nesting. With
 
     q_h(t) = (1-t)·q̄ + t·q + t(1-t)·N(t),    N(t) = Σᵢ W2ᵢ·σ(W1ᵢ·t + b1ᵢ)
 
@@ -187,8 +187,8 @@ we have
 
     q_h'(t) = q - q̄ + (1-2t)·N(t) + t(1-t)·N'(t),    N'(t) = Σᵢ W2ᵢ·W1ᵢ·σ'(W1ᵢ·t + b1ᵢ)
 
-so only the *scalar* activation still needs differentiating, and that stays within a single
-tag level whatever `ps` is. No allocation, no reverse-mode tape, and one fewer dependency.
+so only the *scalar* activation still needs differentiating, and its `ForwardDiff.derivative`
+nests the second tag in that one scalar call only. No allocation and no reverse-mode tape.
 """
 function VNN_ansatz(ps, S, activation, t, q̄, q)
     N = apply_NN(t, ps, S, activation)
