@@ -41,10 +41,10 @@ gelu(x) = x / 2 * (one(x) + tanh(sqrt(oftype(x, 2 / pi)) *
 # `max(8, solversize) * eps(datatype(problem))`, is scaled to the working precision and is
 # merged with the options `run_case` does pass. An absolute tolerance that does not scale
 # with `eps(T)` is unreachable in reduced precision, and a run that cannot meet its
-# tolerance burns its whole iteration budget parked on the right answer — measured on the
-# harmonic oscillator at `Float32`, the entire budget against a single iteration. That is a
-# `maxiter` here, not an `ok`, so getting the tolerance right is what keeps the
-# reduced-precision columns meaningful.
+# tolerance ends parked on the right answer — with the SimpleSolvers strategies, on the
+# harmonic oscillator at `Float32`, after the entire budget against a single iteration. That
+# is a `maxiter` or a `stalled` here, not an `ok`, so getting the tolerance right is what
+# keeps the reduced-precision columns meaningful.
 
 # ---- axis definitions -------------------------------------------------------
 
@@ -79,10 +79,10 @@ const SOLVERS_FULL = [
 ]
 # DogLeg and Newton with backtracking. Two strategies rather than one because they diverge
 # in ways the suite exists to compare, and one of them alone leaves a whole precision column
-# uninformative: measured with the solver package the benchmark used before GeometricSolvers,
-# at `Float64` on the harmonic oscillator, DogLeg exhausts the 1000-iteration budget while
-# Newton/Backtracking converges in 767. Selected by label rather than by index so reordering
-# `SOLVERS_FULL` cannot silently change the quick preset.
+# uninformative: measured with the SimpleSolvers strategies at `Float64` on the harmonic
+# oscillator, DogLeg exhausts the 1000-iteration budget while Newton/Backtracking converges
+# in 767. Selected by label rather than by index so reordering `SOLVERS_FULL` cannot
+# silently change the quick preset.
 const SOLVERS_QUICK = filter(
     s -> (s.solver, s.linesearch) in
          (("DogLeg", "-"), ("Newton", "Backtracking")),

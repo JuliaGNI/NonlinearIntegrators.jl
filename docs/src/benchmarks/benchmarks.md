@@ -210,9 +210,9 @@ The figures on this page are **not committed**: they are regenerated at document
 time by a fresh `quick` run over the four problems (driven from `docs/make.jl`), so they
 track the current package. The narrative and tables are kept as an illustrative reference
 from one representative `quick` run — the numbers are not a fixed reference and may not
-match the freshly generated figures exactly. That run used SimpleSolvers, before the
-benchmark moved to GeometricSolvers, with the `DogLeg` solver, the `midpoint` initial guess,
-and the precision-scaled regularization `λ = 16√eps(T)`.
+match the freshly generated figures exactly. That run used SimpleSolvers' `DogLeg` solver in
+place of the GeometricSolvers strategies above, the `midpoint` initial guess, and the
+precision-scaled regularization `λ = 16√eps(T)`.
 
 Results are organised as a summary across all problems followed by one section per problem
 (harmonic oscillator, pendulum, double pendulum, Toda lattice). The summary scatters are
