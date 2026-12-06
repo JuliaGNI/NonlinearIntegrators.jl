@@ -19,7 +19,6 @@ using NonlinearIntegrators
 using GeometricIntegrators
 using GeometricIntegratorsBase
 using GeometricProblems.DoublePendulum
-import GeometricIntegratorsBase: solverstate
 using QuadratureRules
 using LinearAlgebra: SingularException
 using Printf
@@ -136,20 +135,18 @@ function run_case(basis, ::Type{T}, seed, λ, prob, refq) where {T}
         t0 = time()
         sol, _ = integrate(int)
         secs = time() - t0
-        try
-            iters = Float64(solverstate(int).iterations)
-        catch
-        end
+        laststep = last_step_report(int)
+        iters = Float64(laststep.iters)
         qend = Float64.(collect(sol.q[:])[end])
         if !(eltype(sol.q[end]) === T)
             status = "upcast"
         elseif any(!isfinite, qend)
             status = "nonfinite"
         else
-            # A run that exhausted its iteration budget returns a finite state; recording it
-            # as converged would be reporting a convergence it did not achieve. Accuracy and
-            # drift are still measured, so a stall is distinguishable from a divergence.
-            (!isnan(iters) && iters ≥ MAXIT) && (status = "maxiter")
+            # A run that ends at its cap or stalls returns a finite state, so the status of the
+            # last step labels it rather than `ok`. Accuracy and drift are still measured, so a
+            # stall is distinguishable from a divergence.
+            status = laststep.status
             if refq !== nothing && length(refq) == length(qend)
                 den = maximum(abs.(refq))
                 num = maximum(abs.(qend .- refq))

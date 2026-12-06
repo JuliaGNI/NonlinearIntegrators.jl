@@ -34,9 +34,10 @@
 # anything of that size: its own truncation and cancellation error puts a floor many orders
 # above, which makes an exact null space look merely "suppressed" and turns the measurement into
 # the ill-conditioning reading this script exists to refute. (The floor itself is not measured
-# here — the point is only that it is far above 5e-18, which the column reports.) The Jacobian
-# read back is the solver's own, and `NewtonSolver` builds it with `JacobianAutodiff`, i.e.
-# ForwardDiff through the symbolic basis with no fallback.
+# here — the point is only that it is far above 5e-18, which the column reports.) The Jacobian is
+# `ForwardDiff.jacobian` of the integrator's `residual!` at the iterate and the parameters that
+# the GeometricSolvers solver of the last step holds, ForwardDiff through the symbolic basis with
+# no fallback.
 #
 # **Why a converged point.** The constraint row annihilates the scaling fibre unconditionally,
 # but the second-derivative rows only do so at a critical point of the discrete action, so a rank
@@ -50,18 +51,16 @@
 using LinearAlgebra
 using Printf
 using QuadratureRules
-using SimpleSolvers
-using SimpleSolvers: jacobianmatrix, cache as solvercache
+using ForwardDiff
 using GeometricIntegratorsBase
 using GeometricProblems.HarmonicOscillator
 using NonlinearIntegrators
 
 const T = Float64
 
-# The tolerance the rank is reported at. Deliberately the same one
-# `SimpleSolvers.rank_tolerance` defaults to. The `rank` column counts at it on the
-# row-equilibrated matrix, the integrator's own `PivotedQR` on the raw one, so the two can differ;
-# the `solver` column is the rank that `PivotedQR` acts on.
+# The tolerance the rank is reported at, the cut `√eps(T)` of the integrator's truncated SVD. The
+# `rank` column counts at it on the row-equilibrated matrix, the integrator's own SVD on the raw
+# one, so the two can differ; the `solver` column is the rank that the truncated SVD keeps.
 const RTOL = sqrt(eps(T))
 
 # Defined here rather than imported: `relu_k` lives in `test/helpers/testsetup.jl`, and a script in
@@ -79,9 +78,10 @@ function ho_problem(::Type{T}) where {T}
 end
 
 """
-Integrate two steps and hand back the solver, so that its last Jacobian and its residual can be
-read off together. Two steps and not one: the first is driven from the initial condition, and it
-is the second that runs from a state the method itself produced.
+Integrate two steps and hand back the GeometricSolvers solver of the last step and its status,
+so that the Jacobian at its iterate and its residual can be read off together. Two steps and not
+one: the first is driven from the initial condition, and it is the second that runs from a state
+the method itself produced.
 """
 function converged_solver(S, seed)
     basis = ShallowNetBasis{T}(relu_k(3), S)
@@ -91,7 +91,13 @@ function converged_solver(S, seed)
     prob = ho_problem(T)
     int = GeometricIntegrator(prob, method)
     integrate(int)
-    GeometricIntegratorsBase.solver(int), GeometricIntegratorsBase.solverstate(int)
+    GeometricIntegratorsBase.solver(int).held[],
+    GeometricIntegratorsBase.solverstate(int).status
+end
+
+"The Jacobian of the integrator's `residual!` at the iterate `x` and the parameters `p`."
+function residual_jacobian(x, p)
+    ForwardDiff.jacobian((r, y) -> GeometricIntegratorsBase.residual!(r, y, p), similar(x), x)
 end
 
 """
@@ -127,24 +133,27 @@ const SEEDS = (("OGA1d", OGA1d()),
 for S in (4, 5, 6), (seed_name, seed) in SEEDS
 
     s, st = converged_solver(S, seed)
-    J = jacobianmatrix(solvercache(s))
+    x = s.x
+    J = residual_jacobian(x, s.p)
     σ = svdvals(row_equilibrate(J))
     n = size(J, 2)
     r = count(>(RTOL * σ[1]), σ)
-    resid = SimpleSolvers.status(s, st).rfₐ
+    resid = st.fnorm
+    # the rank that the truncated SVD of the solver keeps, at its own cut on the raw Jacobian
+    σraw = svdvals(J)
+    rsolver = count(>(s.method.linsolve.rtol * σraw[1]), σraw)
 
     # the gap: how many orders separate the last kept singular value from the first dropped one
     gap = r < n ? log10(σ[r] / σ[r + 1]) : Inf
 
     @printf("%3d %22s %7d %6d %6d %6.1f %11.2e %11.2e %11.2e%s\n",
-        S, seed_name, n, r, rank(SimpleSolvers.linearsolver(s)), gap, resid, σ[r] / σ[1],
+        S, seed_name, n, r, rsolver, gap, resid, σ[r] / σ[1],
         r < n ? σ[r + 1] / σ[1] : 0.0,
         resid < 1e-8 ? "" : "   NOT CONVERGED — not evidence")
 
     # The kinks τᵢ = −bᵢ/wᵢ and the output weights cᵢ of the iterate (D = 1: x = (c, p̃, w, b)).
     # A kink outside [0, 1] makes its neuron a cubic on the element; a `c` near zero is a dead
     # neuron, whose `w` and `b` are then free.
-    x = st.x
     c, w, b = x[1:S], x[(S + 2):(2S + 1)], x[(2S + 2):(3S + 1)]
     println("      τ = ", join(round.(-b ./ w; sigdigits = 3), " "))
     println("      c = ", join(round.(c; sigdigits = 2), " "))
@@ -152,5 +161,5 @@ end
 
 println()
 println("`unknown` is D*(3S+1); `rank` counts σ > sqrt(eps)*σ₁ of the row-equilibrated Jacobian;")
-println("`solver` is the rank the integrator's PivotedQR acts on; `gap` is log₁₀(σ_r/σ_{r+1}).")
+println("`solver` is the rank the integrator's truncated SVD keeps; `gap` is log₁₀(σ_r/σ_{r+1}).")
 println("The Jacobian has full rank when rank == unknown.")

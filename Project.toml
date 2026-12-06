@@ -17,7 +17,6 @@ LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NeuralNetworkParameters = "67f4d93a-60e9-472b-8cdd-1ccf6005724a"
 QuadratureRules = "a08977f5-a20d-4b99-b11f-f5ea535e0575"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
-SimpleSolvers = "36b790f5-6434-4fbe-b711-1f64a1e2f6a2"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 SymbolicNeuralNetworks = "aed23131-dcd0-47ca-8090-d21e605652e3"
@@ -35,7 +34,7 @@ CompactBasisFunctions = "0.4.2"
 ForwardDiff = "1.4"
 GeometricBase = "0.15.5"
 GeometricEquations = "0.21.5"
-GeometricIntegratorsBase = "0.7.4"
+GeometricIntegratorsBase = "0.7.5"
 GeometricOptimizers = "0.10"
 GeometricSolutions = "0.6.7, 0.7"
 GeometricSolvers = "0.1.5"
@@ -44,14 +43,6 @@ Makie = "0.24"
 NeuralNetworkParameters = "0.5.3"
 QuadratureRules = "0.2.2"
 Random = "1"
-# The floor is 0.14 because the SimpleSolvers method of `initsolver` in
-# `src/nvi/network_integrator_core.jl` gives every element type `SimpleSolvers.PivotedQR`,
-# which is the pure-Julia QR that accepts `Float16` from 0.14 on. In 0.13.3 the same name is
-# LAPACK-backed and refuses `Float16`, and 0.13.2 does not have it. The name
-# sits in a function body, so on an older release the package still loads and the difference
-# surfaces only when a network integrator is constructed. That is why this is a bound and not a
-# fallback. The patch floor, 0.14.2, is the one that GeometricOptimizers 0.10 requires.
-SimpleSolvers = "0.14.2"
 StaticArrays = "1.9.13"
 # Julia 1.13 ships Statistics 1.11.2, whose `SparseArrays` is a weak dependency with the
 # extension `SparseArraysExt`. 1.11.1 is the first registered release that declares both, and it

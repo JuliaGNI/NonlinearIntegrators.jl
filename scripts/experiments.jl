@@ -7,8 +7,8 @@
 # `archives.jl` beside it holds the layer that does not need any of this — where output goes, how a
 # run is archived, argument parsing, reporting. `figures.jl` includes only that one, and the split
 # is by dependency rather than by size: building an ansatz here pulls in Symbolics,
-# GeometricIntegrators, GeometricProblems and SimpleSolvers, none of which a script that draws PDFs
-# out of plain vectors has any use for.
+# GeometricIntegrators and GeometricProblems, none of which a script that draws PDFs out of plain
+# vectors has any use for.
 #
 # ---- why this file exists ----------------------------------------------------
 #
@@ -49,7 +49,6 @@ using GeometricProblems
 using GeometricSolutions
 using CompactBasisFunctions
 using QuadratureRules
-using SimpleSolvers
 using Symbolics
 
 # ---- naming ------------------------------------------------------------------
@@ -73,15 +72,13 @@ using Symbolics
 # harmonic oscillator's three. Pinning it asks a larger system for a residual below its own floor,
 # which is how a solve ends up iterating to the cap and reporting stagnation instead of converging.
 #
-# `default_options` *merges* what it is handed since GeometricIntegratorsBase 0.5, so naming
-# `max_iterations` and `linesearch` here keeps the sized `f_abstol` and the `f_stall_window` —
-# which is exactly what the original driver's `default_options` override silently discarded.
+# `GeometricIntegrator` merges the options it is handed over `default_options`, so naming
+# `max_iterations` here keeps the sized `f_abstol`.
 #
-# `Backtracking2` in the filenames is the line search; `max_iterations = 1000` is `iter1000`.
-const VISE_SOLVER_OPTIONS = (
-    max_iterations = 1000,
-    linesearch = SimpleSolvers.Backtracking()
-)
+# `Backtracking2` in the filenames is the line search. The default solver of `VISE`,
+# GeometricSolvers' `Newton`, already searches the line with `Backtracking`, so no line search is
+# named here; its `Options` takes no `linesearch` key. `max_iterations = 1000` is `iter1000`.
+const VISE_SOLVER_OPTIONS = (max_iterations = 1000,)
 
 # Sub-steps of the reference solution per macro step. Also the spacing the continuous solution
 # is recorded on (`record_grid_points = 41` → 40 intervals), so the two grids line up.

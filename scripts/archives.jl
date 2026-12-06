@@ -8,9 +8,8 @@
 #
 # It is separate from `experiments.jl` because of what it *depends on*, not because of its size.
 # `figures.jl` needs the archive layer and nothing else; `experiments.jl` pulls in Symbolics,
-# GeometricIntegrators, GeometricProblems and SimpleSolvers to build the ansätze. Folded together,
-# a script that draws PDFs out of plain vectors paid one to two minutes of load time for solver
-# machinery it never calls.
+# GeometricIntegrators and GeometricProblems to build the ansätze. Folded together, a script that
+# draws PDFs out of plain vectors would load integrator machinery it never calls.
 
 using JLD2
 using Printf

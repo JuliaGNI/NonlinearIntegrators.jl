@@ -34,31 +34,18 @@ import CompactBasisFunctions: nbasis
 using Random
 using Statistics
 using StaticArrays
-using SimpleSolvers: Newton, solve_with_status!
-# `import`, not a second name on the line above, for the same reason `GeometricOptimizers` is
-# imported below: **this package already exports a `PivotedQR` of its own**, the rank-revealing
-# `OGAFit` in `src/oga/fits.jl`, which is a different type at a different layer — it truncates the
-# Gram solve of a greedy dictionary fit, where SimpleSolvers' `PivotedQR` is a `LinearSolverMethod`
-# for the Newton system. Bringing the second one in unqualified is not a shadowing question, it is
-# an error: the name is already a constant here. So `initsolver` says
-# `SimpleSolvers.PivotedQR()` in full, and a caller who wants to pass one writes the same.
-import SimpleSolvers
-# `import`, not `using`: `GeometricOptimizers.Newton` is a *different type* from the `Newton` on the
-# line above — an `OptimizerMethod` of its own, against SimpleSolvers' `NonlinearSolverMethod` — and
-# it is exported. A blanket `using` would therefore put a second, unrelated `Newton` in scope beside
-# the one the SimpleSolvers method of `initsolver` dispatches on; the explicit
-# `using SimpleSolvers: Newton` above would still win the unqualified name, but that is a precedence
-# rule to rely on rather than a design. `import` introduces no name at all, so the question does
-# not arise and every optimizer call site has to say `GeometricOptimizers.`.
-#
-# The other two shared names are not clashes: `update!` is GeometricBase's generic in all three
-# packages, and `solve!` is SimpleSolvers' own, which GeometricOptimizers `import`s rather than
-# defines. This module no longer takes `solve!` from SimpleSolvers — the nonlinear solves go through
-# `solve_with_status!` — but qualifying the one remaining call keeps it reading as the optimizer's,
-# next to the rest of the seeding code.
+# The step solve of the network integrators and of `VISE`, which GeometricIntegratorsBase declares
+# public; its extension for GeometricSolvers adds the method that solves a step with a
+# GeometricSolvers solver.
+using GeometricIntegratorsBase: solve_with_status!
+# `import`, not `using`: `GeometricOptimizers.Newton` is an `OptimizerMethod`, a different type
+# from `GeometricSolvers.Newton`, and it is exported. A blanket `using` would put an unrelated
+# `Newton` in scope. `import` introduces no name at all, so every optimizer call site says
+# `GeometricOptimizers.`; `update!` is GeometricBase's generic, and the one `solve!` call is
+# qualified so that it reads as the optimizer's, next to the rest of the seeding code.
 import GeometricOptimizers
 # `import`, for the same reason: `GeometricSolvers.Newton`, the default solver of the network
-# integrators and of `VISE`, is a third `Newton`. Loading GeometricSolvers also loads the extension
+# integrators and of `VISE`, is a second `Newton`. Loading GeometricSolvers also loads the extension
 # of GeometricIntegratorsBase that solves a step with a GeometricSolvers method.
 import GeometricSolvers
 using SymbolicNeuralNetworks

@@ -226,7 +226,7 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
 
     tem_ode = similar(problem, [zero(h), h], h / 100,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
     tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
         max_iterations = 1000)
 
@@ -406,11 +406,8 @@ end
 function GeometricIntegratorsBase.integrate_step!(
         sol, history, params, int::GeometricIntegrator{<:VISE, <:AbstractProblemIODE})
     # Call the nonlinear solver and act on the outcome it reports. Argument order is
-    # (x, solver, state, args), as in the network integrators' shared `integrate_step!`. It read
-    # `solve!(solver, x, args)` here, which matches no `SimpleSolvers.solve!` method — a
-    # `MethodError` on the first step. It went unnoticed because `test/unit/vise_unit.jl` had
-    # been written but was not `include`d by `runtests.jl`; it is now, so the same slip would
-    # fail the suite.
+    # (x, solver, state, args), as in the network integrators' shared `integrate_step!`;
+    # `test/vise/vise_unit.jl` integrates `VISE`, so a call in another order fails the suite.
     solverstatus = solve_with_status!(nlsolution(int), solver(int), solverstate(int), (
         sol, params, int))
     check_solver_status(solverstatus, int)

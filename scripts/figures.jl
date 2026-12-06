@@ -18,8 +18,8 @@
 # Makie in one place is what stops a per-driver copy of it from drifting.
 #
 # It includes `archives.jl` and **not** `experiments.jl`. Drawing PDFs out of plain vectors needs
-# neither the ansätze nor the solvers, and including the registry made this script load Symbolics,
-# GeometricIntegrators, GeometricProblems and SimpleSolvers to do it.
+# neither the ansätze nor the solvers, and including the registry would make this script load
+# Symbolics, GeometricIntegrators and GeometricProblems to do it.
 
 include(joinpath(@__DIR__, "archives.jl"))
 

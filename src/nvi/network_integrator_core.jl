@@ -97,9 +97,9 @@ function default_solver(::NetworkIntegratorMethod)
         globalization = GeometricSolvers.Backtracking())
 end
 
-# GeometricIntegratorsBase's bundle, with a cap of 1000 Newton steps: the cap of SimpleSolvers'
-# `Newton`, which GeometricSolvers' `Options` would lower to 100. A caller's `max_iterations` wins,
-# because `GeometricIntegrator` merges the caller's options over these.
+# GeometricIntegratorsBase's bundle, with a cap of 1000 Newton steps in place of the 100 of
+# GeometricSolvers' `Options`. A caller's `max_iterations` wins, because `GeometricIntegrator`
+# merges the caller's options over these.
 function GeometricIntegratorsBase.default_options(
         method::NetworkIntegratorMethod, problem::GeometricProblem)
     network_default_options(method, problem)
@@ -153,9 +153,7 @@ failed on Linux (issue
 converges to `3e-12` whenever it does not throw. That is exactly the situation a minimum-norm
 solve is defined for, so the deficient directions are dropped instead of divided by.
 
-The truncated SVD gives the minimum-norm step. Its cut `√eps(T)` is the default cut of
-`SimpleSolvers.PivotedQR`, the rank-revealing solve of the SimpleSolvers path below. A caller's
-cut wins, and a caller who wants a singular Jacobian reported rather than solved passes
+The truncated SVD gives the minimum-norm step, cut at `√eps(T)`. A caller's cut wins, and a caller who wants a singular Jacobian reported rather than solved passes
 `GeometricSolvers.Newton()`, whose linear solver is an LU.
 
 The dense SVD of GeometricSolvers factorises a LAPACK element type only, so at `Float16` an
@@ -211,49 +209,6 @@ function with_shift(m::GeometricSolvers.Newton, μ)
                         "the GeometricSolvers Newton, compared exactly; pass one of the two"))
 end
 
-"""
-    initsolver(solvermethod::Union{Newton, SimpleSolvers.DogLeg},
-        method::NetworkIntegratorMethod, caches::CacheDict; kwargs...)
-
-The SimpleSolvers path: the framework's nonlinear solver, with
-`linear_solver_method = SimpleSolvers.PivotedQR()` as the default linear solve, for a caller who
-passes `solver = SimpleSolvers.Newton()`. The Newton Jacobian is rank deficient, as the
-GeometricSolvers method of `initsolver` says, and the pivoted QR solves it in the minimum-norm
-sense.
-
-Only the solver methods that solve a linear system get the default: `Newton`, which
-`QuasiNewton()` also constructs, and `DogLeg`. Any other solver method, `Picard()` among them,
-takes no `linear_solver_method` and is built with the caller's options unchanged.
-
-!!! warning "Two different `PivotedQR`s"
-    Written out in full because this package exports a `PivotedQR` of its own — the
-    [`PivotedQR`](@ref) `OGAFit` that truncates the Gram solve of a greedy dictionary fit. That
-    one is an `initial_guess_method` ingredient; this one is a `LinearSolverMethod` for the
-    Newton system. Under `using NonlinearIntegrators` the unqualified name is the fit, so a
-    caller overriding this option has to write `SimpleSolvers.PivotedQR()` too.
-
-`SimpleSolvers.PivotedQR` and not `SimpleSolvers.SVDSolver` because a Newton step is one solve
-per factorization, which is the ratio the complete orthogonal factorization wins on by 2–3×; and
-the rank here is a means to a stable step rather than the quantity of interest, which is the case
-`SVDSolver` is the more trustworthy one for. Ask `SVDSolver` when the spectrum itself is the
-question — the measurement script `scripts/newton_jacobian_rank.jl` does.
-
-This is a *default*, not a decision taken away from the caller: a `linear_solver_method` passed
-to `GeometricIntegrator` wins, so `linear_solver_method = SimpleSolvers.LapackLU()` gives an LU
-solve to anyone who wants a singular Jacobian reported rather than solved.
-
-The default holds at every element type, `Float16` included: `SimpleSolvers.PivotedQR` is a
-pure-Julia Businger–Golub QR, not a LAPACK call, so it accepts any `AbstractFloat`. Whether the
-Newton solve converges at half precision is not a contract, because the Jacobian is
-ill-conditioned there anyway.
-"""
-function initsolver(solvermethod::Union{Newton, SimpleSolvers.DogLeg},
-        method::NetworkIntegratorMethod, caches::CacheDict; kwargs...)
-    options = merge((; linear_solver_method = SimpleSolvers.PivotedQR()), values(kwargs))
-    invoke(initsolver,
-        Tuple{SimpleSolvers.NonlinearSolverMethod, GeometricMethod, CacheDict},
-        solvermethod, method, caches; options...)
-end
 # `initial_trajectory!` below integrates a LODE sub-problem and reads both `q` and `p` back out, so
 # this needs the `IODEProblem`/`LODEProblem` methods of `ImplicitMidpoint` rather than an
 # ODE-only or `q`-only implicit midpoint.
@@ -522,7 +477,7 @@ function initial_trajectory!(
     tem_ode = similar(int.problem, [zero(h), h], h / N,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
     local integrator = default_iguess_integrator(method(int))
-    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
     tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
         max_iterations = 1000)
 

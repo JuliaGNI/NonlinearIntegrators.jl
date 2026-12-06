@@ -124,7 +124,7 @@ function initial_trajectory!(
 
     tem_ode = similar(problem, [zero(h), h], h / extrapolation_substep,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
     tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
         max_iterations = 1000)
 
@@ -172,12 +172,12 @@ end
 
 `d/dt` of [`NN_ansatz`](@ref), in closed form.
 
-`components!` used to get this from `Zygote.gradient` — reverse mode, for a *scalar* ℝ→ℝ
-derivative, once per quadrature node per dimension per Newton residual and per Jacobian
-column. The obvious replacement, `ForwardDiff.derivative(tt -> NN_ansatz(…, tt, …), t)`, does
-not work at that call site: SimpleSolvers builds its Jacobian with **untagged** (`Tag =
-Nothing`) `Dual`s, so `ps` and `q` arrive untagged, and ForwardDiff cannot order `Nothing`
-against the tag its own inner derivative introduces. That is what kept the Zygote call alive.
+`components!` needs this *scalar* ℝ→ℝ derivative once per quadrature node per dimension per
+Newton residual and per Jacobian column. It runs inside the forward-mode Jacobian of the step
+solve, so `ps` and `q` arrive as `Dual`s of that Jacobian's tag.
+A `ForwardDiff.derivative(tt -> NN_ansatz(…, tt, …), t)` at that call site would nest a
+second tag inside them, and every evaluation of the residual would carry both levels of
+`Dual`s.
 
 Differentiating by hand sidesteps the nesting. With
 

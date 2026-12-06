@@ -1,8 +1,9 @@
 # The environment for `scripts/`. The experiment harness — `run_*.jl`, `figures.jl` — needs
 # CairoMakie, CompactBasisFunctions, GeometricIntegrators, GeometricIntegratorsBase,
-# GeometricProblems, GeometricSolutions, JLD2, NonlinearIntegrators, Printf, QuadratureRules,
-# SimpleSolvers and Symbolics, all of which were already here: it arrived without adding a single
-# dependency.
+# GeometricProblems, GeometricSolutions, JLD2, NonlinearIntegrators, Printf, QuadratureRules and
+# Symbolics. `GeometricSolvers` is here for the solver state that `oga_report.jl` and
+# `newton_jacobian_rank.jl` read; it has no `[compat]` entry, because the bound of
+# NonlinearIntegrators applies.
 #
 # **No `Plots`.** CairoMakie is the one plotting backend here, as everywhere in this tree. The last
 # user was `vise_plot.jl`, which loaded Plots *alongside* CairoMakie — so a bare `plot` was
@@ -27,13 +28,13 @@ GeometricIntegrators = "dcce2d33-59f6-5b8d-9047-0defad88ae06"
 GeometricIntegratorsBase = "71212ab4-08a2-48eb-a02b-4cbad0e9c44a"
 GeometricProblems = "18cb22b4-ad41-5c80-9c5f-710df63fbdc9"
 GeometricSolutions = "7843afe4-64f4-4df4-9231-049495c56661"
+GeometricSolvers = "3a2b8526-dde5-4630-ad43-3d2dcd69f118"
 JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NonlinearIntegrators = "4ad56de4-0342-4c02-9694-ab2f23251d8c"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 QuadratureRules = "a08977f5-a20d-4b99-b11f-f5ea535e0575"
-SimpleSolvers = "36b790f5-6434-4fbe-b711-1f64a1e2f6a2"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"

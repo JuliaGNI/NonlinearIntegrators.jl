@@ -5,7 +5,6 @@ using QuadratureRules
 
 using GeometricProblems
 using GeometricIntegrators
-using SimpleSolvers
 # using CairoMakie
 using JLD2
 
@@ -54,9 +53,6 @@ using JLD2
 # end
 
 # t0 = time()
-
-# GeometricIntegrators.Integrators.default_linesearch(method::VISE) =SimpleSolvers.Backtracking()
-# # GeometricIntegrators.Integrators.default_linesearch(method::VISE) =SimpleSolvers.Quadratic2()
 
 # GeometricIntegrators.Integrators.default_options(method::VISE) = (
 #     # f_abstol = 8eps(),
