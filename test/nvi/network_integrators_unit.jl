@@ -28,7 +28,7 @@ import NonlinearIntegrators: GeometricSolvers
 # `SVDFactorization`, cut at `√eps(T)`, because their Newton Jacobian is *exactly* rank
 # deficient — see the docstring of `initsolver` in `network_integrator_core.jl` and
 # `scripts/newton_jacobian_rank.jl`, which measures rank 5 of 13 unknowns at `S = 4` with a gap
-# of fourteen orders in the spectrum. An LU raises `SingularException` on such a matrix, and
+# of nine orders in the spectrum. An LU raises `SingularException` on such a matrix, and
 # which pivot it reaches first is decided by the BLAS build rather than by the problem, which is
 # issue #98.
 #
@@ -37,12 +37,8 @@ import NonlinearIntegrators: GeometricSolvers
 # thrown" is not evidence that the plumbing works. What can be checked everywhere is that the
 # solver the integrator actually holds is the rank-revealing one.
 @testset "the Newton solve uses a rank-revealing linear solver" begin
-    function lsm(int)
-        SimpleSolvers.method(
-            SimpleSolvers.linearsolver(GeometricIntegratorsBase.solver(int)))
-    end
     gsmethod(int) = GeometricIntegratorsBase.solver(int).method
-    gsoptions(int) = SimpleSolvers.config(GeometricIntegratorsBase.solver(int))
+    gsoptions(int) = GeometricIntegratorsBase.solver(int).options
 
     # the default: GeometricSolvers' `Newton`, an SVD cut at `√eps(T)` of the working type, a
     # backtracking line search, no shift and a cap of 1000 steps; a caller's cap and shift reach it
@@ -118,21 +114,14 @@ import NonlinearIntegrators: GeometricSolvers
     end
 
     # a cap below `min_iterations` and a negative or NaN tolerance reach GeometricSolvers'
-    # `Options`, which refuses them when the integrator is built; SimpleSolvers' `Newton` accepts
-    # them
+    # `Options`, which refuses them when the integrator is built
     @test_throws r"^ArgumentError: max_iterations = 0 is below min_iterations = 1" GeometricIntegrator(
         ho_problem(T), m; max_iterations = 0)
     @test_throws r"^ArgumentError: f_abstol = NaN is refused" GeometricIntegrator(
         ho_problem(T), m; f_abstol = NaN)
-    @test GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
-        max_iterations = 0) isa GeometricIntegrator
 end
 
 @testset "a caller's solver is kept" begin
-    function lsm(int)
-        SimpleSolvers.method(
-            SimpleSolvers.linearsolver(GeometricIntegratorsBase.solver(int)))
-    end
     gsmethod(int) = GeometricIntegratorsBase.solver(int).method
     caller_jacobian!(J, x, params) = nothing
 
@@ -189,21 +178,6 @@ end
         @test g.update == GeometricSolvers.BroydenUpdate(2)
     end
 
-    # a caller's SimpleSolvers `Newton` gets `SimpleSolvers.PivotedQR`
-    for row in NETWORK_INTEGRATORS, T in TEST_TYPES
-
-        int = GeometricIntegrator(ho_problem(T), row.make(T); solver = SimpleSolvers.Newton())
-        @test lsm(int) isa SimpleSolvers.PivotedQR
-    end
-
-    # `Float16` gets the same: `SimpleSolvers.PivotedQR` is a pure-Julia QR, not a LAPACK call,
-    # so it accepts a half-precision matrix.
-    int16 = GeometricIntegrator(
-        HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
-            timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1)),
-        NETWORK_INTEGRATORS[1].make(Float16); solver = SimpleSolvers.Newton())
-    @test lsm(int16) isa SimpleSolvers.PivotedQR
-
     # At `Float16` the default factorises in `Float32`, because the dense SVD of GeometricSolvers
     # factorises a LAPACK element type only; the cut stays `√eps(Float16)` of the iterate. A
     # caller's SVD with no factor type and a numeric cut is kept as it is.
@@ -227,40 +201,10 @@ end
     @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float64}
     @test g16.linsolve.rtol == sqrt(eps(Float16))
 
-    # It is a default, not a decision taken away from the caller: a `linear_solver_method` passed
-    # to `GeometricIntegrator` wins, so one keyword restores an LU.
-    T = Float64
-    m = NETWORK_INTEGRATORS[1].make(T)
-    @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
-        linear_solver_method = SimpleSolvers.LapackLU())) isa SimpleSolvers.LapackLU
-    @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton(),
-        linear_solver_method = SimpleSolvers.SVDSolver())) isa SimpleSolvers.SVDSolver
-
-    # Only the solvers that solve a linear system get the default. `Picard` takes no
-    # `linear_solver_method`, so handing it one raises a `MethodError` at construction.
-    @test GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Picard()) isa
-          GeometricIntegrator
-    @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.QuasiNewton())) isa
-          SimpleSolvers.PivotedQR
-    @test lsm(GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.DogLeg())) isa
-          SimpleSolvers.PivotedQR
-
-    # and the framework's own solver options still reach the SimpleSolvers solver beside it
-    int = GeometricIntegrator(ho_problem(T), m; solver = SimpleSolvers.Newton())
-    opts = GeometricIntegratorsBase.default_options(
-        GeometricIntegratorsBase.method(int), ho_problem(T))
-    cfg = SimpleSolvers.config(GeometricIntegratorsBase.solver(int))
-    for k in (:min_iterations, :f_abstol, :f_stall_window, :max_iterations)
-        @test getfield(cfg, k) == opts[k]
-    end
-
-    # `PivotedQR` is ambiguous in this package: the exported one is the OGA fit, a different
-    # type at a different layer. Pinned so that a future `using SimpleSolvers` here cannot change
-    # what the unqualified name means. Two exporting modules do not silently rebind it — Julia
-    # makes the name ambiguous, so every unqualified use raises `UndefVarError` — and that is
-    # exactly what these two assertions turn into a named failure.
+    # The exported `PivotedQR` is the OGA fit. Pinned so that a second exporting module cannot
+    # change what the unqualified name means: Julia makes such a name ambiguous, so every
+    # unqualified use raises `UndefVarError`, and this assertion turns that into a named failure.
     @test PivotedQR() isa NonlinearIntegrators.OGAFit
-    @test PivotedQR !== SimpleSolvers.PivotedQR
 end
 
 # ---- accuracy guards: default seed, ten steps, analytic reference ------------

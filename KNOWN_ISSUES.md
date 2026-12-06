@@ -118,27 +118,6 @@
 - kind: upstream
 - found: 2026-11-30
 
-### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
-
-- location: `src/nvi/network_integrator_core.jl:642`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:642-644`)
-  and of `VISE` (`src/vise/vise.jl:414-416`) call `solve_with_status!` and pass its status to
-  `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
-  0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
-  (ext:81), so
-  `Base.return_types(SimpleSolvers.solve_with_status!, Tuple{typeof(x), typeof(s), typeof(st), typeof(params)})`
-  gives `Any[GeometricSolvers.SolverStatus]` for `ShallowNet` at `Float64` and `Float32`, and
-  `check_solver_status` dispatches at run time on every step. Measured in a cold process
-  (Julia 1.13.4, `--check-bounds=auto`, 2 threads, GeometricSolvers 0.1.2), the first step solve
-  of `ShallowNet` on `ho_problem`, run again from its first iterate (3 Newton iterations at
-  `Float64`, 2 at `Float32`; two runs equal), allocates 371 424 bytes at `Float64` and 169 120 at
-  `Float32` through the extension's `solve_with_status!`, and 368 832 and 166 880 through
-  `GeometricSolvers.solve!` on the held solver: the extension adds 2 592 and 2 240 bytes per step
-  solve, 0.7 % and 1.3 % of it. No inference or allocation test of this package reaches the step
-  solve. The fix is a concretely typed solver in the extension of GeometricIntegratorsBase.
-- kind: upstream
-- found: 2026-12-03
-
 ### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
 
 - location: `src/nvi/network_integrator_core.jl:202`
@@ -186,14 +165,14 @@
   10 each at both types; none at `Float16`. By step and activation: `dt = 10` gelu 40, `dt = 10`
   tanh 40, `dt = 1` tanh 3, `dt = 0.1` tanh 1; the last four are `Newton/Static` at `Float64`.
   Each `dt = 10` case fails within 0.008 s, before any nonlinear solve: the network
-  integrator's `solutionstep` (`src/nvi/network_integrator_core.jl:657`) fills the history with
+  integrator's `solutionstep` (`src/nvi/network_integrator_core.jl:614`) fills the history with
   GeometricIntegratorsBase's `initialize!` (`src/solutionstep.jl:455`), whose
   `MidpointExtrapolation` (`src/extrapolation/midpoint.jl:318`, `:275`) evaluates the velocity of
   GeometricProblems' double pendulum at an overflowed state, and `θ̇₁`
   (`src/double_pendulum.jl:46`) throws `DomainError with Inf: cos(x) is only defined for finite
   x.` The `dt = 1` tanh `Newton/Static` case at `λ = 0` throws the same exception from the same
   frames, reached on a later step through the starting trajectory of `initial_trajectory!`
-  (`src/nvi/network_integrator_core.jl:526`). Measured with the steps of `run_case` outside its
+  (`src/nvi/network_integrator_core.jl:483`). Measured with the steps of `run_case` outside its
   `try`, on Julia 1.13.4, GeometricSolvers 0.1.5, GeometricIntegratorsBase 0.7.5 and
   GeometricProblems 0.10.3, for `Float64` gelu `dt = 10` `Newton/Static`, `Float32` gelu
   `dt = 10` `DogLeg/-` and `Float64` tanh `dt = 1` `Newton/Static`, each at `λ = 0`. The class
@@ -204,41 +183,6 @@
   `Float16` cases go to `diverged`.
 - kind: upstream
 - found: 2026-12-06, the benchmark's move to GeometricSolvers
-
-## Scripts
-
-### K44 · The scripts that rely on SimpleSolvers' default solver fail, or record a wrong status, on the GeometricSolvers default.
-
-- location: `scripts/oga_sweep.jl:111`
-- evidence: Five scripts in `scripts/` pass no `solver` and assume SimpleSolvers' `Newton`.
-
-  - **The iteration count.** `oga_sweep.jl:110-116` and `oga_double_pendulum.jl:139-142` read
-    `solverstate(int).iterations`. The state of GeometricIntegratorsBase 0.7.4's extension has
-    the field `status` only, so the read raises a `FieldError` that names `status` as the one
-    available field. The `try` swallows it and keeps `iters = NaN`, so the check
-    `iters ≥ MAXIT` (`oga_sweep.jl:126`, `oga_double_pendulum.jl:152`) never holds, and a run
-    that ends at `MAXIT = 1000` records `ok`. The extension only warns on `MAXITERS`, so
-    nothing else reports it. `oga_double_pendulum.jl:10, 63` takes its λ from those rows of
-    `oga_sweep_relu.csv`.
-  - **`VISE_SOLVER_OPTIONS`.** `run_vise.jl:47` and `run_convergence.jl:148` pass
-    `VISE_SOLVER_OPTIONS` (`experiments.jl:81-84`), which holds
-    `linesearch = SimpleSolvers.Backtracking()`. Beside the default solver the build raises
-    `MethodError: no method matching GeometricSolvers.Options(::Type{Float64}; …, linesearch::…)`.
-  - **`newton_jacobian_rank.jl:94, 130, 134, 140`** reads SimpleSolvers' internals of the solver
-    (`SimpleSolvers.cache(s)`, `SimpleSolvers.status(s, st)`, `SimpleSolvers.linearsolver(s)`).
-    The first of them, at line 130, raises
-    `MethodError: no method matching cache(::GeometricIntegratorsBaseGeometricSolversExt.GeometricSolver{…})`.
-
-  Reproducer: cold runs with the helpers of `test/helpers/testsetup.jl`, Julia
-  1.13.4, GeometricIntegratorsBase 0.7.4, GeometricSolvers 0.1.2, gave the three errors above
-  for `solverstate(int).iterations` and `SimpleSolvers.cache(s)` after a `Float64` run, and for
-  a `VISE` build with `max_iterations = 1000, linesearch = SimpleSolvers.Backtracking()`; the
-  same `VISE` build with `solver = SimpleSolvers.Newton()` succeeds, and after a `Float64` run with
-  `solver = SimpleSolvers.Newton()` the state gives `iterations = 3`. The workaround is to pass
-  `solver = SimpleSolvers.Newton()`, which `scripts/Project.toml` already provides.
-- kind: defect
-- found: 2026-12-04; the plan gives `scripts/` to the later part that removes SimpleSolvers from
-  them
 
 ## Training loops and losses
 
@@ -387,7 +331,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 - location: `src/nvi/shallownet.jl`
 - evidence: `julia --startup-file=no --project=scripts scripts/newton_jacobian_rank.jl` reports
-  rank 5 of 13 unknowns at `S = 4`, with a gap of fourteen orders between the fifth and sixth
+  rank 5 of 13 unknowns at `S = 4`, with a gap of nine orders between the fifth and sixth
   singular values, and deficiencies of 8, 9 and 10 on the converged `OGA1d` rows at
   `S = 4, 5, 6`. The script prints the kinks `τᵢ = −bᵢ/wᵢ` and the weights `cᵢ` of each row,
   and they show three mechanisms.
@@ -399,17 +343,15 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
     3.14, −1.65 and 1.35, all outside `[0, 1]`: rank 5 is the cubic's 4 coefficients and `p̃`,
     and the step is the cubic Galerkin step.
   - **Dead neurons.** `OGA1d` at `S = 5, 6` keeps the same four outside kinks and adds neurons
-    with kinks inside at 0.499 and 0.314 but `cᵢ` of 1e-25 … 1e-27, which leaves their `wᵢ` and
-    `bᵢ` free.
+    with kinks inside at 0.499 and 0.314 but `cᵢ` of 6e-8 at `S = 5` and of 4e-9 and 1e-9 at
+    `S = 6`, against 0.01 to 0.026 for the four outside kinks, which leaves their `wᵢ` and `bᵢ`
+    free.
 
-  The converged `OGA1dNormalized` rows at `S = 5, 6` have three and five live kinks inside the
-  element (`cᵢ` up to 1.2e4) and are deficient by 4 and 7, close to the gauge alone. In this
-  configuration `OGA1dStable` does not converge at any `S`, and `OGA1dNormalized` does not at
-  `S = 4`; those rows are not evidence.
+  In this configuration neither `OGA1dNormalized` nor `OGA1dStable` converges at any `S`; those
+  rows are not evidence.
 
   The solve is not affected: the default solver of every network integrator is GeometricSolvers'
-  `Newton` with a truncated SVD, and `initsolver` gives a caller's SimpleSolvers `Newton`
-  `SimpleSolvers.PivotedQR`; both return the minimum-norm step. What the
+  `Newton` with a truncated SVD, which returns the minimum-norm step. What the
   deficiency costs is that `3S + 1` unknowns carry far fewer degrees of freedom; on the `OGA1d`
   rows, the 5 of a cubic step.
 
@@ -425,6 +367,20 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   point — a globalised step, descent on the action for example.
 - kind: defect
 - found: 2026-10-16
+
+### K49 · At `Float16`, the `OGA1dNormalEquations` seed raises `SingularException` in its normal-equations solve, before any Newton step.
+
+- location: `src/oga/normal_equations.jl:91`
+- evidence: the first case of `oga_sweep.jl` (`Float16`, `relu1`, seed `reference`, λ = 0) and
+  of `oga_double_pendulum.jl` (`Float16`, `relu3`, seed `reference`, λ = 16√eps), each run
+  through the script's own `run_case`, record status `singular` with `iters = NaN`. The
+  exception is a `SingularException` from LinearAlgebra's `checknonsingular`, under
+  `initial_params!` at `src/oga/normal_equations.jl:91` (`xk = Gk \ rhs`), and no frame between
+  the throw and `run_case` is in `solve_with_status!` or GeometricSolvers, so no solver choice
+  changes it. The same cases at `Float32` and `Float64` end `ok` or `stalled`. The scripts record
+  the case as `singular` and go on to the next one.
+- kind: defect
+- found: 2026-12-06
 
 ## Dead code and documentation
 

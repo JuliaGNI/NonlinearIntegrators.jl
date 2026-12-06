@@ -102,7 +102,7 @@ end
         @test s.method.linsolve.rtol == sqrt(eps(Float64))
         @test s.method.globalization isa GeometricSolvers.Backtracking
         @test s.method.regularization == 0
-        @test SimpleSolvers.config(s).max_iterations == 1000
+        @test s.options.max_iterations == 1000
     end
 
     # These four used to be defined *unqualified*, which created a shadowing

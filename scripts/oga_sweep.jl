@@ -24,8 +24,6 @@ using NonlinearIntegrators
 using GeometricIntegrators
 using GeometricIntegratorsBase
 using GeometricProblems.HarmonicOscillator
-import GeometricIntegratorsBase: solverstate
-import SimpleSolvers
 using QuadratureRules
 using LinearAlgebra: SingularException
 using Printf
@@ -105,15 +103,10 @@ function run_case(basis, ::Type{T}, seed, λ, params, prob, refq) where {T}
             f_abstol = oga_f_abstol(T))
         local sol
         sol, _ = integrate(int)
-        # The iteration count of the *final* step — the integrator keeps no per-step history.
-        # Enough to catch a run that stalls, which is what the status below uses it for.
-        try
-            iters = Float64(solverstate(int).iterations)
-        catch exception
-            # `iters` stays `NaN`: not every solver state carries an iteration count, and no row
-            # of this sweep depends on it. An interrupt is still an interrupt, though.
-            exception isa InterruptException && rethrow()
-        end
+        # The status and the iteration count of the *final* step — the integrator keeps no
+        # per-step history.
+        laststep = last_step_report(int)
+        iters = Float64(laststep.iters)
         qend = collect(sol.q[:, 1])[end]
         # The precision invariant: a run started at `T` must still be at `T` at the end. A
         # silent upcast would make the reduced-precision rows meaningless, so it is recorded
@@ -123,15 +116,11 @@ function run_case(basis, ::Type{T}, seed, λ, params, prob, refq) where {T}
             status = "upcast"
         elseif !isfinite(Float64(qend))
             status = "nonfinite"
-        elseif !isnan(iters) && iters ≥ MAXIT
-            # The Newton solve exhausted its iteration budget. It still returns a finite
-            # state, so without this check the case would be recorded as converged — the
-            # documented hazard of a relaxed tolerance letting a finite-but-poor result
-            # through. The accuracy is still recorded, so a stalled run can be told apart
-            # from a diverged one.
-            status = "maxiter"
-            ref_err = abs(Float64(qend) - refq)
         else
+            # A solve that ends at its cap or stalls still returns a finite state, so the
+            # status of the last step labels it; the accuracy is still recorded, so a stalled
+            # run can be told apart from a diverged one.
+            status = laststep.status
             ref_err = abs(Float64(qend) - refq)
         end
     catch e

@@ -247,7 +247,7 @@ function initial_trajectory!(sol, history, params, int::GeometricIntegrator{<:De
 
     tem_ode = similar(problem, [zero(h), h], h / extrapolation_substep,
         (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of SimpleSolvers' `Newton`; GeometricSolvers' default is 100
+    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
     tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
         max_iterations = 1000)
 

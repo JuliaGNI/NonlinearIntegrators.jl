@@ -47,10 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   In `Project.toml`, `GeometricSolvers` is a new dependency, with `[compat]` `0.1`, and the `julia`
   floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. An
   environment on Julia 1.12 cannot install this release. The `ForwardDiff` floor goes from `1` to
-  `1.4`, the floor that GeometricSolvers 0.1.0 requires. `SimpleSolvers` stays: the network
-  integrators use it. In `test/Project.toml`, the `JET` bound goes from `0.10.1, 0.11, 0.12` to
-  `0.12`, because the General registry registers JET 0.10 and 0.11 for `julia = "1.12"` only, so
-  on Julia 1.13 only 0.12 resolves; the test environment of this release cannot hold an older JET.
+  `1.4`, the floor that GeometricSolvers 0.1.0 requires. In `test/Project.toml`, the `JET` bound
+  goes from `0.10.1, 0.11, 0.12` to `0.12`, because the General registry registers JET 0.10 and
+  0.11 for `julia = "1.12"` only, so on Julia 1.13 only 0.12 resolves; the test environment of
+  this release cannot hold an older JET.
 - **The network integrators and `VISE` solve their steps with GeometricSolvers' `Newton`.** The
   `default_solver` of the five network integrators and of `VISE` is
   `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = Backtracking())`, in
@@ -104,6 +104,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which raised a
   `MethodError` that `integrate` does not catch. Under 0.1.5, the six `Float16` cases of the quick
   harmonic oscillator preset raise no `MethodError` on any of the four strategies.
+- **`SimpleSolvers` is no dependency of the package, its tests or its scripts.** It leaves
+  `[deps]` and `[compat]` of `Project.toml` and `[deps]` of `test/Project.toml` and
+  `scripts/Project.toml`; `scripts/Project.toml` gains `GeometricSolvers`. The step solves take
+  `solve_with_status!`, and the tests `NonlinearSolverException`, from
+  `GeometricIntegratorsBase`, which declares both public from 0.7.5, so the
+  `GeometricIntegratorsBase` floor goes from `0.7.4` to `0.7.5`. The floor also fixes K42: the
+  extension of 0.7.5 asserts the concrete `SolverStatus{R}` of a step solve, which 0.7.4 inferred
+  as the abstract `GeometricSolvers.SolverStatus`. The method of `initsolver` that
+  gave a caller's SimpleSolvers `Newton`, `QuasiNewton` or `DogLeg` the linear solve
+  `SimpleSolvers.PivotedQR()` is gone: such a solver, from the caller's own environment, is now
+  built by GeometricIntegratorsBase with its own default linear solve, and a caller who wants the
+  minimum-norm step passes `linear_solver_method = SimpleSolvers.PivotedQR()` beside it. The
+  scripts run on the GeometricSolvers default, which fixes K44: `oga_sweep.jl` and
+  `oga_double_pendulum.jl` read the status of the last step through `last_step_report` in
+  `oga_report.jl` (`SUCCESS` is `ok`, `MAXITERS` is `maxiter`, any other code that returns is its
+  name in lower case), so a run that ends at its cap records `maxiter` and its iteration count is
+  no longer a silent `NaN`; `VISE_SOLVER_OPTIONS` of `experiments.jl` holds
+  `max_iterations = 1000` only, because the default solver of `VISE` already searches the line
+  with `Backtracking`; and `newton_jacobian_rank.jl` passes the default `Newton` with a `jacobian`
+  callback that builds the Jacobian with `ForwardDiff` at the solve's own iterate and parameters
+  and keeps the last one, and reads the residual norm and the truncation of the solver's SVD. It
+  measures rank 5 of 13 at `S = 4` with a gap of nine orders, and K35, the `initsolver` docstring
+  and the comment of `test/nvi/network_integrators_unit.jl` state that gap.
 
 ### Tests
 
@@ -123,6 +146,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   argument is checked on that instance too; no type has one now. A second testset walks the
   subtypes of `AbstractMethod` and fails for each method type of the package without an instance,
   so a new method type needs one. `test/Project.toml` gets `InteractiveUtils`, for `subtypes`.
+- **The tests of a caller's SimpleSolvers solver are gone with the method they tested.**
+  `test/nvi/network_integrators_unit.jl` no longer builds an integrator with a SimpleSolvers
+  solver; it reads the options of the default solver as
+  `GeometricIntegratorsBase.solver(int).options`, and `test/vise/vise_unit.jl` reads `VISE`'s cap
+  the same way.
 
 ## [0.6.1] — 2026-11-15
 

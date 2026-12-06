@@ -22,6 +22,8 @@
 using CairoMakie
 using Printf
 using Statistics: median
+import GeometricIntegratorsBase
+import GeometricSolvers
 
 # `RUNS_DIR` and `RESULTS_DIR` come from here rather than being derived from `@__DIR__` again: the
 # sweeps' CSVs are data and belong beside the archives in `runs/`, the reports and figures built
@@ -88,6 +90,23 @@ function oga_groupby(rows, keyfn)
         push!(get!(() -> Any[], d, keyfn(r)), r)
     end
     return d
+end
+
+"""
+    last_step_report(int) -> (; status, iters)
+
+The status and the iteration count of the last step of the integrator `int`, from the
+GeometricSolvers status that its solver state holds. `SUCCESS` is `ok`, `MAXITERS` is `maxiter`,
+and every other code that returns is its name in lower case (`stalled`, `linesearch_failed`). A
+`NONFINITE` or `SINGULAR` step throws a `NonlinearSolverException` that leaves `integrate`, so
+such a run never reaches this read. Only the last step is read: a run whose earlier steps hit
+the cap and whose last step converges is `ok`.
+"""
+function last_step_report(int)
+    st = GeometricIntegratorsBase.solverstate(int).status
+    status = st.code == GeometricSolvers.SUCCESS ? "ok" :
+             st.code == GeometricSolvers.MAXITERS ? "maxiter" : lowercase(string(st.code))
+    return (; status, iters = st.iterations)
 end
 
 oga_median(xs) = (v = filter(isfinite, collect(xs)); isempty(v) ? NaN : median(v))
