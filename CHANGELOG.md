@@ -109,7 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/Project.toml`; `scripts/Project.toml` gains `GeometricSolvers`. The step solves take
   `solve_with_status!`, and the tests `NonlinearSolverException`, from
   `GeometricIntegratorsBase`, which declares both public from 0.7.5, so the
-  `GeometricIntegratorsBase` floor goes from `0.7.4` to `0.7.5`. The method of `initsolver` that
+  `GeometricIntegratorsBase` floor goes from `0.7.4` to `0.7.5`. The floor also fixes K42: the
+  extension of 0.7.5 asserts the concrete `SolverStatus{R}` of a step solve, which 0.7.4 inferred
+  as the abstract `GeometricSolvers.SolverStatus`. The method of `initsolver` that
   gave a caller's SimpleSolvers `Newton`, `QuasiNewton` or `DogLeg` the linear solve
   `SimpleSolvers.PivotedQR()` is gone: such a solver, from the caller's own environment, is now
   built by GeometricIntegratorsBase with its own default linear solve, and a caller who wants the

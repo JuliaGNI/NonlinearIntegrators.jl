@@ -118,27 +118,6 @@
 - kind: upstream
 - found: 2026-11-30
 
-### K42 · The step solve on the GeometricSolvers default infers the abstract `GeometricSolvers.SolverStatus`.
-
-- location: `src/nvi/network_integrator_core.jl:599`
-- evidence: `integrate_step!` of the network integrators (`network_integrator_core.jl:599-601`)
-  and of `VISE` (`src/vise/vise.jl:411-413`) call `solve_with_status!` and pass its status to
-  `check_solver_status`. With the default `GeometricSolvers.Newton`, GeometricIntegratorsBase
-  0.7.4's extension holds the built solver in a `RefValue{Any}` (ext:32) and solves through it
-  (ext:81), so
-  `Base.return_types(GeometricIntegratorsBase.solve_with_status!, Tuple{typeof(x), typeof(s), typeof(st), typeof(params)})`
-  gives `Any[GeometricSolvers.SolverStatus]` for `ShallowNet` at `Float64` and `Float32`, and
-  `check_solver_status` dispatches at run time on every step. Measured in a cold process
-  (Julia 1.13.4, `--check-bounds=auto`, 2 threads, GeometricSolvers 0.1.2), the first step solve
-  of `ShallowNet` on `ho_problem`, run again from its first iterate (3 Newton iterations at
-  `Float64`, 2 at `Float32`; two runs equal), allocates 371 424 bytes at `Float64` and 169 120 at
-  `Float32` through the extension's `solve_with_status!`, and 368 832 and 166 880 through
-  `GeometricSolvers.solve!` on the held solver: the extension adds 2 592 and 2 240 bytes per step
-  solve, 0.7 % and 1.3 % of it. No inference or allocation test of this package reaches the step
-  solve. The fix is a concretely typed solver in the extension of GeometricIntegratorsBase.
-- kind: upstream
-- found: 2026-12-03
-
 ### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
 
 - location: `src/nvi/network_integrator_core.jl:202`
