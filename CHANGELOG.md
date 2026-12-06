@@ -103,7 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Float32` is wider than the iterate. Before 0.1.5, a failed `Float32` factor or refinement, or
   two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which raised a
   `MethodError` that `integrate` does not catch. Under 0.1.5, the six `Float16` cases of the quick
-  harmonic oscillator preset raise none on any of the four strategies.
+  harmonic oscillator preset raise no `MethodError` on any of the four strategies.
 
 ### Tests
 

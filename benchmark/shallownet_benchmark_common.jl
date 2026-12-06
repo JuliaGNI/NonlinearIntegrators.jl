@@ -186,9 +186,9 @@ last_step_status(int) = solverstate(int).status
 
 # The status of a run that returns, from the return code of its last step: `SUCCESS` is `ok`,
 # `MAXITERS` is `maxiter`, and every other code is its name in lower case (`stalled`,
-# `linesearch_failed`). A `NONFINITE` or `SINGULAR` step throws a `NonlinearSolverException`,
-# which `integrate` catches and ends the run on, so such a run returns with that step's code
-# (`nonfinite`, `singular`).
+# `linesearch_failed`). A `NONFINITE` or `SINGULAR` step throws a `NonlinearSolverException`
+# that leaves `integrate`, so such a run does not return: `classify_error` labels it
+# `diverged`.
 function status_label(code)
     code == GeometricSolvers.SUCCESS && return "ok"
     code == GeometricSolvers.MAXITERS && return "maxiter"
