@@ -177,10 +177,11 @@ at *every* regularization factor with an accuracy of `1.8e-7` — which, read as
 would have made the whole `Float32` column an artefact of the tolerance. The sweeps pass
 `f_abstol = 256·eps(T)` (`oga_f_abstol`).
 
-Two other classification points worth knowing when reading the CSVs: a run that exhausts
+Three other classification points worth knowing when reading the CSVs: a run whose last step exhausts
 `max_iterations` is recorded as `maxiter`, not `ok` (it returns a finite state, so the naive check
-would call it converged), and a run whose final state has left the working precision is recorded as
-`upcast`.
+would call it converged), and any other status of the last step, such as `stalled` or
+`linesearch_failed`, is recorded under its name in lower case; a run whose final state has left the
+working precision is recorded as `upcast`.
 
 ### Tier B′ — double pendulum (`oga_double_pendulum.jl`)
 
