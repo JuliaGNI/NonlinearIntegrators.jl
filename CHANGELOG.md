@@ -127,6 +127,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and keeps the last one, and reads the residual norm and the truncation of the solver's SVD. It
   measures rank 5 of 13 at `S = 4` with a gap of nine orders, and K35, the `initsolver` docstring
   and the comment of `test/nvi/network_integrators_unit.jl` state that gap.
+- **The package runs on `GeometricIntegratorsBase` 0.8.** In `Project.toml`,
+  `GeometricIntegratorsBase` goes from `0.7.5` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
+  `0.7.4` and `GeometricEquations` from `0.21.5` to `0.21.9`, the floors that
+  GeometricIntegratorsBase 0.8 requires. GeometricIntegratorsBase 0.8 removes the step
+  protocol of the entry above (`solve_with_status!`, `check_solver_status`, `solverstate` and
+  `NonlinearSolverException`): the step of the network integrators and of `VISE` calls its
+  `solve_step!` and returns the `GeometricSolvers.SolverStatus` of the solve, and their
+  `initsolver` takes the parameters of a step as its fourth argument and keeps the cut, the shift
+  of `regularization_factor` and the cap of 1000. Six effects reach a caller:
+  - A failed step solve is a status, not an exception. The run writes `retcode` and `stats` into
+    the solution. Under the default `on_failure = :warn`, a `NONFINITE` or `SINGULAR` step ends
+    the run with a warning, where it threw a `NonlinearSolverException`, and a `MAXITERS`,
+    `STALLED` or `LINESEARCH_FAILED` step warns and the run goes on; under `on_failure = :error`
+    every failed status throws an `ErrorException`.
+  - A `NaN` in the state ends the run with a warning and the `retcode` `Unstable`. The network
+    integrators warned and went on, and `VISE` did not check.
+  - `integrate(problem, method)` and `integrate!(sol, int, n₁, n₂)` of the network integrators and
+    of `VISE` keep their return values `(sol, internal_values)` and
+    `(sol, internal_values, each_step_solution)`, and run `GeometricIntegratorsBase`'s run with a
+    callback that records the stage values of each step. The vectors hold one entry per step that
+    the run copies into the solution, so a run that ends early returns the entries of its copied
+    steps. Both take the keywords `on_failure`, `record` and `callback`; a caller's
+    `callback(run, n, status)` is called after the entry of step `n` is recorded. `integrate` of
+    an `EnsembleProblem` of these methods returns its solutions only.
+  - With the default options, a run of a network integrator can end `Stalled`: its solve stops at
+    the round-off floor of the residual (K16), which can lie above the default `f_abstol` of
+    `GeometricIntegratorsBase`. On the two steps of the oscillator of the test helpers, the
+    `ShallowNet` solve stalls at a residual norm of 5e-15 in `Float64` and 2e-6 in `Float32`;
+    `f_abstol = √eps(T)` ends both steps `SUCCESS`.
+  - The solver holds the cut of a caller's `SVDFactorization` in the real type of the iterate,
+    because `GeometricSolvers.init` builds it: a `rtol = 1e-3` on a `Float32` problem is held as
+    `1.0f-3`.
+  - `FreeKnotSpline` holds the solver `nothing`, its default, and its step returns no status.
+    `GeometricIntegratorsBase` 0.8 refuses `solver = nothing` for any other method whose cache
+    has an `nlsolution`, so `FreeKnotSpline` has its own `initsolver` for it. A GeometricSolvers
+    method passed as its `solver` raises `GeometricIntegratorsBase`'s `ErrorException` at the
+    first step.
 
 ### Tests
 
@@ -151,6 +188,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   solver; it reads the options of the default solver as
   `GeometricIntegratorsBase.solver(int).options`, and `test/vise/vise_unit.jl` reads `VISE`'s cap
   the same way.
+- **The outcome of a run on `GeometricIntegratorsBase` 0.8 has its own file.** The new file
+  `test/integration/step_outcome.jl`, in the group `slow`, checks the `retcode` and the `stats`
+  of a converging `VISE` run and of `ShallowNet` runs in `Float64` and `Float32`, the status type
+  of each step, a capped `VISE` run under `on_failure = :warn` and `:error`, that `record`,
+  `on_failure` and a caller's `callback` reach the run, that the callback sees the entry of its
+  step recorded, and a `FreeKnotSpline` run without a solver. The `Float16` end-to-end test of
+  `test/nvi/network_integrators_unit.jl` asserts that its run throws nothing and writes a
+  `retcode`, in place of accepting a `SingularException` or a `NonlinearSolverException`, and
+  `SOLVER_GAVE_UP` leaves the test helpers. The assertions on a caller's cut read it in the real
+  type of the iterate.
 
 ## [0.6.1] — 2026-11-15
 
