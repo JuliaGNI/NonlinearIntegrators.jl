@@ -1,0 +1,149 @@
+# The outcome of a run of the network integrators, `VISE` and `FreeKnotSpline` on the run of
+# GeometricIntegratorsBase: the status of each step reaches the solution's `retcode` and `stats`,
+# `on_failure` reaches the run, the stage values of each copied step are recorded before a
+# caller's callback sees that step, and `FreeKnotSpline` integrates without a solver.
+
+using Test
+using NonlinearIntegrators
+include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
+# the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
+import NonlinearIntegrators: GeometricSolvers
+
+# The `VISE` of `vise/vise_unit.jl`: its ansatz spans the exact solution of the oscillator.
+function vise_method(; kwargs...)
+    VISE(build_vise_basis(Float64), gauss(Float64, 4),
+        [Float64[0.5, sqrt(0.5), 0.0]]; kwargs...)
+end
+
+function vise_problem(nsteps)
+    HarmonicOscillator.lodeproblem([0.5], [0.0]; timespan = (0.0, 0.1 * nsteps),
+        timestep = 0.1, parameters = HarmonicOscillator.default_parameters(Float64))
+end
+
+@testset "VISE: a converging run" begin
+    record = Vector{GeometricSolvers.SolverStatus{Float64}}(undef, 5)
+    sol, internal_values, x_list = integrate(vise_problem(5), vise_method(); record)
+
+    @test sol.retcode == ReturnCode.Success
+    @test sol.stats.naccept == 5
+    @test sol.stats.nnonliniter > 0
+    @test length(internal_values) == 5
+    @test length(x_list) == 5
+    # `record` reaches the run through `integrate` and the `integrate!` override
+    @test all(s -> s.code == GeometricSolvers.SUCCESS, record)
+end
+
+@testset "VISE: a capped run" begin
+    # The ansatz spans the exact solution, so one Newton step reaches a residual norm of 6e-17 at
+    # most, below the default `f_abstol`: `max_iterations = 1` alone converges. With
+    # `f_abstol = 0` no step reaches the tolerance, and the cap of one step ends each solve.
+    capped = (; max_iterations = 1, f_abstol = 0.0)
+    # under the default `on_failure = :warn`, without an exception; the helpers silence the
+    # warnings of the run
+    sol, internal_values, x_list = integrate(vise_problem(5), vise_method(); capped...)
+    @test sol.retcode ∉ (ReturnCode.Success, ReturnCode.Default)
+    @test sol.stats.nnonlinconvfail > 0
+    # the run goes on under `:warn`, so every step is copied and recorded
+    @test sol.stats.naccept == 5
+    @test length(internal_values) == 5
+    @test length(x_list) == 5
+
+    err = try
+        integrate(vise_problem(5), vise_method(); capped..., on_failure = :error)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ErrorException
+    @test err isa ErrorException &&
+          startswith(err.msg, "Nonlinear solver failed at timestep n=1")
+end
+
+@testset "VISE: a caller's callback sees each step recorded" begin
+    steps = Int[]
+    recorded = Int[]
+    solutions = Int[]
+    function count_calls(run, n, status)
+        push!(steps, n)
+        push!(recorded, length(run.callback.internal_values))
+        push!(solutions, length(run.callback.each_step_solution))
+    end
+
+    sol, internal_values, x_list = integrate(vise_problem(5), vise_method();
+        callback = count_calls)
+
+    @test steps == 1:5
+    @test recorded == 1:5
+    @test solutions == 1:5
+    @test length(internal_values) == 5
+    @test length(x_list) == 5
+    @test isconcretetype(eltype(internal_values))
+    @test isconcretetype(eltype(x_list))
+end
+
+@testset "ShallowNet: a converging run ($T)" for T in TEST_TYPES
+    row = NETWORK_INTEGRATORS[1]
+    @test row.name == "ShallowNet"
+
+    statuses = Any[]
+    recorded = Int[]
+    function keep_status(run, n, status)
+        push!(statuses, status)
+        push!(recorded, length(run.callback.internal_values))
+    end
+
+    # `f_abstol = √eps(T)`: the default `f_abstol`, `max(8, solversize) * eps(T)`, lies below
+    # the round-off floor of the network residual, where the solve stalls (5e-15 in `Float64`,
+    # 2e-6 in `Float32` on this problem), and the run ends `Stalled`.
+    sol, internal_values = integrate(ho_problem(T), row.make(T);
+        regularization_factor = T(1e-5), f_abstol = sqrt(eps(T)), callback = keep_status)
+
+    @test sol.retcode == ReturnCode.Success
+    @test sol.stats.naccept == 2
+    @test sol.stats.nnonliniter > 0
+    assert_finite_endpoint(sol, T)
+    @test length(statuses) == 2
+    @test all(s -> s isa GeometricSolvers.SolverStatus{T}, statuses)
+    @test recorded == 1:2
+    @test length(internal_values) == 2
+    @test eltype(internal_values) === Matrix{T}
+end
+
+@testset "ShallowNet: the keywords of the run" begin
+    row = NETWORK_INTEGRATORS[1]
+
+    # `record` reaches the run through `integrate` and the `integrate!` override
+    record = Vector{GeometricSolvers.SolverStatus{Float64}}(undef, 2)
+    sol, internal_values = integrate(ho_problem(Float64), row.make(Float64);
+        f_abstol = sqrt(eps(Float64)), record)
+    @test sol.retcode == ReturnCode.Success
+    @test all(s -> s.code == GeometricSolvers.SUCCESS, record)
+
+    # `on_failure` reaches the run: one Newton step stops above the default tolerance
+    @test_throws ErrorException integrate(ho_problem(Float64), row.make(Float64);
+        max_iterations = 1, on_failure = :error)
+    sol, internal_values = integrate(ho_problem(Float64), row.make(Float64);
+        max_iterations = 1)
+    @test sol.retcode ∉ (ReturnCode.Success, ReturnCode.Default)
+    @test length(internal_values) == 2
+end
+
+@testset "FreeKnotSpline: a run without a solver" begin
+    params = HarmonicOscillator.default_parameters()
+    prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+        timespan = (0.0, 1.0), timestep = 0.5, parameters = params)
+
+    int = GeometricIntegrator(prob, FreeKnotSpline(4))
+    @test GeometricIntegratorsBase.solver(int) === nothing
+    @test GeometricIntegratorsBase.nlsolution(int) isa Vector{Float64}
+
+    sol = integrate(int)
+    @test sol.retcode == ReturnCode.Success
+    @test sol.stats.naccept == 2
+    @test sol.stats.nnonliniter == 0
+    # the bound of `free_knot/free_knot_spline_unit.jl` on this problem, between the cubic step
+    # (5.8e-10) and the free-knot step (1e-13)
+    qend = collect(sol.q[:, 1])[end]
+    qref = HarmonicOscillator.exact_solution_q(1.0, 0.5, 0.0, 0.0, params)
+    @test abs(qend - qref) < 1e-12
+end

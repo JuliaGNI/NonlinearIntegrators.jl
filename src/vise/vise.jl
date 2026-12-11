@@ -88,9 +88,10 @@ function default_solver(::VISE)
     GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(),
         globalization = GeometricSolvers.Backtracking())
 end
-function initsolver(solvermethod::GeometricSolvers.Newton, method::VISE, caches::CacheDict;
+function initsolver(
+        solvermethod::GeometricSolvers.Newton, method::VISE, caches::CacheDict, p;
         kwargs...)
-    initsolver_rank_revealing(solvermethod, method, caches; kwargs...)
+    initsolver_rank_revealing(solvermethod, method, caches, p; kwargs...)
 end
 function GeometricIntegratorsBase.default_options(method::VISE, problem::GeometricProblem)
     network_default_options(method, problem)
@@ -405,18 +406,16 @@ end
 
 function GeometricIntegratorsBase.integrate_step!(
         sol, history, params, int::GeometricIntegrator{<:VISE, <:AbstractProblemIODE})
-    # Call the nonlinear solver and act on the outcome it reports. Argument order is
-    # (x, solver, state, args), as in the network integrators' shared `integrate_step!`;
-    # `test/vise/vise_unit.jl` integrates `VISE`, so a call in another order fails the suite.
-    solverstatus = solve_with_status!(nlsolution(int), solver(int), solverstate(int), (
-        sol, params, int))
-    check_solver_status(solverstatus, int)
+    # Call the nonlinear solver; its status is the return value of the step, which the run of
+    # GeometricIntegratorsBase reads.
+    status = solve_step!(int, sol, params)
 
     # compute final update
     GeometricIntegratorsBase.update!(sol, params, nlsolution(int), int)
     @debug "VISE solution after solving" nlsolution(int)
 
     record_finer_solution!(sol, int)
+    return status
 end
 
 function record_finer_solution!(sol, int::GeometricIntegrator{<:VISE})
@@ -464,31 +463,22 @@ function create_boundary_derivative_vector(::Type{ST}, D::Int, W_sizes::Vector{I
     [zeros(ST, W_sizes[d]) for d in 1:D]
 end
 
+# The run of GeometricIntegratorsBase over the steps `n₁:n₂`, with the `StageRecorder` of the
+# network integrators as its callback. Returns `(sol, internal_values, each_step_solution)`, one
+# entry each per step that the run copies, with concrete element types. The keywords are those of
+# GeometricIntegratorsBase's `integrate!`.
 function GeometricIntegratorsBase.integrate!(
-        sol::GeometricSolution, int::GeometricIntegrator{<:VISE}, n₁::Int, n₂::Int)
-    # check time steps range for consistency
-    @assert n₁ ≥ 1
-    @assert n₂ ≥ n₁
-    @assert n₂ ≤ ntime(sol)
+        sol::GeometricSolution, int::GeometricIntegrator{<:VISE}, n₁::Int, n₂::Int;
+        callback = nothing, kwargs...)
+    recorder = StageRecorder(Vector{typeof(cache(int).stage_values)}(),
+        Vector{typeof(nlsolution(int))}(), callback)
+    GeometricIntegratorsBase.solve!(
+        GeometricIntegratorsBase.init(sol, int, n₁, n₂; callback = recorder, kwargs...))
+    return sol, recorder.internal_values, recorder.each_step_solution
+end
 
-    # copy initial condition from solution to solutionstep and initialize
-    solstep = solutionstep(int, sol[n₁ - 1])
-    # Concrete element types, and offset by n₁: these are sized n₂-n₁+1, so indexing by `n`
-    # would leave the first n₁-1 slots `#undef` and run off the end for any restart with
-    # n₁ > 1. This is the same fix `network_integrator_core.jl` already carries; the VISE
-    # copy of the loop had been left behind.
-    internal_values = Vector{typeof(cache(int).stage_values)}(undef, n₂ - n₁ + 1)
-    each_step_solution = Vector{typeof(nlsolution(int))}(undef, n₂ - n₁ + 1)
-    # loop over time steps
-    for n in n₁:n₂
-        # integrate one step and copy solution from cache to solution
-        reset!(solstep, timesteps(sol)[n])
-        integrate!(solstep, int)
-        copy!(sol, current(solstep), n)
-
-        internal_values[n - n₁ + 1] = copy(cache(int).stage_values)
-        each_step_solution[n - n₁ + 1] = copy(nlsolution(int))
-    end
-
-    return sol, internal_values, each_step_solution
+# `integrate(problem, method)` through the `integrate!` above, as for the network integrators.
+function GeometricIntegratorsBase.integrate(problem::EquationProblem, method::VISE;
+        on_failure = :warn, record = nothing, callback = nothing, kwargs...)
+    integrate(GeometricIntegrator(problem, method; kwargs...); on_failure, record, callback)
 end

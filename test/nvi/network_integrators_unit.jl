@@ -75,8 +75,8 @@ import NonlinearIntegrators: GeometricSolvers
         @test getfield(gsoptions(int), k) == opts[k]
     end
 
-    # a problem with no cache of the method has no iterate: the extension's own error, with a shift
-    # beside it too
+    # a problem with no cache of the method has no iterate: GeometricIntegratorsBase's own error,
+    # with a shift beside it too
     @test_throws r"^ArgumentError: ShallowNet does not support problems of type ODE\." GeometricIntegrator(
         HarmonicOscillator.odeproblem(), m; regularization_factor = 1e-5)
 
@@ -128,12 +128,13 @@ end
     for T in TEST_TYPES
         m = NETWORK_INTEGRATORS[1].make(T)
 
-        # a caller's cut, 0 included, is kept
+        # a caller's cut, 0 included, is kept; the solver that GeometricSolvers' `init` builds
+        # holds it in the real type of the iterate
         for rtol in (1e-3, 0.0)
             svd = GeometricSolvers.SVDFactorization(; rtol)
             int = GeometricIntegrator(ho_problem(T), m;
                 solver = GeometricSolvers.Newton(; linsolve = svd))
-            @test gsmethod(int).linsolve.rtol == rtol
+            @test gsmethod(int).linsolve.rtol === T(rtol)
         end
 
         # a caller's other linear solver and globalization are kept, with no cut
@@ -180,20 +181,21 @@ end
 
     # At `Float16` the default factorises in `Float32`, because the dense SVD of GeometricSolvers
     # factorises a LAPACK element type only; the cut stays `√eps(Float16)` of the iterate. A
-    # caller's SVD with no factor type and a numeric cut is kept as it is.
+    # caller's SVD with no factor type and a numeric cut is kept as it is. The solver holds each
+    # cut in the real type of the iterate, `Float16`, as GeometricSolvers' `init` converts it.
     prob16 = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
         timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1))
     g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
         regularization_factor = Float16(1e-3)))
-    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float32, Float32}
-    @test g16.linsolve.rtol === Float32(sqrt(eps(Float16)))
+    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float32}
+    @test g16.linsolve.rtol === sqrt(eps(Float16))
     @test g16.globalization isa GeometricSolvers.Backtracking
     @test g16.regularization == Float16(1e-3)
     g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
         solver = GeometricSolvers.Newton(;
             linsolve = GeometricSolvers.SVDFactorization(; rtol = 1e-3))))
-    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Nothing, Float64}
-    @test g16.linsolve.rtol == 1e-3
+    @test g16.linsolve isa GeometricSolvers.SVDFactorization{Nothing}
+    @test g16.linsolve.rtol === Float16(1e-3)
     # a caller's factor type is kept, and gets the cut
     g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
         solver = GeometricSolvers.Newton(;
@@ -248,8 +250,8 @@ end
 # independently of rounding. Whether the subsequent Newton solve converges at half precision is
 # not a contract: the Jacobian is ill-conditioned there, and rounding decides whether a step
 # completes, stalls or gives up (measured on the default solver: the last step stalls with no
-# exception at q₀ = 0.45, 0.5 and 0.55). So the end-to-end run guards only against a *new
-# class* of failure.
+# exception at q₀ = 0.45, 0.5 and 0.55). So the end-to-end run asserts only that it throws
+# nothing and that it writes its return code into the solution.
 @testset "Float16 OGA dictionary construction is robust (dict_amount = 70000)" begin
     # ---- the seed, directly: deterministic and rounding-independent -----------
     nodes = Float16.((0:10) ./ 10)                      # the method's `network_inputs`
@@ -263,24 +265,27 @@ end
     @test all(isfinite, r.W) && all(isfinite, r.b) && all(isfinite, r.c)
     @test isfinite(r.residual)
 
-    # ---- end to end: only that the failure mode is one of the documented ones --
+    # ---- end to end: no exception, and a return code in the solution -----------
     # On the default solver, whose SVD factorises in `Float32` at this element type.
     prob = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
         timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1))
     method = ShallowNet(cached_shallownet_basis(Float16; S = 4), gauss(Float16, 8);
         show_status = false, bias_interval = [-Float16(pi), Float16(pi)], dict_amount = 70000)
 
+    sol = nothing
     err = try
-        integrate(prob, method; regularization_factor = Float16(1e-3), max_iterations = 100)
+        sol, _ = integrate(prob, method; regularization_factor = Float16(1e-3),
+            max_iterations = 100)
         nothing
     catch e
         e
     end
-    @test !(err isa ArgumentError)                 # the range-step regression is fixed
-    # Written as `typeof(err) <: Union{...}` rather than `err isa ...` so that a failure names
-    # the offending exception type in the CI log — the earlier form printed only the
-    # expression, which is why an added error class took a local repro to identify.
-    @test typeof(err) <: Union{Nothing, SOLVER_GAVE_UP}
+    # Written as `typeof(err) === Nothing` rather than `err === nothing` so that a failure names
+    # the exception type in the CI log. A solve that gives up is a status of the run, not an
+    # exception, so the run throws nothing, the range-step regression included.
+    @test typeof(err) === Nothing
+    # the run wrote its outcome: `Success`, or the return code of the step that gave up
+    @test sol !== nothing && sol.retcode != ReturnCode.Default
 end
 
 # ---- D = 2 layout guard ------------------------------------------------------

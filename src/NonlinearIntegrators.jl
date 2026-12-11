@@ -5,9 +5,9 @@ using GeometricIntegratorsBase
 import GeometricIntegratorsBase: default_solver, initsolver, CacheDict,
                                  Cache, cache, CacheType, solutionstep, reset!,
                                  default_iguess, iguess
-import GeometricIntegratorsBase: problem, method, parameters, SolverMethod, history, solver,
+import GeometricIntegratorsBase: problem, method, parameters, history, solver,
                                  residual!, copy_internal_variables!, internal, current,
-                                 update!, solverstate
+                                 update!
 import GeometricIntegratorsBase: compute_vectorfields!, _extrapolate!, internal_variables,
                                  nlsolution, integrate!, IODEIntegratorCache, LODEMethod
 import GeometricBase
@@ -35,9 +35,8 @@ using Random
 using Statistics
 using StaticArrays
 # The step solve of the network integrators and of `VISE`, which GeometricIntegratorsBase declares
-# public; its extension for GeometricSolvers adds the method that solves a step with a
-# GeometricSolvers solver.
-using GeometricIntegratorsBase: solve_with_status!
+# public: it solves a step with the integrator's GeometricSolvers solver and returns its status.
+using GeometricIntegratorsBase: solve_step!
 # `import`, not `using`: `GeometricOptimizers.Newton` is an `OptimizerMethod`, a different type
 # from `GeometricSolvers.Newton`, and it is exported. A blanket `using` would put an unrelated
 # `Newton` in scope. `import` introduces no name at all, so every optimizer call site says
@@ -45,8 +44,7 @@ using GeometricIntegratorsBase: solve_with_status!
 # qualified so that it reads as the optimizer's, next to the rest of the seeding code.
 import GeometricOptimizers
 # `import`, for the same reason: `GeometricSolvers.Newton`, the default solver of the network
-# integrators and of `VISE`, is a second `Newton`. Loading GeometricSolvers also loads the extension
-# of GeometricIntegratorsBase that solves a step with a GeometricSolvers method.
+# integrators and of `VISE`, is a second `Newton`.
 import GeometricSolvers
 using SymbolicNeuralNetworks
 using AbstractNeuralNetworks

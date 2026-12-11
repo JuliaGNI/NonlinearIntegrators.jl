@@ -40,9 +40,7 @@ using GeometricProblems.HarmonicOscillator
 # its exported `lodeproblem`/`podeproblem` colliding with the `HarmonicOscillator` ones that
 # `integration/shallownet_accuracy.jl` calls unqualified.
 import GeometricProblems.CoupledHarmonicOscillator
-using GeometricSolutions: relative_maximum_error
-using LinearAlgebra: SingularException
-using GeometricIntegratorsBase: NonlinearSolverException
+using GeometricSolutions: relative_maximum_error, ReturnCode
 using Symbolics: @variables
 
 const TEST_TYPES = (Float64, Float32)
@@ -136,17 +134,6 @@ end
 # The single "no silent upcast" gate. `q` is a solution state variable (indexable
 # per time step); its final entry must retain the working element type `T`.
 assert_no_upcast(q, ::Type{T}) where {T} = @test eltype(q[end]) == T
-
-# The two ways a nonlinear solve is allowed to give up: `SingularException` (a factorisation
-# hit a zero pivot) and `NonlinearSolverException` (the Newton direction came back
-# non-finite). Half precision usually reaches the latter, since `oga_solve` guarantees the
-# seed itself is finite at every precision.
-#
-# Used by the `Float16` regression test, which asserts a failure there is one of these rather than
-# a new class.
-#
-# Every other integration calls `integrate` directly, where a give-up is a real failure.
-const SOLVER_GAVE_UP = Union{SingularException, NonlinearSolverException}
 
 # `initial_trajectory_method` selects which `initial_trajectory!` method runs; `iguess` is the
 # extrapolation `GeometricIntegratorsBase.solutionstep!` actually applies, and its default
