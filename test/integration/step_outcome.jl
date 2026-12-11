@@ -72,6 +72,7 @@ end
     sol, internal_values, x_list = integrate(vise_problem(5), vise_method();
         callback = count_calls)
 
+    @test sol.stats.naccept == 5
     @test steps == 1:5
     @test recorded == 1:5
     @test solutions == 1:5
