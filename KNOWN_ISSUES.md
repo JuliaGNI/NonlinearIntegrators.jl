@@ -46,17 +46,18 @@
 - kind: upstream
 - found: GeometricOptimizers#35
 
-### K4 · A GeometricOptimizers optimizer has no `solve_with_status!`.
+### K4 · A GeometricOptimizers optimizer has no solve that returns a status.
 
 - location: —
 - evidence: The step solve of the network integrators and of `VISE` returns a status, the
   `GeometricSolvers.SolverStatus` of GeometricIntegratorsBase's `solve_step!`; the optimizer side
   has no counterpart. `solve!(x, state, opt)` does return an `OptimizerResult` carrying the
-  outcome, which is what the `ShallowNet` seeding loop now reads, so nothing is unreachable — but `OptimizerResult` and `OptimizerStatus`, and every accessor the
+  outcome, which is what the `ShallowNet` seeding loop now reads, so nothing is unreachable —
+  but `OptimizerResult` and `OptimizerStatus`, and every accessor the
   seeding loop reads them through (`status`, `isconverged`, `iteration_number`), are none of them
   exported by GeometricOptimizers, so all four call sites reach past the exported surface
-  (`GeometricOptimizers.status(result)` and friends). Either exported accessors or a
-  `solve_with_status!` would close it.
+  (`GeometricOptimizers.status(result)` and friends). Either exported accessors or a solve that
+  returns a status would close it.
 - kind: upstream
 - found: 2026-08-16
 
