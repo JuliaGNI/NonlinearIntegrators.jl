@@ -144,12 +144,12 @@ For each case the suite records:
 
 - **status** — from the return code that the run writes into its solution: `ok` (the
   return code is `Success`: no step failed), or a failure class of the first failed step,
-  unless a later step ends the run: `maxiter` (the nonlinear solve exhausted `max_iterations`), `stalled` (the iterate or the
-  residual stopped improving before the tolerance held) or `linesearch_failed` (the
-  globalization found no acceptable step) — each still returns a finite state, so none is
-  convergence and each is counted separately — or `singular` (a singular step) or
-  `nonfinite` (a non-finite step or state), each of which ends the run, or the short name of
-  any exception raised;
+  unless a later step ends the run: `maxiter` (the nonlinear solve exhausted
+  `max_iterations`), `stalled` (the iterate or the residual stopped improving before the
+  tolerance held) or `linesearch_failed` (the globalization found no acceptable step) —
+  each still returns a finite state, so none is convergence and each is counted separately
+  — or `singular` (a singular step) or `nonfinite` (a non-finite step or state), each of
+  which ends the run, or the short name of any exception raised;
 - **`ref_err`** — the relative max-norm error of the final state against a reference,
   which is a `Gauss(8)` integration at `Float64` using the smallest timestep in the
   sweep (over the same 10-step horizon);
