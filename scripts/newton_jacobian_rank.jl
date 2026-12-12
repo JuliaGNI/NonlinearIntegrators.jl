@@ -101,10 +101,13 @@ end
 
 """
 Integrate two steps with the integrator's default Newton method and `recording_jacobian!` as its
-Jacobian, and hand back the GeometricSolvers solver of the last step and its status. `LAST_J` and
-`LAST_X` then hold the last Jacobian of the last step's solve and its iterate. Two steps and not
-one: the first is driven from the initial condition, and it is the second that runs from a state
-the method itself produced.
+Jacobian, and hand back the GeometricSolvers solver of the integrator and the status of the last
+step, which a callback of the run keeps. `LAST_J` and `LAST_X` then hold the last Jacobian of the
+last step's solve and its iterate. Two steps and not one: the first is driven from the initial
+condition, and it is the second that runs from a state the method itself produced.
+
+A `NONFINITE` or `SINGULAR` step ends the run before the callback, so the status of the second
+step is then missing: the status handed back is `nothing` unless the run copies both steps.
 """
 function converged_solver(S, seed)
     basis = ShallowNetBasis{T}(relu_k(3), S)
@@ -115,9 +118,9 @@ function converged_solver(S, seed)
     solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(),
         globalization = GeometricSolvers.Backtracking(), jacobian = recording_jacobian!)
     int = GeometricIntegrator(prob, method; solver)
-    integrate(int)
-    GeometricIntegratorsBase.solver(int).held[],
-    GeometricIntegratorsBase.solverstate(int).status
+    laststep = Ref{Any}(nothing)
+    integrate(int; callback = (run, n, st) -> (laststep[] = n == run.n₂ ? st : nothing))
+    GeometricIntegratorsBase.solver(int), laststep[]
 end
 
 """
@@ -158,7 +161,7 @@ for S in (4, 5, 6), (seed_name, seed) in SEEDS
     σ = svdvals(row_equilibrate(J))
     n = size(J, 2)
     r = count(>(RTOL * σ[1]), σ)
-    resid = st.fnorm
+    resid = st === nothing ? NaN : st.fnorm
     # the rank that the truncated SVD of the solver keeps, at its own cut on the raw Jacobian
     σraw = svdvals(J)
     rsolver = count(>(s.method.linsolve.rtol * σraw[1]), σraw)

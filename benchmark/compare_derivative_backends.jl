@@ -516,7 +516,7 @@ function _codegen_endtoend_spread(io, rows)
             hit === nothing && continue
             d = rows[hit]
             d.status == r.status || (mismatched += 1)
-            # `isequal`, not `==`: an iteration count the solver state did not yield is `NaN`,
+            # `isequal`, not `==`: an iteration count that the run did not yield is `NaN`,
             # and two cases that both failed that way have not disagreed about anything.
             isequal(d.iterations, r.iterations) || (iterdiff += 1)
             (isfinite(d.ref_err) && isfinite(r.ref_err) && d.ref_err != 0) || continue

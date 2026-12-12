@@ -78,11 +78,7 @@ function stable_regularization(::Type{T}) where {T}
         "harmonic-oscillator sweep ($bestn/$total converged)")
 end
 
-function classify(e)
-    e isa SingularException ? "singular" :
-    (n = string(nameof(typeof(e)));
-        occursin("NonlinearSolver", n) ? "diverged" : first(n, 14))
-end
+classify(e) = e isa SingularException ? "singular" : first(string(nameof(typeof(e))), 14)
 
 # The problem's own default initial conditions, taken once in `Float64` and converted per
 # precision. Both the reference and the per-case problems must start from *these* — passing
@@ -133,18 +129,20 @@ function run_case(basis, ::Type{T}, seed, λ, prob, refq) where {T}
             f_abstol = oga_f_abstol(T))
         local sol
         t0 = time()
-        sol, _ = integrate(int)
+        sol, laststep = integrate_report(int)
         secs = time() - t0
-        laststep = last_step_report(int)
-        iters = Float64(laststep.iters)
+        iters = laststep.iters
         qend = Float64.(collect(sol.q[:])[end])
         if !(eltype(sol.q[end]) === T)
             status = "upcast"
+        elseif laststep.status in ("singular", "nonfinite")
+            # the run ended early, and the last entry of the solution is unwritten
+            status = laststep.status
         elseif any(!isfinite, qend)
             status = "nonfinite"
         else
             # A run that ends at its cap or stalls returns a finite state, so the status of the
-            # last step labels it rather than `ok`. Accuracy and drift are still measured, so a
+            # run labels it rather than `ok`. Accuracy and drift are still measured, so a
             # stall is distinguishable from a divergence.
             status = laststep.status
             if refq !== nothing && length(refq) == length(qend)

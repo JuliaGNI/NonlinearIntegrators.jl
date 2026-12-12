@@ -1,9 +1,8 @@
 # The environment for `scripts/`. The experiment harness — `run_*.jl`, `figures.jl` — needs
 # CairoMakie, CompactBasisFunctions, GeometricIntegrators, GeometricIntegratorsBase,
 # GeometricProblems, GeometricSolutions, JLD2, NonlinearIntegrators, Printf, QuadratureRules and
-# Symbolics. `GeometricSolvers` is here for the solver state that `oga_report.jl` and
-# `newton_jacobian_rank.jl` read; it has no `[compat]` entry, because the bound of
-# NonlinearIntegrators applies.
+# Symbolics. `GeometricSolvers` is here for the Newton solver that `newton_jacobian_rank.jl`
+# builds; it has no `[compat]` entry, because the bound of NonlinearIntegrators applies.
 #
 # **No `Plots`.** CairoMakie is the one plotting backend here, as everywhere in this tree. The last
 # user was `vise_plot.jl`, which loaded Plots *alongside* CairoMakie — so a bare `plot` was
@@ -41,10 +40,10 @@ SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"
 Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
 [compat]
-# Not housekeeping: `NonlinearIntegrators` requires `GeometricIntegratorsBase` 0.7, and every
-# `GeometricIntegrators` 0.18 release caps `GeometricIntegratorsBase` below 0.7; 0.19 is the
-# first release on 0.7. The resolver derives this bound on its own — it cannot silently pick 0.18,
-# it simply fails — so this entry documents the constraint rather than creating it.
+# `NonlinearIntegrators` requires `GeometricIntegratorsBase` 0.8, and no registered
+# `GeometricIntegrators` release admits it, so this environment does not resolve until one does
+# (`KNOWN_ISSUES.md` K51). This bound admits only the 0.19 releases, which require
+# `GeometricIntegratorsBase` 0.7; it changes with that release.
 GeometricIntegrators = "0.19"
 
 [sources]

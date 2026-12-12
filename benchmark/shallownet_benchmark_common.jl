@@ -7,13 +7,13 @@
 # The sweep spans, per problem: timestep × precision × quadrature order R × network
 # width S × activation × solver strategy × regularization λ × initial-guess strategy,
 # each integrated for exactly 10 steps. For every case we record a status
-# (ok/singular/diverged/nonfinite/…), an accuracy error against a reference, the
-# relative Hamiltonian drift, and timing. Rows are appended+flushed to a CSV as they
+# (ok/maxiter/stalled/linesearch_failed/singular/nonfinite/…), an accuracy error against a
+# reference, the relative Hamiltonian drift, and timing. Rows are appended+flushed to a CSV as they
 # complete, so a long `full` run leaves partial results on interruption.
 
 using NonlinearIntegrators
 using GeometricIntegrators                       # integrate, Gauss, relative_maximum_error, extrapolations
-import GeometricIntegratorsBase: solverstate  # read the status of the last step after a run
+import GeometricSolutions: ReturnCode            # the return code that a run writes into its solution
 using QuadratureRules
 import GeometricSolvers
 using LinearAlgebra: SingularException
@@ -133,9 +133,7 @@ pick_mode() = get(ENV, "SHALLOWNET_BENCH_PRESET", isempty(ARGS) ? "quick" : ARGS
 
 function classify_error(e)
     e isa SingularException && return "singular"
-    name = string(nameof(typeof(e)))
-    occursin("NonlinearSolver", name) && return "diverged"
-    return first(name, 14)
+    return first(string(nameof(typeof(e))), 14)
 end
 
 # Accuracy reference: Gauss(8) at Float64 using the smallest timestep in the sweep,
@@ -180,28 +178,30 @@ function compute_ham_drift(sol, hamfn, params)
     end
 end
 
-# The GeometricSolvers status of the last step of a run: its return code, its iterations and
-# its residual norm. The only reader of the solver state.
-last_step_status(int) = solverstate(int).status
-
-# The status of a run that returns, from the return code of its last step: `SUCCESS` is `ok`,
-# `MAXITERS` is `maxiter`, and every other code is its name in lower case (`stalled`,
-# `linesearch_failed`). A `NONFINITE` or `SINGULAR` step throws a `NonlinearSolverException`
-# that leaves `integrate`, so such a run does not return: `classify_error` labels it
-# `diverged`.
-function status_label(code)
-    code == GeometricSolvers.SUCCESS && return "ok"
-    code == GeometricSolvers.MAXITERS && return "maxiter"
-    return lowercase(string(code))
+# The status of a run, from the return code that the run writes into its solution: `Success`
+# (no step failed) is `ok`, `MaxIters` is `maxiter`, `Stalled` is `stalled`,
+# `InternalLineSearchFailed` is `linesearch_failed`, `InternalLinearSolveFailed` (a `SINGULAR`
+# step) is `singular`, and `Unstable` (a `NONFINITE` step or a `NaN` in the state) is
+# `nonfinite`; any other code is its name in lower case. The return code is that of the first
+# failed step, unless a later step ends the run, so a failure at any step is seen.
+function status_label(retcode)
+    retcode == ReturnCode.Success && return "ok"
+    retcode == ReturnCode.MaxIters && return "maxiter"
+    retcode == ReturnCode.Stalled && return "stalled"
+    retcode == ReturnCode.InternalLineSearchFailed && return "linesearch_failed"
+    retcode == ReturnCode.InternalLinearSolveFailed && return "singular"
+    retcode == ReturnCode.Unstable && return "nonfinite"
+    return lowercase(string(retcode))
 end
 
 # One integration. Returns (status, ref_err, ham_drift, iters, fnorm, total_secs).
 # `iters` and `fnorm` are the nonlinear-solver iteration count and residual norm of the
-# final step, read from its status; the integrator is built explicitly so we can query
-# that state. A read that fails raises, and `classify_error` names the exception.
+# last step that the run copies into the solution, from the status that a callback of the
+# run keeps. A `singular` or `nonfinite` run ends early and leaves the later entries of the
+# solution unwritten, so it gets no accuracy and no drift. An exception out of the run is
+# named by `classify_error`.
 #
-# `maxit = nothing` leaves the integrator's own `max_iterations` in place. The status is
-# the return code of the final step, so a cap met at an earlier step is not seen.
+# `maxit = nothing` leaves the integrator's own `max_iterations` in place.
 #
 # `total_secs` is the wall-clock time of the whole `integrate` call — the network
 # integrators no longer record per-step nonlinear-solve time, so this is the only
@@ -222,23 +222,26 @@ function run_case(
     total_secs = NaN
     try
         int = GeometricIntegrator(prob, method; kw...)
+        laststep = Ref{Any}(nothing)
         t0 = time()
-        sol, _ = integrate(int)
+        sol, _ = integrate(int; callback = (run, n, st) -> (laststep[] = st))
         total_secs = time() - t0
-        st = last_step_status(int)
-        iters = Float64(st.iterations)
-        fnorm = Float64(st.fnorm)
-        qend = collect(sol.q[:])[end]
-        if any(x -> !isfinite(x), qend)
+        if laststep[] !== nothing
+            iters = Float64(laststep[].iterations)
+            fnorm = Float64(laststep[].fnorm)
+        end
+        status = status_label(sol.retcode)
+        if status in ("singular", "nonfinite")
+            # the run ended early: no accuracy, no drift
+        elseif any(x -> !isfinite(x), collect(sol.q[:])[end])
             status = "nonfinite"
         else
+            # A finite result is not a converged one: a run returns a finite state after a
+            # step exhausts `max_iterations`, and stalls concentrate in the reduced-precision
+            # rows the suite is read for. Accuracy and drift are recorded regardless, so a
+            # stall can be told apart from a divergence.
             ref_err = compute_ref_err(sol, refq)
             ham_drift = compute_ham_drift(sol, hamfn, params)
-            # A finite result is not a converged one: `integrate` returns a finite state
-            # after exhausting `max_iterations`, and stalls concentrate in the
-            # reduced-precision rows the suite is read for. Accuracy and drift are recorded
-            # above regardless, so a stall can be told apart from a divergence.
-            status = status_label(st.code)
         end
     catch e
         status = classify_error(e)
