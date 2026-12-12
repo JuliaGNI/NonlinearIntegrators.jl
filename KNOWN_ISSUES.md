@@ -376,15 +376,15 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ### K49 · At `Float16`, the `OGA1dNormalEquations` seed raises `SingularException` in its normal-equations solve, before any Newton step.
 
-- location: `src/oga/normal_equations.jl:91`
+- location: `src/oga/normal_equations.jl` `xk = Gk \ rhs`
 - evidence: the first case of `oga_sweep.jl` (`Float16`, `relu1`, seed `reference`, λ = 0) and
   of `oga_double_pendulum.jl` (`Float16`, `relu3`, seed `reference`, λ = 16√eps), each run
   through the script's own `run_case`, record status `singular` with `iters = NaN`. The
   exception is a `SingularException` from LinearAlgebra's `checknonsingular`, under
-  `initial_params!` at `src/oga/normal_equations.jl:91` (`xk = Gk \ rhs`), and no frame between
-  the throw and `run_case` is in `solve_with_status!` or GeometricSolvers, so no solver choice
-  changes it. The same cases at `Float32` and `Float64` end `ok` or `stalled`. The scripts record
-  the case as `singular` and go on to the next one.
+  `initial_params!` in `src/oga/normal_equations.jl` `xk = Gk \ rhs`, and no frame between the
+  throw and `run_case` is in the step solve or in GeometricSolvers: the seed throws before any
+  solve, so no solver choice changes it. The same cases at `Float32` and `Float64` end `ok` or
+  `stalled`. The scripts record the case as `singular` and go on to the next one.
 - kind: defect
 - found: 2026-12-06
 
@@ -404,7 +404,26 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   (`test/integration/step_outcome.jl`). The planned fix is a raised default `f_abstol` per
   integrator, to be decided separately, because it changes every default run.
 - kind: defect
-- found: 2026-12-12
+- found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
+  plan keeps the default tolerance, and a later change sets a default per integrator
+
+### K51 · The Documentation job fails on `GeometricIntegratorsBase` 0.8, and the benchmark and three scripts do not load.
+
+- location: `benchmark/shallownet_benchmark_common.jl`
+  `import GeometricIntegratorsBase: solverstate`
+- evidence: `docs/make.jl` runs the `quick` benchmark in the `benchmark/` environment to make the
+  figures of `docs/src/benchmarks/benchmarks.md`, and that fails for two reasons. First, the
+  environment does not resolve: it needs `GeometricIntegrators`, and no registered release admits
+  `GeometricIntegratorsBase` 0.8 (the General registry bounds `GeometricIntegrators` 0.20.0 at
+  `GeometricIntegratorsBase = "0.7.2 - 0.7"`). Second, the benchmark imports `solverstate`, which
+  `GeometricIntegratorsBase` 0.8 removes. A build that skips the benchmark fails too, because
+  the figures that `docs/src/benchmarks/benchmarks.md` names are not in the repository. The
+  scripts `oga_sweep.jl` and `oga_double_pendulum.jl`, through `last_step_report` of
+  `scripts/oga_report.jl`, and `scripts/newton_jacobian_rank.jl` call `solverstate` as well. A
+  later change to `benchmark/`, `scripts/` and `docs/src/benchmarks/` fixes these and removes
+  this entry.
+- kind: defect
+- found: 2026-12-12, decision A3 of the spec of the move to `GeometricIntegratorsBase` 0.8
 
 ## Dead code and documentation
 

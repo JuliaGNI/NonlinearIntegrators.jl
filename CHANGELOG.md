@@ -16,12 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.11.0, which has no `[weakdeps]` and no `[extensions]`. The stdlib's `SparseArraysExt` then
   failed to precompile, and the `Plots` testset failed to load CairoMakie
   (``UndefVarError: `ComputePipeline` not defined in `Makie` ``).
-- **`GeometricBase` 0.15.5 and `GeometricIntegratorsBase` 0.7.2 are the floors.** In
-  `Project.toml`, `GeometricBase` goes from `0.15` to `0.15.5` and `GeometricIntegratorsBase` from
-  `0.7` to `0.7.2`. `GeometricIntegratorsBase` 0.7.2 is the first release with the method of
-  `GeometricBase.interface_violations` for `GeometricMethod`, which the new test below calls.
-  `GeometricBase` 0.15.4 already has `interface_violations`; 0.15.5 is the release whose contract
-  lets `order` on a method type answer a string, and the test checks that contract.
+- **`GeometricBase` 0.15.5 is the floor.** In `Project.toml`, `GeometricBase` goes from `0.15` to
+  `0.15.5`. `GeometricBase` 0.15.4 already has `interface_violations`; 0.15.5 is the release whose
+  contract lets `order` on a method type answer a string, and the new test below checks that
+  contract. The method of `GeometricBase.interface_violations` for `GeometricMethod`, which the
+  test calls, is in every `GeometricIntegratorsBase` from 0.7.2, so the floor 0.8 below has it.
 - **The Newton solve of `FreeKnotSpline` is a `GeometricSolvers.solve`, and Julia 1.13 is the
   floor.** `dense_newton`, the solve of stages 1, 2 and 4 of every step, is now one
   `GeometricSolvers.solve` with `Newton(; linsolve = SVDFactorization(), best = true)` and
@@ -73,74 +72,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Jacobian is factorised in `Float32`, and the cut stays the one of the `Float16` iterate. A
     caller's `SVDFactorization` with no factor type and no cut gets the same; one with no factor
     type and a numeric `rtol` is kept, and raises a `MethodError` at `Float16`.
-  - A SimpleSolvers-only option, such as `linear_solver_method` or `linesearch`, needs
-    `solver = SimpleSolvers.Newton()` beside it; with the default solver it raises a `MethodError`.
-  - With the default solver, a negative or NaN `f_abstol`, or a `max_iterations` below
-    `min_iterations` (1 by default, so a cap of 0 or a negative cap), raises an `ArgumentError`
-    when the integrator is built; with `solver = SimpleSolvers.Newton()` the build accepts these
-    values as before.
+  - A SimpleSolvers-only option, such as `linear_solver_method` or `linesearch`, raises an
+    `ArgumentError` that names its replacement.
+  - A negative or NaN `f_abstol`, or a `max_iterations` below `min_iterations` (1 by default, so a
+    cap of 0 or a negative cap), raises an `ArgumentError` when the integrator is built.
 
   The `ImplicitMidpoint` sub-integrations of the initial trajectory pass
   `solver = GeometricSolvers.Newton()` with `max_iterations = 1000`, the cap of SimpleSolvers'
   `Newton`, so they keep their cap of 1000 Newton steps; GeometricSolvers' default is 100. In
-  `Project.toml`, the `GeometricIntegratorsBase` floor goes from `0.7.2` to `0.7.4`, the first
-  release whose extension takes a GeometricSolvers method as a `default_solver`, and the
-  `GeometricSolvers` floor from `0.1` to `0.1.2`.
+  `Project.toml`, the `GeometricSolvers` floor goes from `0.1` to `0.1.2`.
 - **The benchmark in `benchmark/` solves with GeometricSolvers.** Its four solver strategies are
   `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = G)`, with `G` one of
   `Static()`, `Backtracking()`, `StrongWolfe()` and `DogLeg()`, each with its GeometricSolvers
   defaults, in place of SimpleSolvers' `Newton` with three line searches and SimpleSolvers'
   `DogLeg`. The labels and their order stay, so the quick preset, the reports and the CSV columns
-  are unchanged. The status of a run that returns is the return code of its last step: `SUCCESS`
-  is `ok`, `MAXITERS` is `maxiter`, and the two new classes `stalled` and `linesearch_failed` name
-  a solve that stopped improving or found no acceptable step. A run in one of these three classes
-  still integrated ten steps, so the reports measure its accuracy, drift and timing, and do not
-  count it as converged. `run_case` reads the iteration count and the residual norm of the last
-  step from that status, and returns the residual norm as a sixth field; a failed read raises in
-  place of a silent `NaN`. In `benchmark/Project.toml`, `GeometricSolvers` replaces
-  `SimpleSolvers`. In `Project.toml`, the `GeometricSolvers` floor goes from `0.1.2` to `0.1.5`:
-  at `Float16`, the `SVDFactorization` that the network `initsolver` gives the factor type
-  `Float32` is wider than the iterate. Before 0.1.5, a failed `Float32` factor or refinement, or
-  two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which raised a
-  `MethodError` that `integrate` does not catch. Under 0.1.5, the six `Float16` cases of the quick
-  harmonic oscillator preset raise no `MethodError` on any of the four strategies.
+  are unchanged. In `benchmark/Project.toml`, `GeometricSolvers` replaces `SimpleSolvers`. The
+  benchmark reads the status of a step in a way that `GeometricIntegratorsBase` 0.8 removes, so in
+  this release it does not load (`KNOWN_ISSUES.md` K51); a later change moves it to
+  `GeometricIntegratorsBase` 0.8. In `Project.toml`, the `GeometricSolvers` floor goes from
+  `0.1.2` to `0.1.5`: at `Float16`, the `SVDFactorization` that the network `initsolver` gives
+  the factor type `Float32` is wider than the iterate. Before 0.1.5, a failed `Float32` factor or
+  refinement, or two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which
+  raised a `MethodError` that `integrate` does not catch. Under 0.1.5, the six `Float16` cases of
+  the quick harmonic oscillator preset raise no `MethodError` on any of the four strategies.
 - **`SimpleSolvers` is no dependency of the package, its tests or its scripts.** It leaves
   `[deps]` and `[compat]` of `Project.toml` and `[deps]` of `test/Project.toml` and
-  `scripts/Project.toml`; `scripts/Project.toml` gains `GeometricSolvers`. The step solves take
-  `solve_with_status!`, and the tests `NonlinearSolverException`, from
-  `GeometricIntegratorsBase`, which declares both public from 0.7.5, so the
-  `GeometricIntegratorsBase` floor goes from `0.7.4` to `0.7.5`. The floor also fixes K42: the
-  extension of 0.7.5 asserts the concrete `SolverStatus{R}` of a step solve, which 0.7.4 inferred
-  as the abstract `GeometricSolvers.SolverStatus`. The method of `initsolver` that
-  gave a caller's SimpleSolvers `Newton`, `QuasiNewton` or `DogLeg` the linear solve
-  `SimpleSolvers.PivotedQR()` is gone: such a solver, from the caller's own environment, is now
-  built by GeometricIntegratorsBase with its own default linear solve, and a caller who wants the
-  minimum-norm step passes `linear_solver_method = SimpleSolvers.PivotedQR()` beside it. The
-  scripts run on the GeometricSolvers default, which fixes K44: `oga_sweep.jl` and
-  `oga_double_pendulum.jl` read the status of the last step through `last_step_report` in
-  `oga_report.jl` (`SUCCESS` is `ok`, `MAXITERS` is `maxiter`, any other code that returns is its
-  name in lower case), so a run that ends at its cap records `maxiter` and its iteration count is
-  no longer a silent `NaN`; `VISE_SOLVER_OPTIONS` of `experiments.jl` holds
+  `scripts/Project.toml`; `scripts/Project.toml` gains `GeometricSolvers`. The method of
+  `initsolver` that gave a caller's SimpleSolvers `Newton`, `QuasiNewton` or `DogLeg` the linear
+  solve `SimpleSolvers.PivotedQR()` is gone, and `GeometricIntegratorsBase` 0.8 refuses a
+  SimpleSolvers solver with an `ArgumentError`. `VISE_SOLVER_OPTIONS` of `experiments.jl` holds
   `max_iterations = 1000` only, because the default solver of `VISE` already searches the line
-  with `Backtracking`; and `newton_jacobian_rank.jl` passes the default `Newton` with a `jacobian`
-  callback that builds the Jacobian with `ForwardDiff` at the solve's own iterate and parameters
-  and keeps the last one, and reads the residual norm and the truncation of the solver's SVD. It
-  measures rank 5 of 13 at `S = 4` with a gap of nine orders, and K35, the `initsolver` docstring
-  and the comment of `test/nvi/network_integrators_unit.jl` state that gap.
+  with `Backtracking`. `oga_sweep.jl`, `oga_double_pendulum.jl` and `newton_jacobian_rank.jl` read
+  the status of a step in a way that `GeometricIntegratorsBase` 0.8 removes; a later change moves
+  them to `GeometricIntegratorsBase` 0.8 (`KNOWN_ISSUES.md` K51).
 - **The package runs on `GeometricIntegratorsBase` 0.8.** In `Project.toml`,
-  `GeometricIntegratorsBase` goes from `0.7.5` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
+  `GeometricIntegratorsBase` goes from `0.7` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
   `0.7.4` and `GeometricEquations` from `0.21.5` to `0.21.9`, the floors that
-  GeometricIntegratorsBase 0.8 requires. GeometricIntegratorsBase 0.8 removes the step
-  protocol of the entry above (`solve_with_status!`, `check_solver_status`, `solverstate` and
-  `NonlinearSolverException`): the step of the network integrators and of `VISE` calls its
-  `solve_step!` and returns the `GeometricSolvers.SolverStatus` of the solve, and their
-  `initsolver` takes the parameters of a step as its fourth argument and keeps the cut, the shift
-  of `regularization_factor` and the cap of 1000. Six effects reach a caller:
+  GeometricIntegratorsBase 0.8 requires. The step of the network integrators and of `VISE` calls
+  its `solve_step!` and returns the `GeometricSolvers.SolverStatus` of the solve, inferred as the
+  concrete `SolverStatus{R}`, which fixes K42; their `initsolver` takes the parameters of a step
+  as its fourth argument and keeps the cut, the shift of `regularization_factor` and the cap of
+  1000. Six effects reach a caller:
   - A failed step solve is a status, not an exception. The run writes `retcode` and `stats` into
     the solution. Under the default `on_failure = :warn`, a `NONFINITE` or `SINGULAR` step ends
-    the run with a warning, where it threw a `NonlinearSolverException`, and a `MAXITERS`,
-    `STALLED` or `LINESEARCH_FAILED` step warns and the run goes on; under `on_failure = :error`
-    every failed status throws an `ErrorException`.
+    the run with a warning, where it threw an exception, and a `MAXITERS`, `STALLED` or
+    `LINESEARCH_FAILED` step warns and the run goes on; under `on_failure = :error` every failed
+    status throws an `ErrorException`.
   - A `NaN` in the state ends the run with a warning and the `retcode` `Unstable`. The network
     integrators warned and went on, and `VISE` did not check.
   - `integrate(problem, method)` and `integrate!(sol, int, n₁, n₂)` of the network integrators and
@@ -196,7 +173,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `on_failure` and a caller's `callback` reach the run, that the callback sees the entry of its
   step recorded, and a `FreeKnotSpline` run without a solver. The `Float16` end-to-end test of
   `test/nvi/network_integrators_unit.jl` asserts that its run throws nothing and writes a
-  `retcode`, in place of accepting a `SingularException` or a `NonlinearSolverException`, and
+  `retcode`, in place of accepting a `SingularException` or an exception of the solver, and
   `SOLVER_GAVE_UP` leaves the test helpers. The assertions on a caller's cut read it in the real
   type of the iterate.
 
