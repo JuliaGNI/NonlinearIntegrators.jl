@@ -40,11 +40,9 @@ SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"
 Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
 [compat]
-# `NonlinearIntegrators` requires `GeometricIntegratorsBase` 0.8, and no registered
-# `GeometricIntegrators` release admits it, so this environment does not resolve until one does
-# (`KNOWN_ISSUES.md` K51). This bound admits only the 0.19 releases, which require
-# `GeometricIntegratorsBase` 0.7; it changes with that release.
-GeometricIntegrators = "0.19"
+# 0.21 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.8, which
+# `NonlinearIntegrators` requires.
+GeometricIntegrators = "0.21"
 
 [sources]
 NonlinearIntegrators = {path = ".."}

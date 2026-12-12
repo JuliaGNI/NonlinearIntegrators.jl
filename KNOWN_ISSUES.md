@@ -408,22 +408,6 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
   plan keeps the default tolerance, and a later change sets a default per integrator
 
-### K51 · The Documentation job fails on `GeometricIntegratorsBase` 0.8, and the environments of the benchmark and the scripts do not resolve.
-
-- location: `benchmark/Project.toml`
-- evidence: `docs/make.jl` runs the `quick` benchmark in the `benchmark/` environment to make the
-  figures of `docs/src/benchmarks/benchmarks.md`, and that environment does not resolve: it needs
-  `GeometricIntegrators`, and no registered release admits `GeometricIntegratorsBase` 0.8 (the
-  General registry bounds `GeometricIntegrators` 0.20.0 at
-  `GeometricIntegratorsBase = "0.7.2 - 0.7"`). A build that skips the benchmark fails too,
-  because the figures that `docs/src/benchmarks/benchmarks.md` names are not in the repository.
-  The `scripts/` environment needs `GeometricIntegrators` as well and does not resolve for the
-  same reason; its `[compat]` bound `GeometricIntegrators = "0.19"` admits only releases on
-  `GeometricIntegratorsBase` 0.7. A `GeometricIntegrators` release on `GeometricIntegratorsBase`
-  0.8 fixes the benchmark, and the scripts with that bound raised to admit it.
-- kind: defect
-- found: 2026-12-12, decision A3 of the spec of the move to `GeometricIntegratorsBase` 0.8
-
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.
