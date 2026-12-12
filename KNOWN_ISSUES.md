@@ -163,12 +163,13 @@
 
 - location: `benchmark/shallownet_benchmark_common.jl` `function classify_error(`
 - evidence: `classify_error` labels an exception that is not a `SingularException` by its type
-  name, so a `DomainError` from `integrate` becomes the class `DomainError`, which is not a status of the benchmark. On the
-  quick double pendulum (`S = 10`, `R = 16`, midpoint guess, `LAMBDAS_FULL`, cap 1000), 84 of the
-  360 cases end in it, at `Float64` and `Float32` and on all four strategies: `Newton/Static` 14 at
-  `Float64` and 10 at `Float32`, and `Newton/Backtracking`, `Newton/StrongWolfe` and `DogLeg/-`
-  10 each at both types; none at `Float16`. By step and activation: `dt = 10` gelu 40, `dt = 10`
-  tanh 40, `dt = 1` tanh 3, `dt = 0.1` tanh 1; the last four are `Newton/Static` at `Float64`.
+  name, so a `DomainError` from `integrate` becomes the class `DomainError`, which is not a
+  status of the benchmark. On the quick double pendulum (`S = 10`, `R = 16`, midpoint guess,
+  `LAMBDAS_FULL`, cap 1000), 84 of the 360 cases end in it, at `Float64` and `Float32` and on
+  all four strategies: `Newton/Static` 14 at `Float64` and 10 at `Float32`, and
+  `Newton/Backtracking`, `Newton/StrongWolfe` and `DogLeg/-` 10 each at both types; none at
+  `Float16`. By step and activation: `dt = 10` gelu 40, `dt = 10` tanh 40, `dt = 1` tanh 3,
+  `dt = 0.1` tanh 1; the last four are `Newton/Static` at `Float64`.
   Each `dt = 10` case fails within 0.008 s, before any nonlinear solve: the `solutionstep` of the
   run of a network integrator fills the history with GeometricIntegratorsBase's `initialize!`
   (`src/solutionstep.jl:455`), whose

@@ -89,9 +89,7 @@ function run_case(basis, ::Type{T}, seed, λ, params, prob, refq) where {T}
         initial_guess_method = seed)
     status, ref_err, iters, secs = "ok", NaN, NaN, NaN
     upcast = false
-    # Timed outside the `try` so a *failing* case still reports its cost. Most of this
-    # sweep's wall-clock is spent in runs that exhaust the iteration budget and then throw,
-    # and with `@elapsed` inside the `try` that time was invisible in the report.
+    # Timed outside the `try` so a case that throws still reports its cost.
     t0 = time()
     try
         int = GeometricIntegrator(prob, method; regularization_factor = T(λ),
