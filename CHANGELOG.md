@@ -106,8 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the return code that the run writes into its solution (`sol.retcode`), in place of the return
   code of the last step from the removed `solverstate`: `ok`, `maxiter`, `stalled` and
   `linesearch_failed` as before, and `singular` and `nonfinite` for a run that a singular or a
-  non-finite step ends. The return code is that of the first failed step, so a case whose earlier
-  steps hit the cap and whose last step converges is now `maxiter`, where it was `ok`. The class
+  non-finite step ends. The return code is that of the first failed step, unless a later step
+  ends the run, so a case whose earlier steps hit the cap and whose last step converges is now
+  `maxiter`, where it was `ok`. The class
   `diverged`, the label of a `NonlinearSolverException`, is gone: no step throws one on
   `GeometricIntegratorsBase` 0.8. The `iterations` column is the iteration count of the last step
   that the run copies into the solution, which a callback of the run keeps.

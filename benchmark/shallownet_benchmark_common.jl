@@ -183,7 +183,7 @@ end
 # `InternalLineSearchFailed` is `linesearch_failed`, `InternalLinearSolveFailed` (a `SINGULAR`
 # step) is `singular`, and `Unstable` (a `NONFINITE` step or a `NaN` in the state) is
 # `nonfinite`; any other code is its name in lower case. The return code is that of the first
-# failed step, unless a later step ends the run, so a cap met at any step is seen.
+# failed step, unless a later step ends the run, so a failure at any step is seen.
 function status_label(retcode)
     retcode == ReturnCode.Success && return "ok"
     retcode == ReturnCode.MaxIters && return "maxiter"

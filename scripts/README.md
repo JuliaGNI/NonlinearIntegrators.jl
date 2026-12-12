@@ -178,12 +178,13 @@ would have made the whole `Float32` column an artefact of the tolerance. The swe
 `f_abstol = 256·eps(T)` (`oga_f_abstol`).
 
 Three other classification points worth knowing when reading the CSVs: the status is the return
-code that the run writes into its solution, that of its first failed step, so a run any of whose
-steps exhausts `max_iterations` is recorded as `maxiter`, not `ok` (it returns a finite state, so the
-naive check would call it converged); any other failed status, such as `stalled` or
+code that the run writes into its solution, which is that of its first failed step unless a later
+step ends the run, so a run whose first failed step exhausts `max_iterations` is recorded as
+`maxiter`, not `ok`, even when its last step converges (it returns a finite state, so the naive
+check would call it converged); any other failed status, such as `stalled` or
 `linesearch_failed`, is recorded under its name in lower case, and a singular or non-finite step,
-which ends the run, as `singular` or `nonfinite`; a run whose final state has left the working
-precision is recorded as `upcast`.
+or a `NaN` in the state, ends the run and is recorded as `singular` or `nonfinite`; a run whose
+final state has left the working precision is recorded as `upcast`.
 
 ### Tier B′ — double pendulum (`oga_double_pendulum.jl`)
 

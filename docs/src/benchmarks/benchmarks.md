@@ -143,8 +143,8 @@ cost of everything in the table above.
 For each case the suite records:
 
 - **status** — from the return code that the run writes into its solution: `ok` (the
-  return code is `Success`: no step failed), or a failure class of the first failed step:
-  `maxiter` (the nonlinear solve exhausted `max_iterations`), `stalled` (the iterate or the
+  return code is `Success`: no step failed), or a failure class of the first failed step,
+  unless a later step ends the run: `maxiter` (the nonlinear solve exhausted `max_iterations`), `stalled` (the iterate or the
   residual stopped improving before the tolerance held) or `linesearch_failed` (the
   globalization found no acceptable step) — each still returns a finite state, so none is
   convergence and each is counted separately — or `singular` (a singular step) or
