@@ -63,7 +63,7 @@ end
     # under the default `on_failure = :warn`, without an exception; the helpers silence the
     # warnings of the run
     sol, internal_values, x_list = integrate(vise_problem(5), vise_method(); capped...)
-    @test sol.retcode ∉ (ReturnCode.Success, ReturnCode.Default)
+    @test sol.retcode == ReturnCode.MaxIters
     @test sol.stats.nnonlinconvfail > 0
     # the run goes on under `:warn`, so every step is copied and recorded
     @test sol.stats.naccept == 5
