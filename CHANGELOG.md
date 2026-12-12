@@ -113,7 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   iteration count of the last step that the run copies into the solution, which a callback of the
   run keeps. `newton_jacobian_rank.jl` reads the solver as `solver(int)` and the status of its
   last step from the same callback. The benchmark and the scripts name nothing that
-  `GeometricIntegratorsBase` 0.8 removes; their environments still do not resolve
+  `GeometricIntegratorsBase` 0.8 removes.
+- **The benchmark and the scripts run on `GeometricIntegrators` 0.21.** The `[compat]` bound of
+  `GeometricIntegrators` is `0.21` in `scripts/Project.toml`, where it was `0.19`, and in
+  `benchmark/Project.toml`, which had none. 0.21 is the first `GeometricIntegrators` release on
+  `GeometricIntegratorsBase` 0.8, so both environments resolve again, and the Documentation job,
+  which runs the `quick` benchmark for the figures of the Benchmarks page, builds again
   (`KNOWN_ISSUES.md` K51).
 - **The package runs on `GeometricIntegratorsBase` 0.8.** In `Project.toml`,
   `GeometricIntegratorsBase` goes from `0.7` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
