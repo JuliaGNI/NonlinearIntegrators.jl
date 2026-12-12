@@ -108,7 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The package runs on `GeometricIntegratorsBase` 0.8.** In `Project.toml`,
   `GeometricIntegratorsBase` goes from `0.7` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
   `0.7.4` and `GeometricEquations` from `0.21.5` to `0.21.9`, the floors that
-  GeometricIntegratorsBase 0.8 requires. The step of the network integrators and of `VISE` calls
+  GeometricIntegratorsBase 0.8 requires. In `test/Project.toml`, `GeometricProblems` goes from
+  `0.10` to `0.10.1`, its first release that admits `GeometricSolutions` 0.7. The step of the network integrators and of `VISE` calls
   its `solve_step!` and returns the `GeometricSolvers.SolverStatus` of the solve, inferred as the
   concrete `SolverStatus{R}`; their `initsolver` takes the parameters of a step as its fourth
   argument and keeps the cut, the shift of `regularization_factor` and the cap of 1000. Six
