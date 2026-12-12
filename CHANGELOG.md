@@ -110,9 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `0.7.4` and `GeometricEquations` from `0.21.5` to `0.21.9`, the floors that
   GeometricIntegratorsBase 0.8 requires. The step of the network integrators and of `VISE` calls
   its `solve_step!` and returns the `GeometricSolvers.SolverStatus` of the solve, inferred as the
-  concrete `SolverStatus{R}`, which fixes K42; their `initsolver` takes the parameters of a step
-  as its fourth argument and keeps the cut, the shift of `regularization_factor` and the cap of
-  1000. Six effects reach a caller:
+  concrete `SolverStatus{R}`; their `initsolver` takes the parameters of a step as its fourth
+  argument and keeps the cut, the shift of `regularization_factor` and the cap of 1000. Six
+  effects reach a caller:
   - A failed step solve is a status, not an exception. The run writes `retcode` and `stats` into
     the solution. Under the default `on_failure = :warn`, a `NONFINITE` or `SINGULAR` step ends
     the run with a warning, where it threw an exception, and a `MAXITERS`, `STALLED` or
@@ -171,7 +171,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a converging `VISE` run and of `ShallowNet` runs in `Float64` and `Float32`, the status type
   of each step, a capped `VISE` run under `on_failure = :warn` and `:error`, that `record`,
   `on_failure` and a caller's `callback` reach the run, that the callback sees the entry of its
-  step recorded, and a `FreeKnotSpline` run without a solver. The `Float16` end-to-end test of
+  step recorded, that each entry holds the values of its own step, and a `FreeKnotSpline` run
+  without a solver; `test/free_knot/free_knot_spline_unit.jl` checks the `retcode` of its
+  sixteen-step run. The `Float16` end-to-end test of
   `test/nvi/network_integrators_unit.jl` asserts that its run throws nothing and writes a
   `retcode`, in place of accepting a `SingularException` or an exception of the solver, and
   `SOLVER_GAVE_UP` leaves the test helpers. The assertions on a caller's cut read it in the real

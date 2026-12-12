@@ -20,8 +20,22 @@ function vise_problem(nsteps)
         timestep = 0.1, parameters = HarmonicOscillator.default_parameters(Float64))
 end
 
+# A record of `n` statuses that no step has written: each entry is `STALLED` with
+# `iterations = -1`, which no solve returns, so an entry that the run does not write fails an
+# assertion of `SUCCESS` with at least one iteration.
+function unwritten_record(::Type{T}, n) where {T}
+    S = GeometricSolvers.SolverStatus{T}
+    fields = map(fieldnames(S)) do name
+        name === :code ? GeometricSolvers.STALLED :
+        name === :iterations ? Int32(-1) : zero(fieldtype(S, name))
+    end
+    fill(S(fields...), n)
+end
+
+written_success(s) = s.code == GeometricSolvers.SUCCESS && s.iterations >= 1
+
 @testset "VISE: a converging run" begin
-    record = Vector{GeometricSolvers.SolverStatus{Float64}}(undef, 5)
+    record = unwritten_record(Float64, 5)
     sol, internal_values, x_list = integrate(vise_problem(5), vise_method(); record)
 
     @test sol.retcode == ReturnCode.Success
@@ -30,7 +44,15 @@ end
     @test length(internal_values) == 5
     @test length(x_list) == 5
     # `record` reaches the run through `integrate` and the `integrate!` override
-    @test all(s -> s.code == GeometricSolvers.SUCCESS, record)
+    @test all(written_success, record)
+
+    # Each entry holds the values of its own step: those of step 2 equal the last entry of a run
+    # of two steps, and the entries of steps 1 and 5 differ.
+    _, internal_values_2, x_list_2 = integrate(vise_problem(2), vise_method())
+    @test internal_values[2] == last(internal_values_2)
+    @test x_list[2] == last(x_list_2)
+    @test internal_values[1] != internal_values[5]
+    @test x_list[1] != x_list[5]
 end
 
 @testset "VISE: a capped run" begin
@@ -109,21 +131,36 @@ end
     @test recorded == 1:2
     @test length(internal_values) == 2
     @test eltype(internal_values) === Matrix{T}
+
+    # Each entry holds the values of its own step: that of step 1 equals the entry of a run of
+    # step 1 alone, and the entries of steps 1 and 2 differ.
+    int = GeometricIntegrator(ho_problem(T), row.make(T);
+        regularization_factor = T(1e-5), f_abstol = sqrt(eps(T)))
+    _, internal_values_1 = GeometricIntegratorsBase.integrate!(
+        GeometricIntegratorsBase.GeometricSolution(ho_problem(T)), int, 1, 1)
+    @test internal_values[1] == only(internal_values_1)
+    @test internal_values[1] != internal_values[2]
 end
 
 @testset "ShallowNet: the keywords of the run" begin
     row = NETWORK_INTEGRATORS[1]
 
     # `record` reaches the run through `integrate` and the `integrate!` override
-    record = Vector{GeometricSolvers.SolverStatus{Float64}}(undef, 2)
+    record = unwritten_record(Float64, 2)
     sol, internal_values = integrate(ho_problem(Float64), row.make(Float64);
         f_abstol = sqrt(eps(Float64)), record)
     @test sol.retcode == ReturnCode.Success
-    @test all(s -> s.code == GeometricSolvers.SUCCESS, record)
+    @test all(written_success, record)
 
     # `on_failure` reaches the run: one Newton step stops above the default tolerance
-    @test_throws ErrorException integrate(ho_problem(Float64), row.make(Float64);
-        max_iterations = 1, on_failure = :error)
+    err = try
+        integrate(ho_problem(Float64), row.make(Float64); max_iterations = 1, on_failure = :error)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ErrorException &&
+          startswith(err.msg, "Nonlinear solver failed at timestep n=1")
     sol, internal_values = integrate(ho_problem(Float64), row.make(Float64);
         max_iterations = 1)
     @test sol.retcode ∉ (ReturnCode.Success, ReturnCode.Default)

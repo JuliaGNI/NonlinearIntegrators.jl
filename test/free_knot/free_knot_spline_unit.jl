@@ -11,6 +11,7 @@ using NonlinearIntegrators
 using GeometricIntegratorsBase
 using GeometricEquations: LODEProblem
 using GeometricIntegratorsBase: nlsolution
+using GeometricSolutions: ReturnCode
 using GeometricProblems.HarmonicOscillator
 
 # The knots and the truncated-cubic coefficients of the last step, from `x = (a, c, τ, p̃)`.
@@ -136,6 +137,7 @@ end
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 8.0), timestep = 0.5, parameters = params)
         sol = integrate(prob, FreeKnotSpline(4))
+        @test sol.retcode == ReturnCode.Success
         q = collect(sol.q[:, 1])
         qref = [HarmonicOscillator.exact_solution_q(0.5n, 0.5, 0.0, 0.0, params)
                 for n in 0:16]
