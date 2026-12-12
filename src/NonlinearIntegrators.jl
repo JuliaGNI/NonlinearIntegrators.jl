@@ -3,18 +3,16 @@ module NonlinearIntegrators
 using GeometricEquations
 using GeometricIntegratorsBase
 import GeometricIntegratorsBase: default_solver, initsolver, CacheDict,
-                                 Cache, cache, CacheType, solutionstep, reset!,
-                                 default_iguess, iguess
-import GeometricIntegratorsBase: problem, method, parameters, history, solver,
-                                 residual!, copy_internal_variables!, internal, current,
-                                 update!
+                                 Cache, cache, CacheType, default_iguess, iguess
+import GeometricIntegratorsBase: problem, method, parameters, history,
+                                 residual!, copy_internal_variables!, internal, update!
 import GeometricIntegratorsBase: compute_vectorfields!, _extrapolate!, internal_variables,
-                                 nlsolution, integrate!, IODEIntegratorCache, LODEMethod
+                                 nlsolution, IODEIntegratorCache, LODEMethod
 import GeometricBase
 import GeometricBase: datatype, timetype, ntime
 import GeometricBase: initialtime, finaltime, timespan, timestep, periodicity,
                       NullPeriodicity
-using GeometricSolutions: GeometricSolution, timesteps
+using GeometricSolutions: GeometricSolution
 
 using QuadratureRules
 using CompactBasisFunctions
