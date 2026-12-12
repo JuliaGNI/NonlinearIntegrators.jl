@@ -46,18 +46,18 @@
 - kind: upstream
 - found: GeometricOptimizers#35
 
-### K4 · A GeometricOptimizers optimizer has no `solve_with_status!`.
+### K4 · A GeometricOptimizers optimizer has no solve that returns a status.
 
 - location: —
-- evidence: SimpleSolvers grew one for its
-  nonlinear solvers in 0.11 and a state-taking form in 0.12.1, and this package now uses it
-  throughout; the optimizer side has no counterpart. `solve!(x, state, opt)` does return an
-  `OptimizerResult` carrying the outcome, which is what the `ShallowNet` seeding loop now reads,
-  so nothing is unreachable — but `OptimizerResult` and `OptimizerStatus`, and every accessor the
+- evidence: The step solve of the network integrators and of `VISE` returns a status, the
+  `GeometricSolvers.SolverStatus` of GeometricIntegratorsBase's `solve_step!`; the optimizer side
+  has no counterpart. `solve!(x, state, opt)` does return an `OptimizerResult` carrying the
+  outcome, which is what the `ShallowNet` seeding loop now reads, so nothing is unreachable —
+  but `OptimizerResult` and `OptimizerStatus`, and every accessor the
   seeding loop reads them through (`status`, `isconverged`, `iteration_number`), are none of them
   exported by GeometricOptimizers, so all four call sites reach past the exported surface
-  (`GeometricOptimizers.status(result)` and friends). Either exported accessors or a
-  `solve_with_status!` would close it.
+  (`GeometricOptimizers.status(result)` and friends). Either exported accessors or a solve that
+  returns a status would close it.
 - kind: upstream
 - found: 2026-08-16
 
@@ -103,7 +103,7 @@
 
 ### K41 · `dense_newton` of `FreeKnotSpline` fails on a `BigFloat` iterate in GeometricSolvers 0.1.0.
 
-- location: `src/free_knot/free_knot_spline.jl:225`
+- location: `src/free_knot/free_knot_spline.jl` `function dense_newton(`
 - evidence: `dense_newton(x -> x .^ 2 .- 2, BigFloat[1], 1e-60, 50)` raises `UndefRefError` in
   `jacobian!!` of `GeometricSolvers.ChunkedForwardDiff` (`chunked.jl:115`), the forward-mode
   Jacobian that the solve computes. The hand-written Newton that `dense_newton` replaces returned
@@ -118,45 +118,51 @@
 - kind: upstream
 - found: 2026-11-30
 
-### K43 · A `regularization_factor` outside the range of the problem's type passes the build of a `Float32` integrator.
+### K43 · A `regularization_factor` below the range of the problem's type builds a `Float32` integrator with no shift.
 
-- location: `src/nvi/network_integrator_core.jl:202`
+- location: `src/nvi/network_integrator_core.jl` `function with_shift(`
 - evidence: `with_shift` stores the shift in the `Newton` as `float(μ)`, a `Float64` for a
-  `Float64` `μ`, and GeometricSolvers' constructor checks it there (finite and ≥ 0). The solve
-  converts it to the problem's type. On a `Float32` `ShallowNet`, `regularization_factor = 1e300`
-  builds the integrator and is refused only at the first step, where it converts to `Inf32`;
-  `regularization_factor = 1e-46` builds and converts to `0f0`, so the step runs with no shift and
-  no message. `1e-46` is below the smallest `Float32` subnormal, so no `Float32` shift is lost
-  there. Reproducer, with the helpers of `test/helpers/testsetup.jl`:
-  `integrate(ho_problem(Float32), NETWORK_INTEGRATORS[1].make(Float32); regularization_factor = 1e300)`.
-  A check of the shift in the problem's type, at the build, closes both.
+  `Float64` `μ`, and GeometricSolvers' constructor checks it there (finite and ≥ 0).
+  GeometricSolvers' `init`, which builds the solver of the integrator, converts it to the
+  problem's type. On a `Float32` `ShallowNet`, `regularization_factor = 1e-46` builds and the
+  solver holds the shift `0f0`, so every step runs with no shift and no message. `1e-46` is below
+  the smallest `Float32` subnormal, so no `Float32` shift is lost there.
+  `regularization_factor = 1e300` converts to `Inf32` in `init`, and the build raises
+  GeometricSolvers' `ArgumentError: Newton regularization must be finite and ≥ 0` (measured on
+  GeometricIntegratorsBase 0.8.0 and GeometricSolvers 0.1.7). Reproducer, with the helpers of
+  `test/helpers/testsetup.jl`:
+  `GeometricIntegratorsBase.solver(GeometricIntegrator(ho_problem(Float32), NETWORK_INTEGRATORS[1].make(Float32); regularization_factor = 1e-46)).method.regularization`
+  returns `0.0f0`. A check of the shift in the problem's type, at the build, closes it.
 - kind: found late
 - found: 2026-12-03; a limit of the port's decision W1, which leaves the check of the shift to
   GeometricSolvers' `Newton` constructor
 
 ### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
 
-- location: `src/nvi/network_integrator_core.jl:193`
+- location: `src/nvi/network_integrator_core.jl` `function with_cut(::GeometricSolvers.SVDFactorization{TF, Nothing}`
 - evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
   real type of the solver's iterate, also where `TF` is coarser than `T`. With
   `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
-  the `Float64` `ShallowNet` of `ho_problem(Float64)`, the integrator holds an
-  `SVDFactorization{Float32, Float32}` with `rtol = 1.4901161f-8`. GeometricSolvers' own cut for
+  the `Float64` `ShallowNet` of `ho_problem(Float64)`, `with_cut` stores the cut in `Float32`,
+  `rtol = 1.4901161f-8`, and the integrator holds it converted to the iterate's type, an
+  `SVDFactorization{Float32, Float64}` with `rtol = 1.4901161193847656e-8` (GeometricIntegratorsBase
+  0.8.0, GeometricSolvers 0.1.7). GeometricSolvers' own cut for
   that factor, `√m · eps(Float32)` with `m = 13` unknowns, is 4.3e-7, so the cut can keep singular
   values that lie in the rounding noise of the `Float32` factor. Measured in a cold process
   (Julia 1.13.4, GeometricSolvers 0.1.2, GeometricIntegratorsBase 0.7.4), two steps with
   `regularization_factor = 1e-5, max_iterations = 100` end within 5.6e-17 of the default in the
   maximum norm of `q`, so this case shows no loss; no other case was measured. The workaround is an
   explicit cut, which `with_cut` keeps:
-  `GeometricSolvers.SVDFactorization(Float32; rtol = 4.3e-7)` gives the held `rtol = 4.3f-7`.
+  `GeometricSolvers.SVDFactorization(Float32; rtol = 4.3e-7)` gives the held
+  `rtol = 4.3000000005122274e-7`, the `Float32` value `4.3f-7` in the iterate's type.
 - kind: found late
 - found: 2026-12-04, review of #146; a limit of the decided cut `√eps(T)` with `T` the real
   type of the iterate
 
 ### K48 · On the double pendulum, the midpoint extrapolation of a starting value overflows, and the benchmark records the class `DomainError`.
 
-- location: `benchmark/shallownet_benchmark_common.jl:134`
-- evidence: `classify_error` (`:134-139`) labels an exception that is neither a
+- location: `benchmark/shallownet_benchmark_common.jl` `function classify_error(`
+- evidence: `classify_error` labels an exception that is neither a
   `SingularException` nor a `NonlinearSolverException` by its type name, so a `DomainError` from
   `integrate` becomes the class `DomainError`, which is not a status of the benchmark. On the
   quick double pendulum (`S = 10`, `R = 16`, midpoint guess, `LAMBDAS_FULL`, cap 1000), 84 of the
@@ -164,18 +170,19 @@
   `Float64` and 10 at `Float32`, and `Newton/Backtracking`, `Newton/StrongWolfe` and `DogLeg/-`
   10 each at both types; none at `Float16`. By step and activation: `dt = 10` gelu 40, `dt = 10`
   tanh 40, `dt = 1` tanh 3, `dt = 0.1` tanh 1; the last four are `Newton/Static` at `Float64`.
-  Each `dt = 10` case fails within 0.008 s, before any nonlinear solve: the network
-  integrator's `solutionstep` (`src/nvi/network_integrator_core.jl:614`) fills the history with
-  GeometricIntegratorsBase's `initialize!` (`src/solutionstep.jl:455`), whose
+  Each `dt = 10` case fails within 0.008 s, before any nonlinear solve: the `solutionstep` of the
+  run of a network integrator fills the history with GeometricIntegratorsBase's `initialize!`
+  (`src/solutionstep.jl:455`), whose
   `MidpointExtrapolation` (`src/extrapolation/midpoint.jl:318`, `:275`) evaluates the velocity of
   GeometricProblems' double pendulum at an overflowed state, and `θ̇₁`
   (`src/double_pendulum.jl:46`) throws `DomainError with Inf: cos(x) is only defined for finite
   x.` The `dt = 1` tanh `Newton/Static` case at `λ = 0` throws the same exception from the same
   frames, reached on a later step through the starting trajectory of `initial_trajectory!`
-  (`src/nvi/network_integrator_core.jl:483`). Measured with the steps of `run_case` outside its
-  `try`, on Julia 1.13.4, GeometricSolvers 0.1.5, GeometricIntegratorsBase 0.7.5 and
-  GeometricProblems 0.10.3, for `Float64` gelu `dt = 10` `Newton/Static`, `Float32` gelu
-  `dt = 10` `DogLeg/-` and `Float64` tanh `dt = 1` `Newton/Static`, each at `λ = 0`. The class
+  (`src/nvi/network_integrator_core.jl` `tem_sol = integrate(tem_ode`). Measured with the
+  steps of `run_case` outside its `try`, on Julia 1.13.4, GeometricSolvers 0.1.5,
+  GeometricIntegratorsBase 0.7.5 and GeometricProblems 0.10.3, for `Float64` gelu `dt = 10`
+  `Newton/Static`, `Float32` gelu `dt = 10` `DogLeg/-` and `Float64` tanh `dt = 1`
+  `Newton/Static`, each at `λ = 0`. The class
   is older than the move to GeometricSolvers: with the SimpleSolvers strategies on `2e8864d`, the
   same sweep also has 84 `DomainError` cases, with the same 80 at `dt = 10` and 3 at `Float16`
   `dt = 10` gelu `Newton/Static`; between the two, 4 `Float64` tanh `Newton/Static` cases at
@@ -370,17 +377,54 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ### K49 · At `Float16`, the `OGA1dNormalEquations` seed raises `SingularException` in its normal-equations solve, before any Newton step.
 
-- location: `src/oga/normal_equations.jl:91`
+- location: `src/oga/normal_equations.jl` `xk = Gk \ rhs`
 - evidence: the first case of `oga_sweep.jl` (`Float16`, `relu1`, seed `reference`, λ = 0) and
   of `oga_double_pendulum.jl` (`Float16`, `relu3`, seed `reference`, λ = 16√eps), each run
   through the script's own `run_case`, record status `singular` with `iters = NaN`. The
   exception is a `SingularException` from LinearAlgebra's `checknonsingular`, under
-  `initial_params!` at `src/oga/normal_equations.jl:91` (`xk = Gk \ rhs`), and no frame between
-  the throw and `run_case` is in `solve_with_status!` or GeometricSolvers, so no solver choice
-  changes it. The same cases at `Float32` and `Float64` end `ok` or `stalled`. The scripts record
-  the case as `singular` and go on to the next one.
+  `initial_params!` in `src/oga/normal_equations.jl` `xk = Gk \ rhs`, and no frame between the
+  throw and `run_case` is in the step solve or in GeometricSolvers: the seed throws before any
+  solve, so no solver choice changes it. The same cases at `Float32` and `Float64` end `ok` or
+  `stalled`. The scripts record the case as `singular` and go on to the next one.
 - kind: defect
 - found: 2026-12-06
+
+### K50 · With the default options, a run of a network integrator ends `Stalled` or with a failed line search, because the residual floor of K16 lies above the default `f_abstol`.
+
+- location: `src/nvi/network_integrator_core.jl` `function network_default_options(`
+- evidence: on the two steps of the oscillator of the test helpers, with the default options of
+  `GeometricIntegratorsBase` 0.8.0 (`f_abstol = max(8, solversize)·eps(T)`), the `ShallowNet`
+  solve stalls at a residual norm of 1.6e-14 to 2.9e-14 in `Float64` with
+  `regularization_factor = 1e-5`, of about 5e-15 with no shift, and of 2e-6 to 1e-5 in
+  `Float32`. `ShallowNetReversible` ends `Stalled` at 2.8e-15, `ShallowNetAutodiff` ends
+  `InternalLineSearchFailed` at 2.4e-6 to 3.5e-6, and `ShallowNetAutodiffReversible` ends
+  `Success`. The run's `retcode` is then not `Success`, and `on_failure = :warn` warns. The
+  residuals are at the level of round-off (K16), so the report is of the tolerance, not of a
+  solve that fails to converge.
+  `f_abstol = √eps(T)` ends both steps `Success` in `Float64` and `Float32`
+  (`test/integration/step_outcome.jl`). The planned fix is a raised default `f_abstol` per
+  integrator, to be decided separately, because it changes every default run.
+- kind: defect
+- found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
+  plan keeps the default tolerance, and a later change sets a default per integrator
+
+### K51 · The Documentation job fails on `GeometricIntegratorsBase` 0.8, and the benchmark and three scripts do not load.
+
+- location: `benchmark/shallownet_benchmark_common.jl`
+  `import GeometricIntegratorsBase: solverstate`
+- evidence: `docs/make.jl` runs the `quick` benchmark in the `benchmark/` environment to make the
+  figures of `docs/src/benchmarks/benchmarks.md`, and that fails for two reasons. First, the
+  environment does not resolve: it needs `GeometricIntegrators`, and no registered release admits
+  `GeometricIntegratorsBase` 0.8 (the General registry bounds `GeometricIntegrators` 0.20.0 at
+  `GeometricIntegratorsBase = "0.7.2 - 0.7"`). Second, the benchmark imports `solverstate`, which
+  `GeometricIntegratorsBase` 0.8 removes. A build that skips the benchmark fails too, because
+  the figures that `docs/src/benchmarks/benchmarks.md` names are not in the repository. The
+  scripts `oga_sweep.jl` and `oga_double_pendulum.jl`, through `last_step_report` of
+  `scripts/oga_report.jl`, and `scripts/newton_jacobian_rank.jl` call `solverstate` as well. A
+  later change to `benchmark/`, `scripts/` and `docs/src/benchmarks/` fixes these and removes
+  this entry.
+- kind: defect
+- found: 2026-12-12, decision A3 of the spec of the move to `GeometricIntegratorsBase` 0.8
 
 ## Dead code and documentation
 

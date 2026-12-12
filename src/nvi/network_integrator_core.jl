@@ -114,10 +114,10 @@ end
 
 """
     initsolver(solvermethod::GeometricSolvers.Newton, method::NetworkIntegratorMethod,
-        caches::CacheDict; regularization_factor::Real = 0, kwargs...)
+        caches::CacheDict, p; regularization_factor::Real = 0, kwargs...)
 
-The solver of GeometricIntegratorsBase's extension for a GeometricSolvers `Newton`, with two
-changes to the method. `VISE` has the same method.
+The solver that GeometricIntegratorsBase builds for a GeometricSolvers `Newton`, typed by the
+parameters `p` of a step, with two changes to the method. `VISE` has the same method.
 
 - A `GeometricSolvers.SVDFactorization` with no cut (`rtol === nothing`) gets the cut
   `rtol = √eps(T)`, `T` the real type of the solver's iterate, and keeps its factorisation
@@ -163,19 +163,23 @@ The dense SVD of GeometricSolvers factorises a LAPACK element type only, so at `
 `Float32` with the cut `√eps(Float16)`. One with no factor type and a numeric cut is kept, and
 fails at `Float16`.
 """
-function initsolver(solvermethod::GeometricSolvers.Newton, method::NetworkIntegratorMethod,
-        caches::CacheDict; kwargs...)
-    initsolver_rank_revealing(solvermethod, method, caches; kwargs...)
+function initsolver(
+        solvermethod::GeometricSolvers.Newton, method::NetworkIntegratorMethod,
+        caches::CacheDict, p; kwargs...)
+    initsolver_rank_revealing(solvermethod, method, caches, p; kwargs...)
 end
 
 function initsolver_rank_revealing(solvermethod::GeometricSolvers.Newton,
-        method::GeometricMethod, caches::CacheDict; regularization_factor::Real = 0, kwargs...)
+        method::GeometricMethod, caches::CacheDict, p; regularization_factor::Real = 0,
+        kwargs...)
     x = nlsolution(caches)
-    # a method with no cache for the problem has no iterate; the extension raises the error then
+    # a method with no cache for the problem has no iterate; GeometricIntegratorsBase raises the
+    # error then
     newton = ismissing(x) ? solvermethod :
              with_shift(with_cut(solvermethod, real(eltype(x))), regularization_factor)
-    invoke(initsolver, Tuple{GeometricSolvers.NonlinearMethod, GeometricMethod, CacheDict},
-        newton, method, caches; kwargs...)
+    invoke(initsolver,
+        Tuple{GeometricSolvers.NonlinearMethod, GeometricMethod, CacheDict, Any},
+        newton, method, caches, p; kwargs...)
 end
 
 # `Newton` with its linear solver and its shift replaced, and every other field kept
@@ -590,54 +594,62 @@ function GeometricIntegratorsBase.update!(
     update_solution!(sol, params, int, DT)
 end
 
-# integrate_step!: Newton solve → record finer solution → final update.
+# integrate_step!: Newton solve → record finer solution → final update, returning the status of
+# the solve, which the run of GeometricIntegratorsBase reads.
 # record_finer_solution! runs before update! so that sol.q still holds q_n
 # (the start of the step) when the trajectory is recorded.
 function GeometricIntegratorsBase.integrate_step!(
         sol, history, params,
         int::GeometricIntegrator{<:NetworkIntegratorMethod, <:AbstractProblemIODE})
-    solverstatus = solve_with_status!(nlsolution(int), solver(int), solverstate(int), (
-        sol, params, int))
-    check_solver_status(solverstatus, int)
+    status = solve_step!(int, sol, params)
     record_finer_solution!(sol, int)
     GeometricIntegratorsBase.update!(sol, params, nlsolution(int), int)
+    return status
 end
 
+# The callback of a run of the network integrators and of `VISE`: it records the stage values of
+# each step that the run copies into the solution, and `VISE`'s solution of that step where
+# `each_step_solution` is a vector. It then calls the caller's callback, so that the caller's
+# callback sees the entry of its step recorded. `copy`, not `deepcopy`: both are plain arrays of
+# floats.
+struct StageRecorder{IVT <: AbstractVector, XT <: Union{Nothing, AbstractVector}, CT}
+    internal_values::IVT
+    each_step_solution::XT
+    callback::CT
+end
+
+function (recorder::StageRecorder)(run, n, status)
+    int = run.integrator
+    push!(recorder.internal_values, copy(cache(int).stage_values))
+    recorder.each_step_solution === nothing ||
+        push!(recorder.each_step_solution, copy(nlsolution(int)))
+    recorder.callback === nothing || recorder.callback(run, n, status)
+    return nothing
+end
+
+# The run of GeometricIntegratorsBase over the steps `n₁:n₂`, with the recorder above as its
+# callback. Returns `(sol, internal_values)`, one entry per step that the run copies: a run that
+# ends early, at a failed step or at a `NaN`, returns the entries of the steps it copied. The
+# keywords (`on_failure`, `record`, `callback`, …) are those of GeometricIntegratorsBase's
+# `integrate!`.
 function GeometricIntegratorsBase.integrate!(
         sol::GeometricSolution,
         int::GeometricIntegrator{<:NetworkIntegratorMethod},
-        n₁::Int, n₂::Int)
-    @assert n₁ ≥ 1
-    @assert n₂ ≥ n₁
-    @assert n₂ ≤ ntime(sol)
+        n₁::Int, n₂::Int; callback = nothing, kwargs...)
+    recorder = StageRecorder(
+        Vector{typeof(cache(int).stage_values)}(), nothing, callback)
+    GeometricIntegratorsBase.solve!(
+        GeometricIntegratorsBase.init(sol, int, n₁, n₂; callback = recorder, kwargs...))
+    return sol, recorder.internal_values
+end
 
-    solstep = solutionstep(int, sol[n₁ - 1])
-    internal_values = Vector{typeof(cache(int).stage_values)}(undef, n₂ - n₁ + 1)
-
-    for n in n₁:n₂
-        @debug "integrate! step" n
-        reset!(solstep, timesteps(sol)[n])
-        integrate!(solstep, int)
-        copy!(sol, current(solstep), n)
-
-        havenan = false
-        for s in current(solstep)
-            havenan = havenan || any(isnan, s)
-        end
-        if havenan
-            @warn "Solver encountered NaNs in solution at timestep n=$(n)."
-            # break
-        end
-
-        # `hasfield(typeof(...))`, not `hasproperty(...)`: this is a compile-time constant, so
-        # the branch folds away instead of being re-tested every step.
-        if hasfield(typeof(cache(int)), :stage_values)
-            # Offset by n₁: the vector is sized n₂-n₁+1, so indexing by `n` would leave the
-            # first n₁-1 slots `#undef` and run off the end for any restart with n₁ > 1.
-            # `copy`, not `deepcopy`: `stage_values` is a plain `Matrix{ST}` of floats.
-            internal_values[n - n₁ + 1] = copy(cache(int).stage_values)
-        end
-    end
-
-    return sol, internal_values
+# GeometricIntegratorsBase's `integrate(problem, method)` is `solve!(init(problem, method))`,
+# which reaches no `integrate!` method and returns the solution alone, so the network integrators
+# build their integrator here and integrate it through the `integrate!` above, which returns
+# `(sol, internal_values)`. An `EnsembleProblem` goes to GeometricIntegratorsBase and returns its
+# solutions.
+function GeometricIntegratorsBase.integrate(problem::EquationProblem,
+        method::NetworkIntegratorMethod; on_failure = :warn, record = nothing,
+        callback = nothing, kwargs...)
+    integrate(GeometricIntegrator(problem, method; kwargs...); on_failure, record, callback)
 end

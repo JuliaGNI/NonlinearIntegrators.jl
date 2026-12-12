@@ -75,8 +75,10 @@ guess `v̄` only. It does not evaluate `ϑ`, `f` or `ω`, so nothing checks them
 # Note
 
 This is a research method. Each step allocates and runs nested ForwardDiff, so it is much slower
-than the network integrators. The integrator does not use the framework's nonlinear solver, so a
-`solver` keyword passed to `GeometricIntegrator` has no effect.
+than the network integrators. The integrator does not use the framework's nonlinear solver: its
+solver is `nothing`, and a GeometricSolvers method passed as the `solver` keyword of
+`GeometricIntegrator` makes GeometricIntegratorsBase raise an `ErrorException` at the first step,
+because the step returns no status.
 """
 struct FreeKnotSpline{QT} <: LODEMethod
     S::Int
@@ -112,6 +114,14 @@ struct FreeKnotSplineCache{ST} <: IODEIntegratorCache{ST}
 end
 
 GeometricIntegratorsBase.nlsolution(cache::FreeKnotSplineCache) = cache.x
+
+# The step solves with its own `dense_newton`, so the integrator holds no solver. Its cache has an
+# `nlsolution`, the unknowns of the last step, for which GeometricIntegratorsBase refuses
+# `solver = nothing` on any other method.
+function GeometricIntegratorsBase.initsolver(
+        ::Nothing, ::FreeKnotSpline, ::CacheDict, p; options...)
+    nothing
+end
 
 function GeometricIntegratorsBase.Cache{ST}(
         problem::AbstractProblemIODE, method::FreeKnotSpline; kwargs...) where {ST}
@@ -351,4 +361,6 @@ function GeometricIntegratorsBase.integrate_step!(
     copyto!(nlsolution(int), x)
     sol.q .= reshape(spline_q(x[1:(end - D)], S, D, one(T)), size(sol.q))
     sol.p .= reshape(x[(end - D + 1):end], size(sol.p))
+    # no solver, so no status: GeometricIntegratorsBase reads `nothing` as none
+    return nothing
 end

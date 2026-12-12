@@ -40,7 +40,7 @@ end
         # The ansatz spans the exact solution, so the only error is the Newton residual.
         @test abs(qend - qref) < 1e-12
 
-        # `internal_values` and `x_list` are sized `n₂-n₁+1` and must be *fully* populated.
+        # `internal_values` and `x_list` hold one entry per step of `n₁:n₂`, each one assigned.
         @test length(internal_values) == nsteps
         @test length(x_list) == nsteps
         @test all(i -> isassigned(internal_values, i), eachindex(internal_values))
@@ -69,9 +69,7 @@ end
         @test internal_21[1][end, 1] ≈ internal_default[1][end, 1]
     end
 
-    # Regression guard for the restart indexing bug: `integrate!` sized its two output vectors
-    # `n₂-n₁+1` but indexed them by `n`, so any `n₁ > 1` left the first `n₁-1` slots `#undef`
-    # and ran off the end. The network integrators had this fixed; the VISE copy had not.
+    # A restart from `n₁ > 1` returns one entry per step of `n₁:n₂` in both output vectors.
     @testset "restart from n₁ > 1" begin
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 0.3), timestep = 0.1, parameters = params)
@@ -83,8 +81,7 @@ end
         GeometricIntegratorsBase.integrate!(sol, int, 1, 1)
         _, internal_values, x_list = GeometricIntegratorsBase.integrate!(sol, int, 2, 3)
 
-        # Sized n₂-n₁+1 = 2. Indexing these by `n` rather than `n-n₁+1`, as the code used to,
-        # writes past the end on the second iteration.
+        # one entry for each of the steps 2 and 3
         @test length(internal_values) == 2
         @test all(i -> isassigned(internal_values, i), eachindex(internal_values))
         @test all(i -> isassigned(x_list, i), eachindex(x_list))
