@@ -154,8 +154,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - With the default options, a run of a network integrator can end `Stalled`: its solve stops at
     the round-off floor of the residual (K16), which can lie above the default `f_abstol` of
     `GeometricIntegratorsBase`. On the two steps of the oscillator of the test helpers, the
-    `ShallowNet` solve stalls at a residual norm of 5e-15 in `Float64` and 2e-6 in `Float32`;
-    `f_abstol = √eps(T)` ends both steps `SUCCESS`.
+    `ShallowNet` solve stalls at a residual norm of 1.6e-14 to 2.9e-14 in `Float64` with
+    `regularization_factor = 1e-5`, of about 5e-15 with no shift, and of 2e-6 to 1e-5 in
+    `Float32`; `f_abstol = √eps(T)` ends both steps `SUCCESS`. `KNOWN_ISSUES.md` K50 records it.
   - The solver holds the cut of a caller's `SVDFactorization` in the real type of the iterate,
     because `GeometricSolvers.init` builds it: a `rtol = 1e-3` on a `Float32` problem is held as
     `1.0f-3`.

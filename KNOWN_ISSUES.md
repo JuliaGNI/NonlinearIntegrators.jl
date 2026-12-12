@@ -388,6 +388,25 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-06
 
+### K50 · With the default options, a run of a network integrator ends `Stalled` or with a failed line search, because the residual floor of K16 lies above the default `f_abstol`.
+
+- location: `src/nvi/network_integrator_core.jl` `function network_default_options(`
+- evidence: on the two steps of the oscillator of the test helpers, with the default options of
+  `GeometricIntegratorsBase` 0.8.0 (`f_abstol = max(8, solversize)·eps(T)`), the `ShallowNet`
+  solve stalls at a residual norm of 1.6e-14 to 2.9e-14 in `Float64` with
+  `regularization_factor = 1e-5`, of about 5e-15 with no shift, and of 2e-6 to 1e-5 in
+  `Float32`. `ShallowNetReversible` ends `Stalled` at 2.8e-15, `ShallowNetAutodiff` ends
+  `InternalLineSearchFailed` at 2.4e-6 to 3.5e-6, and `ShallowNetAutodiffReversible` ends
+  `Success`. The run's `retcode` is then not `Success`, and `on_failure = :warn` warns. On
+  `GeometricIntegratorsBase` 0.7.5 the same stall was silent, because its
+  `check_solver_status` did nothing; 0.8 reports it. This is a change in reporting, not a
+  regression in convergence: the residuals are at the level of round-off (K16).
+  `f_abstol = √eps(T)` ends both steps `Success` in `Float64` and `Float32`
+  (`test/integration/step_outcome.jl`). The planned fix is a raised default `f_abstol` per
+  integrator, to be decided separately, because it changes every default run.
+- kind: defect
+- found: 2026-12-12
+
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.

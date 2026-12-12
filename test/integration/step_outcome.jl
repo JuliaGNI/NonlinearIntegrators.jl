@@ -94,8 +94,9 @@ end
     end
 
     # `f_abstol = √eps(T)`: the default `f_abstol`, `max(8, solversize) * eps(T)`, lies below
-    # the round-off floor of the network residual, where the solve stalls (5e-15 in `Float64`,
-    # 2e-6 in `Float32` on this problem), and the run ends `Stalled`.
+    # the round-off floor of the network residual, where the solve stalls, and the run ends
+    # `Stalled` (K16). With the shift `1e-5` of this run, the solve stalls at 1.6e-14 to 2.9e-14
+    # in `Float64` and at 2e-6 to 1e-5 in `Float32`; with no shift, at about 5e-15 in `Float64`.
     sol, internal_values = integrate(ho_problem(T), row.make(T);
         regularization_factor = T(1e-5), f_abstol = sqrt(eps(T)), callback = keep_status)
 
