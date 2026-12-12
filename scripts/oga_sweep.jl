@@ -74,11 +74,7 @@ const SEEDS_2D = [
 
 # ---- one case ---------------------------------------------------------------
 
-function classify(e)
-    e isa SingularException ? "singular" :
-    (n = string(nameof(typeof(e)));
-        occursin("NonlinearSolver", n) ? "diverged" : first(n, 14))
-end
+classify(e) = e isa SingularException ? "singular" : first(string(nameof(typeof(e))), 14)
 
 function reference_q(::Type{T}, params) where {T}
     # The analytic solution at the end of the horizon, in Float64 — the accuracy yardstick.
@@ -102,11 +98,10 @@ function run_case(basis, ::Type{T}, seed, λ, params, prob, refq) where {T}
             max_iterations = MAXIT,
             f_abstol = oga_f_abstol(T))
         local sol
-        sol, _ = integrate(int)
-        # The status and the iteration count of the *final* step — the integrator keeps no
-        # per-step history.
-        laststep = last_step_report(int)
-        iters = Float64(laststep.iters)
+        # The status of the run, from its return code, and the iteration count of its last
+        # step.
+        sol, laststep = integrate_report(int)
+        iters = laststep.iters
         qend = collect(sol.q[:, 1])[end]
         # The precision invariant: a run started at `T` must still be at `T` at the end. A
         # silent upcast would make the reduced-precision rows meaningless, so it is recorded
@@ -114,12 +109,15 @@ function run_case(basis, ::Type{T}, seed, λ, params, prob, refq) where {T}
         upcast = !(eltype(sol.q[end]) === T)
         if upcast
             status = "upcast"
+        elseif laststep.status in ("singular", "nonfinite")
+            # the run ended early, and the last entry of the solution is unwritten
+            status = laststep.status
         elseif !isfinite(Float64(qend))
             status = "nonfinite"
         else
             # A solve that ends at its cap or stalls still returns a finite state, so the
-            # status of the last step labels it; the accuracy is still recorded, so a stalled
-            # run can be told apart from a diverged one.
+            # status of the run labels it; the accuracy is still recorded, so a stalled run
+            # can be told apart from a diverged one.
             status = laststep.status
             ref_err = abs(Float64(qend) - refq)
         end

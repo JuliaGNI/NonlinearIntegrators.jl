@@ -23,7 +23,7 @@ using CairoMakie
 using Printf
 using Statistics: median
 import GeometricIntegratorsBase
-import GeometricSolvers
+import GeometricSolutions: ReturnCode
 
 # `RUNS_DIR` and `RESULTS_DIR` come from here rather than being derived from `@__DIR__` again: the
 # sweeps' CSVs are data and belong beside the archives in `runs/`, the reports and figures built
@@ -93,20 +93,36 @@ function oga_groupby(rows, keyfn)
 end
 
 """
-    last_step_report(int) -> (; status, iters)
+    integrate_report(int) -> (sol, (; status, iters))
 
-The status and the iteration count of the last step of the integrator `int`, from the
-GeometricSolvers status that its solver state holds. `SUCCESS` is `ok`, `MAXITERS` is `maxiter`,
-and every other code that returns is its name in lower case (`stalled`, `linesearch_failed`). A
-`NONFINITE` or `SINGULAR` step throws a `NonlinearSolverException` that leaves `integrate`, so
-such a run never reaches this read. Only the last step is read: a run whose earlier steps hit
-the cap and whose last step converges is `ok`.
+Integrate `int` and return its solution with the status of the run and the iteration count of
+its last step. The status labels the return code that the run writes into `sol.retcode`:
+`Success` (no step failed) is `ok`, `MaxIters` is `maxiter`, `Stalled` is `stalled`,
+`InternalLineSearchFailed` is `linesearch_failed`, `InternalLinearSolveFailed` (a `SINGULAR`
+step) is `singular`, `Unstable` (a `NONFINITE` step or a `NaN` in the state) is `nonfinite`, and
+any other code is its name in lower case. The return code is that of the first failed step,
+unless a later step ends the run, so a run whose earlier steps hit the cap is `maxiter` even
+when its last step converges. `iters` is the iteration count of the last step that the run
+copies into the solution, from the status that a callback of the run keeps, or `NaN` when it
+copies none. A `singular` or `nonfinite` run ends early and leaves the later entries of the
+solution unwritten.
 """
-function last_step_report(int)
-    st = GeometricIntegratorsBase.solverstate(int).status
-    status = st.code == GeometricSolvers.SUCCESS ? "ok" :
-             st.code == GeometricSolvers.MAXITERS ? "maxiter" : lowercase(string(st.code))
-    return (; status, iters = st.iterations)
+function integrate_report(int)
+    laststep = Ref{Any}(nothing)
+    sol, _ = GeometricIntegratorsBase.integrate(int;
+        callback = (run, n, st) -> (laststep[] = st))
+    iters = laststep[] === nothing ? NaN : Float64(laststep[].iterations)
+    return sol, (; status = retcode_label(sol.retcode), iters)
+end
+
+function retcode_label(retcode)
+    retcode == ReturnCode.Success && return "ok"
+    retcode == ReturnCode.MaxIters && return "maxiter"
+    retcode == ReturnCode.Stalled && return "stalled"
+    retcode == ReturnCode.InternalLineSearchFailed && return "linesearch_failed"
+    retcode == ReturnCode.InternalLinearSolveFailed && return "singular"
+    retcode == ReturnCode.Unstable && return "nonfinite"
+    return lowercase(string(retcode))
 end
 
 oga_median(xs) = (v = filter(isfinite, collect(xs)); isempty(v) ? NaN : median(v))

@@ -86,10 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Static()`, `Backtracking()`, `StrongWolfe()` and `DogLeg()`, each with its GeometricSolvers
   defaults, in place of SimpleSolvers' `Newton` with three line searches and SimpleSolvers'
   `DogLeg`. The labels and their order stay, so the quick preset, the reports and the CSV columns
-  are unchanged. In `benchmark/Project.toml`, `GeometricSolvers` replaces `SimpleSolvers`. The
-  benchmark reads the status of a step in a way that `GeometricIntegratorsBase` 0.8 removes, so in
-  this release it does not load (`KNOWN_ISSUES.md` K51); a later change moves it to
-  `GeometricIntegratorsBase` 0.8. In `Project.toml`, the `GeometricSolvers` floor goes from
+  are unchanged. In `benchmark/Project.toml`, `GeometricSolvers` replaces `SimpleSolvers`. In
+  `Project.toml`, the `GeometricSolvers` floor goes from
   `0.1.2` to `0.1.5`: at `Float16`, the `SVDFactorization` that the network `initsolver` gives
   the factor type `Float32` is wider than the iterate. Before 0.1.5, a failed `Float32` factor or
   refinement, or two slow steps, made `Newton` factorise the Jacobian again in `Float16`, which
@@ -102,9 +100,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   solve `SimpleSolvers.PivotedQR()` is gone, and `GeometricIntegratorsBase` 0.8 refuses a
   SimpleSolvers solver with an `ArgumentError`. `VISE_SOLVER_OPTIONS` of `experiments.jl` holds
   `max_iterations = 1000` only, because the default solver of `VISE` already searches the line
-  with `Backtracking`. `oga_sweep.jl`, `oga_double_pendulum.jl` and `newton_jacobian_rank.jl` read
-  the status of a step in a way that `GeometricIntegratorsBase` 0.8 removes; a later change moves
-  them to `GeometricIntegratorsBase` 0.8 (`KNOWN_ISSUES.md` K51).
+  with `Backtracking`.
+- **The benchmark and the scripts read the outcome of a run on `GeometricIntegratorsBase` 0.8.**
+  The status of a case of `benchmark/` and of `oga_sweep.jl` and `oga_double_pendulum.jl` is now
+  the return code that the run writes into its solution (`sol.retcode`), in place of the return
+  code of the last step from the removed `solverstate`: `ok`, `maxiter`, `stalled` and
+  `linesearch_failed` as before, and `singular` and `nonfinite` for a run that a singular or a
+  non-finite step ends. The return code is that of the first failed step, so a case whose earlier
+  steps hit the cap and whose last step converges is now `maxiter`, where it was `ok`. The class
+  `diverged`, the label of a `NonlinearSolverException`, is gone: no step throws one on
+  `GeometricIntegratorsBase` 0.8. The `iterations` column is the iteration count of the last step
+  that the run copies into the solution, which a callback of the run keeps.
+  `newton_jacobian_rank.jl` reads the solver as `solver(int)` and the status of its last step from
+  the same callback. The benchmark and the scripts name nothing that `GeometricIntegratorsBase`
+  0.8 removes; their environments still do not resolve (`KNOWN_ISSUES.md` K51).
 - **The package runs on `GeometricIntegratorsBase` 0.8.** In `Project.toml`,
   `GeometricIntegratorsBase` goes from `0.7` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
   `0.7.4` and `GeometricEquations` from `0.21.5` to `0.21.9`, the floors that

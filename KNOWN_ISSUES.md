@@ -162,9 +162,8 @@
 ### K48 · On the double pendulum, the midpoint extrapolation of a starting value overflows, and the benchmark records the class `DomainError`.
 
 - location: `benchmark/shallownet_benchmark_common.jl` `function classify_error(`
-- evidence: `classify_error` labels an exception that is neither a
-  `SingularException` nor a `NonlinearSolverException` by its type name, so a `DomainError` from
-  `integrate` becomes the class `DomainError`, which is not a status of the benchmark. On the
+- evidence: `classify_error` labels an exception that is not a `SingularException` by its type
+  name, so a `DomainError` from `integrate` becomes the class `DomainError`, which is not a status of the benchmark. On the
   quick double pendulum (`S = 10`, `R = 16`, midpoint guess, `LAMBDAS_FULL`, cap 1000), 84 of the
   360 cases end in it, at `Float64` and `Float32` and on all four strategies: `Newton/Static` 14 at
   `Float64` and 10 at `Float32`, and `Newton/Backtracking`, `Newton/StrongWolfe` and `DogLeg/-`
@@ -408,21 +407,19 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
   plan keeps the default tolerance, and a later change sets a default per integrator
 
-### K51 · The Documentation job fails on `GeometricIntegratorsBase` 0.8, and the benchmark and three scripts do not load.
+### K51 · The Documentation job fails on `GeometricIntegratorsBase` 0.8, and the environments of the benchmark and the scripts do not resolve.
 
-- location: `benchmark/shallownet_benchmark_common.jl`
-  `import GeometricIntegratorsBase: solverstate`
+- location: `benchmark/Project.toml`
 - evidence: `docs/make.jl` runs the `quick` benchmark in the `benchmark/` environment to make the
-  figures of `docs/src/benchmarks/benchmarks.md`, and that fails for two reasons. First, the
-  environment does not resolve: it needs `GeometricIntegrators`, and no registered release admits
-  `GeometricIntegratorsBase` 0.8 (the General registry bounds `GeometricIntegrators` 0.20.0 at
-  `GeometricIntegratorsBase = "0.7.2 - 0.7"`). Second, the benchmark imports `solverstate`, which
-  `GeometricIntegratorsBase` 0.8 removes. A build that skips the benchmark fails too, because
-  the figures that `docs/src/benchmarks/benchmarks.md` names are not in the repository. The
-  scripts `oga_sweep.jl` and `oga_double_pendulum.jl`, through `last_step_report` of
-  `scripts/oga_report.jl`, and `scripts/newton_jacobian_rank.jl` call `solverstate` as well. A
-  later change to `benchmark/`, `scripts/` and `docs/src/benchmarks/` fixes these and removes
-  this entry.
+  figures of `docs/src/benchmarks/benchmarks.md`, and that environment does not resolve: it needs
+  `GeometricIntegrators`, and no registered release admits `GeometricIntegratorsBase` 0.8 (the
+  General registry bounds `GeometricIntegrators` 0.20.0 at
+  `GeometricIntegratorsBase = "0.7.2 - 0.7"`). A build that skips the benchmark fails too,
+  because the figures that `docs/src/benchmarks/benchmarks.md` names are not in the repository.
+  The `scripts/` environment needs `GeometricIntegrators` as well and does not resolve for the
+  same reason; its `[compat]` bound `GeometricIntegrators = "0.19"` admits only releases on
+  `GeometricIntegratorsBase` 0.7. A `GeometricIntegrators` release on `GeometricIntegratorsBase`
+  0.8 fixes the benchmark, and the scripts with that bound raised to admit it.
 - kind: defect
 - found: 2026-12-12, decision A3 of the spec of the move to `GeometricIntegratorsBase` 0.8
 
