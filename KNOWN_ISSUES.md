@@ -389,24 +389,20 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-06
 
-### K50 · With the default options, a run of a network integrator ends `Stalled` or with a failed line search, because the residual floor of K16 lies above the default `f_abstol`.
+### K52 · A `DenseNet` run with the default options does not converge.
 
-- location: `src/nvi/network_integrator_core.jl` `function network_default_options(`
-- evidence: on the two steps of the oscillator of the test helpers, with the default options of
-  `GeometricIntegratorsBase` 0.8.0 (`f_abstol = max(8, solversize)·eps(T)`), the `ShallowNet`
-  solve stalls at a residual norm of 1.6e-14 to 2.9e-14 in `Float64` with
-  `regularization_factor = 1e-5`, of about 5e-15 with no shift, and of 2e-6 to 1e-5 in
-  `Float32`. `ShallowNetReversible` ends `Stalled` at 2.8e-15, `ShallowNetAutodiff` ends
-  `InternalLineSearchFailed` at 2.4e-6 to 3.5e-6, and `ShallowNetAutodiffReversible` ends
-  `Success`. The run's `retcode` is then not `Success`, and `on_failure = :warn` warns. The
-  residuals are at the level of round-off (K16), so the report is of the tolerance, not of a
-  solve that fails to converge.
-  `f_abstol = √eps(T)` ends both steps `Success` in `Float64` and `Float32`
-  (`test/integration/step_outcome.jl`). The planned fix is a raised default `f_abstol` per
-  integrator, to be decided separately, because it changes every default run.
+- location: `src/nvi/densenet.jl`
+- evidence: the measurement that `scripts/default_tolerance_floor.jl DenseNet default` repeats,
+  on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at `regularization_factor` 0 and 1e-5, with
+  `GeometricIntegratorsBase` 0.8.0 and GeometricSolvers 0.1.8: none of the 12 runs ends
+  `Success`. The 6 runs in `Float64` end `MaxIters`; of the 6 in `Float32`, 4 end
+  `InternalLineSearchFailed` and 2 `Stalled`. The `floor` mode (`f_abstol = 0`, a cap of 2000)
+  ends with the same return codes, so the solve has no round-off floor that a raised
+  `f_abstol` could sit above: the report is of non-convergence, not of the tolerance, and
+  `DenseNet` keeps `GeometricIntegratorsBase`'s default `f_abstol`. The run warns under
+  `on_failure = :warn` and writes the failed `retcode`.
 - kind: defect
-- found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
-  plan keeps the default tolerance, and a later change sets a default per integrator
+- found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
 ## Dead code and documentation
 

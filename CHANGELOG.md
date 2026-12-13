@@ -144,12 +144,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     steps. Both take the keywords `on_failure`, `record` and `callback`; a caller's
     `callback(run, n, status)` is called after the entry of step `n` is recorded. `integrate` of
     an `EnsembleProblem` of these methods returns its solutions only.
-  - With the default options, a run of a network integrator can end `Stalled`: its solve stops at
-    the round-off floor of the residual (K16), which can lie above the default `f_abstol` of
-    `GeometricIntegratorsBase`. On the two steps of the oscillator of the test helpers, the
-    `ShallowNet` solve stalls at a residual norm of 1.6e-14 to 2.9e-14 in `Float64` with
-    `regularization_factor = 1e-5`, of about 5e-15 with no shift, and of 2e-6 to 1e-5 in
-    `Float32`; `f_abstol = √eps(T)` ends both steps `SUCCESS`. `KNOWN_ISSUES.md` K50 records it.
+  - The four ShallowNet families have their own default `f_abstol` in `Float64` and `Float32`:
+    `ShallowNet` 6e-13 / 5e-4, `ShallowNetReversible` 5e-13 / 2e-4, `ShallowNetAutodiff`
+    1.2e-4 / 6e-4 and `ShallowNetAutodiffReversible` 1.2e-14 / 2e-5 (`Float64` / `Float32`),
+    each converted to the element type. Their solve stops at the floor of the residual (K16;
+    for `ShallowNetAutodiff`, the floor of its hand-written ansatz), which lies
+    above `GeometricIntegratorsBase`'s default `f_abstol = max(8, solversize)·eps(T)`: with that
+    default, every measured run of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiff`
+    ended `Stalled` or `InternalLineSearchFailed`, and `ShallowNetAutodiffReversible` ended
+    `Stalled` on the coupled oscillator in `Float32` (`KNOWN_ISSUES.md` K50, which leaves the
+    file). Each value is ten times the largest floor
+    measured on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
+    `regularization_factor` 0 and 1e-5, and every run of these cases ends `Success` at it; the
+    new script `scripts/default_tolerance_floor.jl` repeats the measurement. The values bound
+    the 2-norm of the residual, GeometricSolvers' default stopping norm. At any other element
+    type, `Float16` included, and for `DenseNet` and `VISE`, the default stays
+    `GeometricIntegratorsBase`'s; a caller's `f_abstol` wins. A `DenseNet` run with the default
+    options does not converge: `MaxIters` in `Float64`, `InternalLineSearchFailed` or `Stalled`
+    in `Float32`, which `KNOWN_ISSUES.md` K52 records.
   - The solver holds the cut of a caller's `SVDFactorization` in the real type of the iterate,
     because `GeometricSolvers.init` builds it: a `rtol = 1e-3` on a `Float32` problem is held as
     `1.0f-3`.
@@ -194,6 +206,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `retcode`, in place of accepting a `SingularException` or an exception of the solver, and
   `SOLVER_GAVE_UP` leaves the test helpers. The assertions on a caller's cut read it in the real
   type of the iterate.
+- **The default `f_abstol` of each network integrator and of `VISE` is tested.** The new testset
+  `the default f_abstol` of `test/nvi/network_integrators_unit.jl` checks the `f_abstol`,
+  `f_reltol`, `min_iterations` and `max_iterations` of `default_options` and of the solver of a
+  `GeometricIntegrator` for the five network integrators and `VISE` in `Float64` and `Float32`
+  and for `ShallowNet` in `Float16`, and that a caller's `f_abstol` reaches the solver of each
+  ShallowNet family. In
+  `test/integration/step_outcome.jl`, the `ShallowNet` runs that assert `Success` pass no
+  `f_abstol`, a new testset runs each ShallowNet family with the default options in `Float64` and
+  `Float32` and asserts `Success` on both steps, and the capped `ShallowNet` runs pass
+  `f_abstol = 0.0` beside `max_iterations = 1`, because the first Newton iterate of each step
+  meets the new default.
 
 ## [0.6.1] — 2026-11-15
 
