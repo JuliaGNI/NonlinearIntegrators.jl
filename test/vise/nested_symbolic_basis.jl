@@ -5,7 +5,8 @@
 # with `ω₁ = √(k₁ / m₁) ≠ ω₂ = √(k₂ / m₂)` and the solution `q₀_d cos(ω_d t)` for `p₀ = 0`. The
 # chain `t ↦ L cos(a t + b)` spans it at `a = ω`, `b = 0`, `L = Diagonal(q₀)`, so a run started
 # there is exact up to the residual floor of the step solve. The action-gradient testset checks the
-# residual away from the solution, on the coupled problem (`k = 1`).
+# residual away from the solution, on the coupled problem (`k = 1`), and one testset of the per-DOF
+# chains solves the coupled problem and checks that each coordinate moves on each step.
 
 using Test
 using NonlinearIntegrators
@@ -214,6 +215,18 @@ end
             sol_shared, _ = run_decoupled(shared, shared_start(T), T, nsteps)
             @test norm(qend - sol_shared.q[end], Inf) < 1e-12
         end
+    end
+
+    # The coupled problem (`k = 1`), whose exact flow moves both coordinates on every step. The
+    # block of chain 2 goes to `a = b = 0`, where `∂q₂/∂a` and `∂q₂/∂b` vanish, and `q₂` stops.
+    @testset "the coupled oscillator moves each coordinate on each step" begin
+        nsteps = 2
+        prob = CHO.lodeproblem(T.(Q₀), zeros(T, 2); timespan = (zero(T), T(0.1) * nsteps),
+            timestep = T(0.1), parameters = CHO.default_parameters(T))
+        sol, _, _ = integrate(prob, VISE(basis, gauss(T, 4), dof_start(T)))
+        moves(d) = all(n -> sol.q[n][d] != sol.q[n - 1][d], 1:nsteps)
+        @test moves(1)
+        @test_broken moves(2)  # issue #157, KNOWN_ISSUES.md K53
     end
 
     @testset "θ is the concatenation of the chains' flat vectors" begin

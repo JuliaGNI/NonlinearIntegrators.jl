@@ -417,11 +417,31 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   coupling `k = 1`, started at the exact weights of the decoupled problem, over 10 steps of
   `h = 0.1` with Gauss–Legendre of 4 nodes. Each of the 10 steps ends `LINESEARCH_FAILED`,
   `STALLED` or `MAXITERS`, in `Float64` and in `Float32`, and the energy error after 10 steps is
-  0.017 in `Float64` against 1.4e-5 in `Float32`. Each step reports its status, so no failure is silent.
-  The tests run the decoupled problem (`k = 0`), whose solution the chain spans, and evaluate
-  the residual on the coupled problem without a solve.
+  0.017 in `Float64` against 1.4e-5 in `Float32`. Each step reports its status, so the failure
+  of the shared chain is not silent.
+  The tests run the shared chain on the decoupled problem (`k = 0`), whose solution it spans,
+  and evaluate the residual on the coupled problem without a solve.
 - kind: found late
 - found: 2026-12-13, review of the `NestedSymbolicBasis` branch
+
+### K53 · On the coupled oscillator, `VISE` with one chain or one expression per degree of freedom reports success while `q₂` stops moving.
+
+- location: `src/vise/vise.jl`
+- evidence: the probe of K52, with `NestedSymbolicBasis{T}(dof_chain(), dof_chain())` of
+  `test/vise/nested_symbolic_basis.jl` and with the expression basis
+  `W_d[1] cos(W_d[2] t + W_d[3])`, each started at the exact weights of the decoupled problem
+  (`test/vise/nested_symbolic_basis.jl` `function dof_start(`). In `Float64` all 10 steps end
+  `SUCCESS`, and `q₂ = 0.5` on every step, while `p₂` grows to 0.0214 after one step and 0.0421
+  after two. The exact flow moves `q₂` to about 0.50174 at `t = 0.1`, from `q̈₂(0) = 0.35`. The
+  block of the second degree of freedom goes to frequency and phase 0 on the first step, where
+  `∂q₂/∂a`, `∂q₂/∂b`, `∂v₂/∂a` and `∂v₂/∂b` vanish, so their equations hold whatever the
+  coupling does. In `Float32`, 2 of the 10 steps end `SUCCESS`, and `q₂` stays at 0.50107 from
+  the first step on. The base tree, with `VISEBasis` and the expression basis, gives the same
+  trajectory in `Float64`, so the cause predates `NestedSymbolicBasis`. The test
+  "the coupled oscillator moves each coordinate on each step" marks it `@test_broken`, with
+  issue #157.
+- kind: defect
+- found: #155, review
 
 ## Dead code and documentation
 

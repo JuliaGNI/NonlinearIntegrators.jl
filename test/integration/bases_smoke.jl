@@ -63,6 +63,9 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
         @test prb isa CompactBasisFunctions.Basis{T}
         @test prb.D == 1
         @test prb.S == 3
+        shown = sprint(show, prb)
+        @test contains(shown, r"Problem dimension D = 1\n")
+        @test contains(shown, r"Parameters S += 3\n")
         @debug "NestedSymbolicBasis{$T} ok" D=prb.D S=prb.S
     end
 end

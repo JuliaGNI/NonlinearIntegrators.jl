@@ -199,7 +199,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SUCCESS`, and the two forms agree to `1e-12` in `Float64`. The residual `b[1:S]` equals the
   `ForwardDiff` gradient of the discrete action on the coupled problem, `θ` follows `flatten(ps)`
   with a readout block that enters `q` linearly, the per-DOF Jacobians are zero outside each
-  chain's block, and each wrong shape throws its own error. `test/vise/vise_unit.jl` runs its
+  chain's block, and each wrong shape throws its own error. On the coupled problem with its
+  default `k = 1`, two steps of the one chain per degree of freedom, from the exact weights of the
+  decoupled problem, move `q₁` on each step; that `q₂` moves too is a `@test_broken`, because
+  `VISE` reports `SUCCESS` while `q₂` stops (`KNOWN_ISSUES.md` K53, which predates this release).
+  `test/vise/vise_unit.jl` runs its
   accuracy testset in `Float32` too, and its new testset `the restart rule` checks the start of
   the step solve: `init_w` on the first step and after a drift of more than 1 from it, else the
   previous step's `θ`.
