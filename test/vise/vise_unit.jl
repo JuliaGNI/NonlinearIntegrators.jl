@@ -14,6 +14,7 @@ using NonlinearIntegrators
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
 # the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
 import NonlinearIntegrators: GeometricSolvers
+using LinearAlgebra: norm
 
 function vise_method(::Type{T} = Float64; kwargs...) where {T}
     VISE(build_vise_basis(T), gauss(T, 4), T[0.5, sqrt(0.5), 0.0]; kwargs...)
@@ -87,6 +88,32 @@ end
         @test length(internal_values) == 2
         @test all(i -> isassigned(internal_values, i), eachindex(internal_values))
         @test all(i -> isassigned(x_list, i), eachindex(x_list))
+    end
+
+    # The start of the step solve: `init_w` on the first step and wherever the previous step's
+    # θ lies more than 1 from `init_w` in norm, else the previous step's θ.
+    @testset "the restart rule" begin
+        prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+            timespan = (0.0, 0.3), timestep = 0.1, parameters = params)
+        vise = vise_method()
+        int = GeometricIntegrator(prob, vise)
+        w₀ = vise.init_w
+        S = length(w₀)
+        x = GeometricIntegratorsBase.nlsolution(int)
+        int_x = GeometricIntegratorsBase.cache(int).int_x
+        state(t) = (t = t, q = [0.5 * cos(sqrt(0.5) * t)],
+            p = [-0.5 * sqrt(0.5) * sin(sqrt(0.5) * t)])
+        start(t) = (
+            GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int);
+            x[1:S])
+
+        near, far = w₀ .+ [0.3, -0.2, 0.1], w₀ .+ [0.9, -0.6, 0.3]
+        @test 0 < norm(near - w₀) < 1 < norm(far - w₀)
+        for (t, previous, expected) in ((0.2, near, near), (0.2, far, w₀),
+            (0.1, near, w₀), (0.1, far, w₀))
+            int_x .= previous
+            @test start(t) == expected
+        end
     end
 
     # the default solver: GeometricSolvers' `Newton` with the rank-revealing step of the network

@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   length `S`, in place of one vector per degree of freedom: write `reduce(vcat, init_w)` for an
   old one. The unknowns of a step are `[θ; p̃]`, and the discrete Euler–Lagrange equation of each
   `θ_i` sums over every degree of freedom. A constructor throws an `ArgumentError` for a basis
-  with no parameter or a chain or list of the wrong size, `VISE` for an `init_w` of another
+  with no parameter, a chain of one degree of freedom with no parameter, a chain or list of the
+  wrong size, or weight arrays that share a symbol, `VISE` for an `init_w` of another
   length, and the cache a `DimensionMismatch` for a problem of another dimension than `D`. `VISE`
   and `VISECache` keep their names.
 - **`AbstractNeuralNetworks` 0.11, `SymbolicNeuralNetworks` 0.11 and `GeometricSolvers` 0.1.9 are
@@ -195,7 +196,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ForwardDiff` gradient of the discrete action on the coupled problem, `θ` follows `flatten(ps)`
   with a readout block that enters `q` linearly, the per-DOF Jacobians are zero outside each
   chain's block, and each wrong shape throws its own error. `test/vise/vise_unit.jl` runs its
-  accuracy testset in `Float32` too.
+  accuracy testset in `Float32` too, and its new testset `the restart rule` checks the start of
+  the step solve: `init_w` on the first step and after a drift of more than 1 from it, else the
+  previous step's `θ`.
 - **The testset `dense_newton` covers the new stop rules.** In
   `test/free_knot/free_knot_spline_unit.jl`, it gains tests of the best iterate under the floor,
   the inclusive edge of the floor, the max norm of the floor in two dimensions, the max-norm stop,

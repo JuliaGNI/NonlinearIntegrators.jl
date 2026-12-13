@@ -24,9 +24,15 @@ function dof_chain()
         use_bias = true, readout_bias = false)
 end
 
-# The parameters of `chain` at the element type `T`, drawn by its default initializer.
-function chain_params(chain, ::Type{T}) where {T}
-    AbstractNeuralNetworks.NeuralNetwork(chain, T).params
+# The parameters of `chain` at the element type `T`: a flat vector drawn untyped from a fixed
+# seed, rounded to `T`, and put into the layout of `flatten`. The zero initializer gives the
+# layout and draws no random number.
+function chain_params(chain, ::Type{T}, seed) where {T}
+    ps₀ = AbstractNeuralNetworks.NeuralNetwork(chain, T;
+        initializer = AbstractNeuralNetworks.ZeroInitializer()).params
+    _, layout = NeuralNetworkParameters.flatten(ps₀)
+    θ = T.(randn(Random.Xoshiro(seed), AbstractNeuralNetworks.parameterlength(chain)))
+    NeuralNetworkParameters.unflatten(layout, θ)
 end
 
 decoupled_parameters(::Type{T}) where {T} = merge(CHO.default_parameters(T), (k = zero(T),))
@@ -37,7 +43,7 @@ const Q₀ = [1.0, 0.5]
 # order of `flatten(ps)`.
 function shared_start(::Type{T}) where {T}
     ω = frequencies(decoupled_parameters(Float64))
-    ps = chain_params(shared_chain(), T)
+    ps = chain_params(shared_chain(), T, 1)
     ps.L2.W .= reshape(ω, 2, 1)
     ps.L2.b .= 0
     ps.L4.W .= Diagonal(Q₀)
@@ -48,7 +54,7 @@ end
 function dof_start(::Type{T}) where {T}
     ω = frequencies(decoupled_parameters(Float64))
     blocks = map(1:2) do d
-        ps = chain_params(dof_chain(), T)
+        ps = chain_params(dof_chain(), T, d)
         ps.L2.W .= ω[d]
         ps.L2.b .= 0
         ps.L4.W .= Q₀[d]
@@ -105,7 +111,7 @@ end
     end
 
     @testset "θ follows the flat order of the chain's parameters" begin
-        ps = chain_params(chain, T)
+        ps = chain_params(chain, T, 11)
         θ, _ = NeuralNetworkParameters.flatten(ps)
         rng = Random.Xoshiro(17)
         for t in T.((0.0, 0.3, -1.7))
@@ -212,7 +218,7 @@ end
 
     @testset "θ is the concatenation of the chains' flat vectors" begin
         chains = (dof_chain(), dof_chain())
-        pss = map(ch -> chain_params(ch, T), chains)
+        pss = map((ch, seed) -> chain_params(ch, T, seed), chains, (12, 13))
         θ = reduce(vcat, map(ps -> first(NeuralNetworkParameters.flatten(ps)), pss))
         t = T(0.3)
         q = basis.oop.q(θ, t)
@@ -240,8 +246,12 @@ end
         AbstractNeuralNetworks.nested_symbolic_pr(2, (cos,)))
     @test_throws r"^ArgumentError: NestedSymbolicBasis: the basis has 0 parameters" NestedSymbolicBasis{T}(
         AbstractNeuralNetworks.Chain(AbstractNeuralNetworks.PolynomialLayer(1, 1)))
-    @test_throws r"^ArgumentError: NestedSymbolicBasis: the basis has 0 parameters" NestedSymbolicBasis{T}(
+    @test_throws r"^ArgumentError: NestedSymbolicBasis: chain 1 has 0 parameters" NestedSymbolicBasis{T}(
         AbstractNeuralNetworks.Chain(AbstractNeuralNetworks.PolynomialLayer(1, 1)),
+        AbstractNeuralNetworks.Chain(AbstractNeuralNetworks.PolynomialLayer(1, 1)))
+    # one parameterless chain beside a normal one: θ cannot move that degree of freedom
+    @test_throws r"^ArgumentError: NestedSymbolicBasis: chain 2 has 0 parameters" NestedSymbolicBasis{T}(
+        dof_chain(),
         AbstractNeuralNetworks.Chain(AbstractNeuralNetworks.PolynomialLayer(1, 1)))
     @test_throws r"^ArgumentError: NestedSymbolicBasis: 0 chains given" NestedSymbolicBasis{T}()
     @test_throws r"^ArgumentError: NestedSymbolicBasis: chain 2 has input dimension 1 and output dimension 2" NestedSymbolicBasis{T}(
@@ -256,6 +266,9 @@ end
         [q_expr, q_expr], [Wv], tvar, 1)
     @test_throws r"^ArgumentError: NestedSymbolicBasis: 1 weight arrays for D = 2" NestedSymbolicBasis{T}(
         [q_expr, q_expr], [Wv], tvar, 2)
+    # one weight array for two degrees of freedom would make one block of θ serve both
+    @test_throws r"^ArgumentError: NestedSymbolicBasis: the weight arrays share a symbol" NestedSymbolicBasis{T}(
+        [q_expr, q_expr], [Wv, Wv], tvar, 2)
 
     basis = NestedSymbolicBasis{T}(shared_chain())
     @test_throws r"^ArgumentError: VISE: init_w has 7 entries; the basis has S = 8 parameters" VISE(

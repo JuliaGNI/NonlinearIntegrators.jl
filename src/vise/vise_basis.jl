@@ -25,8 +25,8 @@ on, which [`VISE`](@ref) calls.
 
 Each constructor throws an `ArgumentError` for a basis with no parameter, and for a chain or a
 list of the wrong size: a shared chain with an input dimension other than 1, no per-DOF chain, a
-per-DOF chain with an input or output dimension other than 1, and `length(q_expr)` or
-`length(W)` other than `D`.
+per-DOF chain with an input or output dimension other than 1 or with no parameter,
+`length(q_expr)` or `length(W)` other than `D`, and weight arrays that share a symbol.
 
 # Implementation
 
@@ -89,6 +89,9 @@ function NestedSymbolicBasis{T}(chains::Chain...) where {T}
             throw(ArgumentError("NestedSymbolicBasis: chain $d has input " *
                                 "dimension $n and output dimension $m; each " *
                                 "chain of one degree of freedom needs 1 and 1"))
+        parameterlength(chain) > 0 ||
+            throw(ArgumentError("NestedSymbolicBasis: chain $d has 0 parameters; each " *
+                                "chain of one degree of freedom needs at least 1"))
     end
     sizes = [parameterlength(chain) for chain in chains]
     @variables t θ[1:sum(sizes)]
@@ -108,6 +111,9 @@ function NestedSymbolicBasis{T}(
         throw(ArgumentError("NestedSymbolicBasis: $(length(W)) weight arrays " *
                             "for D = $D"))
     θ = Num[w for Wd in W for w in collect(Wd)]
+    allunique(θ) ||
+        throw(ArgumentError("NestedSymbolicBasis: the weight arrays share a symbol; " *
+                            "each entry of θ = vcat(W...) needs its own"))
     NestedSymbolicBasis{T}(q_expr, θ, t)
 end
 
