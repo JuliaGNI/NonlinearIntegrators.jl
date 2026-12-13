@@ -98,12 +98,22 @@ function default_solver(::NetworkIntegratorMethod)
 end
 
 # GeometricIntegratorsBase's bundle, with a cap of 1000 Newton steps in place of the 100 of
-# GeometricSolvers' `Options`. A caller's `max_iterations` wins, because `GeometricIntegrator`
-# merges the caller's options over these.
+# GeometricSolvers' `Options`, and the `f_abstol` of `default_f_abstol` where the method has one.
+# A caller's option wins, because `GeometricIntegrator` merges the caller's options over these.
 function GeometricIntegratorsBase.default_options(
         method::NetworkIntegratorMethod, problem::GeometricProblem)
-    network_default_options(method, problem)
+    options = network_default_options(method, problem)
+    f_abstol = default_f_abstol(method, datatype(problem))
+    f_abstol === nothing ? options : merge(options, (; f_abstol))
 end
+
+# The default `f_abstol` of a method at the element type `T`, or `nothing` for
+# GeometricIntegratorsBase's `max(8, solversize(method, problem)) * eps(T)`. The four ShallowNet
+# families set a value for `Float64` and `Float32`: ten times the largest residual floor measured
+# on the oscillator over 2 and 10 steps and on the coupled oscillator over 3 steps
+# (`scripts/default_tolerance_floor.jl`). The default bounds the 2-norm of the residual, the
+# stopping norm of GeometricSolvers' `Options`.
+default_f_abstol(::NetworkIntegratorMethod, ::Type) = nothing
 
 function network_default_options(method::GeometricMethod, problem::GeometricProblem)
     merge(

@@ -63,6 +63,11 @@ struct ShallowNet{T, NNODES, basisType <: Basis{T},
     end
 end
 
+# ten times the largest measured residual floor (`default_f_abstol` in
+# `network_integrator_core.jl`)
+default_f_abstol(::ShallowNet, ::Type{Float64}) = 6e-13
+default_f_abstol(::ShallowNet, ::Type{Float32}) = Float32(5e-4)
+
 # The cache lives in `network_integrator_core.jl` and is shared with this integrator's
 # sibling; the only thing that differs is the number of unknowns per dimension, passed
 # below. `CacheType` returns `SymbolicShallowNetCache{ST}` — a *concrete* type, which it was

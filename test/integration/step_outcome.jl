@@ -1,7 +1,8 @@
 # The outcome of a run of the network integrators, `VISE` and `FreeKnotSpline` on the run of
 # GeometricIntegratorsBase: the status of each step reaches the solution's `retcode` and `stats`,
 # `on_failure` reaches the run, the stage values of each copied step are recorded before a
-# caller's callback sees that step, and `FreeKnotSpline` integrates without a solver.
+# caller's callback sees that step, a run of each ShallowNet family with the default options
+# converges, and `FreeKnotSpline` integrates without a solver.
 
 using Test
 using NonlinearIntegrators
@@ -115,12 +116,10 @@ end
         push!(recorded, length(run.callback.internal_values))
     end
 
-    # `f_abstol = √eps(T)`: the default `f_abstol`, `max(8, solversize) * eps(T)`, lies below
-    # the round-off floor of the network residual, where the solve stalls, and the run ends
-    # `Stalled` (K16). With the shift `1e-5` of this run, the solve stalls at 1.6e-14 to 2.9e-14
-    # in `Float64` and at 2e-6 to 1e-5 in `Float32`; with no shift, at about 5e-15 in `Float64`.
+    # the default options: the default `f_abstol` of `ShallowNet` lies above the round-off floor
+    # of its residual (K16), so the solve of each step converges
     sol, internal_values = integrate(ho_problem(T), row.make(T);
-        regularization_factor = T(1e-5), f_abstol = sqrt(eps(T)), callback = keep_status)
+        regularization_factor = T(1e-5), callback = keep_status)
 
     @test sol.retcode == ReturnCode.Success
     @test sol.stats.naccept == 2
@@ -134,8 +133,7 @@ end
 
     # Each entry holds the values of its own step: that of step 1 equals the entry of a run of
     # step 1 alone, and the entries of steps 1 and 2 differ.
-    int = GeometricIntegrator(ho_problem(T), row.make(T);
-        regularization_factor = T(1e-5), f_abstol = sqrt(eps(T)))
+    int = GeometricIntegrator(ho_problem(T), row.make(T); regularization_factor = T(1e-5))
     _, internal_values_1 = GeometricIntegratorsBase.integrate!(
         GeometricIntegratorsBase.GeometricSolution(ho_problem(T)), int, 1, 1)
     @test internal_values[1] == only(internal_values_1)
@@ -147,14 +145,16 @@ end
 
     # `record` reaches the run through `integrate` and the `integrate!` override
     record = unwritten_record(Float64, 2)
-    sol, internal_values = integrate(ho_problem(Float64), row.make(Float64);
-        f_abstol = sqrt(eps(Float64)), record)
+    sol, internal_values = integrate(ho_problem(Float64), row.make(Float64); record)
     @test sol.retcode == ReturnCode.Success
     @test all(written_success, record)
 
-    # `on_failure` reaches the run: one Newton step stops above the default tolerance
+    # `on_failure` reaches the run. The first Newton iterate of each step already meets the
+    # default `f_abstol` of `ShallowNet`, so `max_iterations = 1` alone converges; with
+    # `f_abstol = 0` no step reaches the tolerance, and the cap of one step ends each solve.
     err = try
-        integrate(ho_problem(Float64), row.make(Float64); max_iterations = 1, on_failure = :error)
+        integrate(ho_problem(Float64), row.make(Float64);
+            max_iterations = 1, f_abstol = 0.0, on_failure = :error)
         nothing
     catch e
         e
@@ -162,9 +162,19 @@ end
     @test err isa ErrorException &&
           startswith(err.msg, "Nonlinear solver failed at timestep n=1")
     sol, internal_values = integrate(ho_problem(Float64), row.make(Float64);
-        max_iterations = 1)
+        max_iterations = 1, f_abstol = 0.0)
     @test sol.retcode ∉ (ReturnCode.Success, ReturnCode.Default)
     @test length(internal_values) == 2
+end
+
+# Each ShallowNet family converges on both steps with its default options: its default
+# `f_abstol` lies above the residual floor of its solve.
+@testset "$(row.name): a run with the default options ($T)" for row in NETWORK_INTEGRATORS[1:4],
+    T in TEST_TYPES
+
+    sol, _ = integrate(ho_problem(T), row.make(T); regularization_factor = T(1e-5))
+    @test sol.retcode == ReturnCode.Success
+    @test sol.stats.naccept == 2
 end
 
 @testset "FreeKnotSpline: a run without a solver" begin

@@ -44,6 +44,11 @@ struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     end
 end
 
+# ten times the largest measured residual floor (`default_f_abstol` in
+# `network_integrator_core.jl`); the floor is that of the hand-written ansatz, not of round-off
+default_f_abstol(::ShallowNetAutodiff, ::Type{Float64}) = 1.2e-4
+default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(6e-4)
+
 # The cache lives in `network_integrator_core.jl` and is shared with this integrator's
 # sibling; the only thing that differs is the number of unknowns per dimension, passed
 # below. `CacheType` returns `AutodiffShallowNetCache{ST}` — a *concrete* type, which it was

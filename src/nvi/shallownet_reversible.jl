@@ -58,6 +58,11 @@ function GeometricIntegratorsBase.issymmetric(::Union{
     true
 end
 
+# ten times the largest measured residual floor (`default_f_abstol` in
+# `network_integrator_core.jl`)
+default_f_abstol(::ShallowNetReversible, ::Type{Float64}) = 5e-13
+default_f_abstol(::ShallowNetReversible, ::Type{Float32}) = Float32(2e-4)
+
 # The cache lives in `network_integrator_core.jl` and is shared with this integrator's
 # sibling; the only thing that differs is the number of unknowns per dimension, passed
 # below. `CacheType` returns `SymbolicShallowNetCache{ST}` — a *concrete* type, which it was
