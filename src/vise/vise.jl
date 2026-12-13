@@ -19,7 +19,7 @@ floor rather than to a discretisation order.
   - `quadrature`: the quadrature rule for the action integral.
   - `init_w`: the initial parameter vector, of length `S`. Also the fallback restart point:
     `initial_guess!` reuses the previous step's parameters unless they have drifted from
-    `init_w` by more than 1 in norm. It throws an `ArgumentError` for another length.
+    `init_w` by more than 1 in norm. `VISE` throws an `ArgumentError` for another length.
 
 # Keywords
 

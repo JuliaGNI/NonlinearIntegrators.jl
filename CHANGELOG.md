@@ -31,8 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release with `NestedSymbolicChain`, `nested_symbolic_pr` and `parameter_partition`, for which
   the chain form of the basis is built, and `SymbolicNeuralNetworks` from `0.10` to `0.11`, its
   release for `AbstractNeuralNetworks` 0.11.
-  `GeometricSolvers` goes from `0.1.5` to `0.1.9`, the first release in which a solve on a state
-  of two degrees of freedom does not throw an `UndefVarError` from `_collect_dual_types!`.
+  `GeometricSolvers` goes from `0.1.5` to `0.1.9`, the first release in which `_collect_dual_types!`
+  does not throw an `UndefVarError` for parameters that hold an array type with no element type,
+  which its changelog records for a variational integrator of this package on a problem of two
+  degrees of freedom.
 
 ### Changed
 
