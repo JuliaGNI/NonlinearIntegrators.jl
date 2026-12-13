@@ -148,7 +148,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `ShallowNet` 6e-13 / 5e-4, `ShallowNetReversible` 5e-13 / 2e-4, `ShallowNetAutodiff`
     1.2e-4 / 6e-4 and `ShallowNetAutodiffReversible` 1.2e-14 / 2e-5 (`Float64` / `Float32`),
     each converted to the element type. Their solve stops at the floor of the residual (K16;
-    for `ShallowNetAutodiff`, the floor of its hand-written ansatz), which lies
+    for `ShallowNetAutodiff`, a level of up to 1.2e-5 in `Float64` that is not round-off and whose
+    cause is open, `KNOWN_ISSUES.md` K53), which lies
     above `GeometricIntegratorsBase`'s default `f_abstol = max(8, solversize)·eps(T)`: with that
     default, every measured run of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiff`
     ended `Stalled` or `InternalLineSearchFailed`, and `ShallowNetAutodiffReversible` ended

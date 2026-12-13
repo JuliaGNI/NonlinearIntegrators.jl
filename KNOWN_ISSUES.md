@@ -405,6 +405,24 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
+### K53 · The Newton solve of `ShallowNetAutodiff` stops at a residual norm that does not scale with the precision, up to 1.2e-5 in `Float64` and 5.7e-5 in `Float32`.
+
+- location: `scripts/default_tolerance_floor.jl`
+- evidence: `scripts/default_tolerance_floor.jl ShallowNetAutodiff floor` (`f_abstol = 0`, a cap of
+  2000), with `GeometricIntegratorsBase` 0.8.1 and GeometricSolvers 0.1.9: in `Float64` every
+  step ends `LINESEARCH_FAILED` or `STALLED` after 4 to 23 iterations at a residual norm of
+  9.8e-8 to 1.24e-5, and in `Float32` every step ends `STALLED` after one iteration at 8.4e-6 to
+  5.7e-5. `ShallowNetAutodiffReversible` shares the ansatz and its parameter gradients
+  (`src/nvi/shallownet_autodiff_reversible.jl` `The ansatz (`), and the same script gives it
+  3.7e-17 to 1.2e-15 in `Float64` and 1.6e-7 to 1.8e-6 in `Float32`. The level of
+  `ShallowNetAutodiff` is therefore not the round-off floor of K16, and its cause is not
+  determined. Its default `f_abstol`, 1.2e-4 in `Float64` and 6e-4 in `Float32`, lies above the
+  measured level, so a run with the default options ends `Success` on these steps. On the
+  oscillator over 10 steps in `Float32` the level grows from 8.4e-6 at step 1 to 2.6e-5 at
+  step 10; longer runs are not measured against the default.
+- kind: defect
+- found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
+
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.
