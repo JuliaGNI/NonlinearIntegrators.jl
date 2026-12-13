@@ -169,10 +169,12 @@ regularization factor × activation, in two stages:
 the precision it protects. An absolute `1e-5` sits far below `√eps` at anything but `Float64` and
 cannot lift a near-singular Jacobian in reduced precision at all.
 
-**The residual tolerance is scaled the same way**, and it has to be. The solver's default `f_abstol`
-is `1.78e-15`, an absolute value scaled to `Float64` and unreachable at `Float32` or `Float16`; a
-reduced-precision run then sits at its residual floor and burns the whole iteration budget while
-parked on the right answer. Measured before the fix, `ReLU³` at `Float32` reported 1000 iterations
+**The residual tolerance is scaled the same way**, and it has to be. An absolute `f_abstol` scaled to
+`Float64` is unreachable at `Float32` or `Float16`; a reduced-precision run then sits at its
+residual floor and burns the whole iteration budget while parked on the right answer. The default
+of `ShallowNet` is set per precision, `6e-13` in `Float64` and `5e-4` in `Float32`
+(`default_tolerance_floor.jl`), but it is measured with `ReLU³` and the `OGA1d` seed alone, so the
+sweeps pin their own. Measured before the fix, `ReLU³` at `Float32` reported 1000 iterations
 at *every* regularization factor with an accuracy of `1.8e-7` — which, read as non-convergence,
 would have made the whole `Float32` column an artefact of the tolerance. The sweeps pass
 `f_abstol = 256·eps(T)` (`oga_f_abstol`).
@@ -232,6 +234,15 @@ removes it. Each script prints a table and writes nothing.
 | `free_knot_rank.jl` | the explicit cubic plus free knots under plain Newton: Gauss 8 on the step, Gauss 4 on each piece, and knots kept inside by their gaps |
 | `free_knot_descent.jl` | the frozen prototype of the `FreeKnotSpline` solve, with its own copy of the method: descent on the reduced action from four knot seeds, against plain Newton, on the oscillator and the pendulum |
 | `free_knot_spline_study.jl` | the integrator itself: convergence in `h`, energy and knots over 200 steps, local error per step, and the endpoint error after one and two steps on the oscillator and the pendulum |
+
+## Default tolerance
+
+`default_tolerance_floor.jl` measures the residual floor of the Newton solve of each network
+integrator and `VISE`, and runs them at a given `f_abstol`. It prints a table and writes nothing.
+
+| | |
+|:--|:--|
+| `default_tolerance_floor.jl` | per family, mode and precision, on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps: the `retcode` of the run and, per step, the status, the iterations, the final residual and its floor; `floor` mode gives the floors behind the default `f_abstol` of the four ShallowNet families, `confirm` checks a value |
 
 ## Retained files
 
