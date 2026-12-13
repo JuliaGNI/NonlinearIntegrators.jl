@@ -174,10 +174,10 @@ cannot lift a near-singular Jacobian in reduced precision at all.
 residual floor and burns the whole iteration budget while parked on the right answer. The default
 of `ShallowNet` is set per precision, `6e-13` in `Float64` and `5e-4` in `Float32`
 (`default_tolerance_floor.jl`), but it is measured with `ReLU³` and the `OGA1d` seed alone, so the
-sweeps pin their own. Measured before the fix, `ReLU³` at `Float32` reported 1000 iterations
-at *every* regularization factor with an accuracy of `1.8e-7` — which, read as non-convergence,
-would have made the whole `Float32` column an artefact of the tolerance. The sweeps pass
-`f_abstol = 256·eps(T)` (`oga_f_abstol`).
+sweeps pin their own. Measured with a `Float64`-scaled tolerance, `ReLU³` at `Float32` reported
+1000 iterations at *every* regularization factor with an accuracy of `1.8e-7` — which, read as
+non-convergence, would have made the whole `Float32` column an artefact of the tolerance. The
+sweeps pass `f_abstol = 256·eps(T)` (`oga_f_abstol`).
 
 Three other classification points worth knowing when reading the CSVs: the status is the return
 code that the run writes into its solution, which is that of its first failed step unless a later

@@ -116,8 +116,9 @@ The default of `ShallowNet` is set per working precision: `6e-13` in `Float64` a
 (`scripts/default_tolerance_floor.jl`), and GeometricIntegratorsBase's
 ``8\,\varepsilon(\texttt{Float16})`` at `Float16`. It is merged with any options the caller
 passes. The tolerance has to scale with the precision, because an absolute tolerance that does
-not scale with `eps(T)` is simply unreachable in reduced precision: at `Float32` (``\varepsilon \approx 1.2\times10^{-7}``) or `Float16`
-(``\approx 9.8\times10^{-4}``) the run then sits at its residual floor and burns the entire
+not scale with `eps(T)` is simply unreachable in reduced precision: at `Float32`
+(``\varepsilon \approx 1.2\times10^{-7}``) or `Float16` (``\approx 9.8\times10^{-4}``) the run
+then sits at its residual floor and burns the entire
 iteration budget while parked on the right answer. Measured that way, `ReLU³` at `Float32`
 reports 1000 iterations at *every* regularization factor with an accuracy of
 ``1.8\times10^{-7}``; read as non-convergence — which is what a naive status check does —

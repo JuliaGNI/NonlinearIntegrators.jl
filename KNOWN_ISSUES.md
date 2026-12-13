@@ -393,8 +393,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 - location: `src/nvi/densenet.jl`
 - evidence: the measurement that `scripts/default_tolerance_floor.jl DenseNet default` repeats,
-  on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at `regularization_factor` 0 and 1e-5, with
-  `GeometricIntegratorsBase` 0.8.0 and GeometricSolvers 0.1.8: none of the 12 runs ends
+  on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
+  `regularization_factor` 0 and 1e-5, with `GeometricIntegratorsBase` 0.8.0 and GeometricSolvers
+  0.1.8: none of the 12 runs ends
   `Success`. The 6 runs in `Float64` end `MaxIters`; of the 6 in `Float32`, 4 end
   `InternalLineSearchFailed` and 2 `Stalled`. The `floor` mode (`f_abstol = 0`, a cap of 2000)
   ends with the same return codes, so the solve has no round-off floor that a raised
