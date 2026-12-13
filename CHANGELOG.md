@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **`VISEBasis` is renamed to `NestedSymbolicBasis`, with no alias, and `VISE` solves for one
+  flat parameter vector.** `NestedSymbolicBasis{T}` has three constructors: one chain of
+  `AbstractNeuralNetworks`, such as a `NestedSymbolicChain`, with the time as its one input and
+  `D` outputs, whose parameters every output shares; one such chain of one output per degree of
+  freedom; and the symbolic expressions of `VISEBasis`, with the same arguments. Each compiles
+  `q(θ, t) ∈ ℝ^D`, `v = ∂q/∂t`, `∂q/∂θ` and `∂v/∂θ` over one vector `θ ∈ ℝ^S`. For a chain, `θ` is
+  the vector of `flatten(ps)` of `NeuralNetworkParameters`, so `parameter_partition(chain, ps)`
+  indexes it; for chains per degree of freedom it is their flat vectors, chain 1 first; for the
+  expressions it is `vcat(W...)`. The basis reports `D` and `S`, and its compiled functions return
+  the element type `T`. `VISE(basis, quadrature, init_w)` now takes `init_w` as one vector of
+  length `S`, in place of one vector per degree of freedom: write `reduce(vcat, init_w)` for an
+  old one. The unknowns of a step are `[θ; p̃]`, and the discrete Euler–Lagrange equation of each
+  `θ_i` sums over every degree of freedom. A constructor throws an `ArgumentError` for a basis
+  with no parameter or a chain or list of the wrong size, `VISE` for an `init_w` of another
+  length, and the cache a `DimensionMismatch` for a problem of another dimension than `D`. `VISE`
+  and `VISECache` keep their names.
+- **`AbstractNeuralNetworks` 0.11, `SymbolicNeuralNetworks` 0.11 and `GeometricSolvers` 0.1.9 are
+  the floors.** In `Project.toml`, `AbstractNeuralNetworks` goes from `0.10` to `0.11`, the first
+  release with `NestedSymbolicChain`, `nested_symbolic_pr` and `parameter_partition`, for which
+  the chain form of the basis is built, and `SymbolicNeuralNetworks` from `0.10` to `0.11`, its
+  release for `AbstractNeuralNetworks` 0.11.
+  `GeometricSolvers` goes from `0.1.5` to `0.1.9`, the first release in which a solve on a state
+  of two degrees of freedom does not throw an `UndefVarError` from `_collect_dual_types!`.
+
 ### Changed
 
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
@@ -161,6 +187,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **`NestedSymbolicBasis` and `VISE` on one `θ` are tested.** The new file
+  `test/vise/nested_symbolic_basis.jl`, in the group `core`, runs in `Float64` and `Float32`. A
+  shared chain and two chains per degree of freedom reproduce `CoupledHarmonicOscillator` with
+  `k = 0` over 1 and 5 steps, below `1e-12` and `1e-5`, with the element type kept and every step
+  `SUCCESS`, and the two forms agree to `1e-12` in `Float64`. The residual `b[1:S]` equals the
+  `ForwardDiff` gradient of the discrete action on the coupled problem, `θ` follows `flatten(ps)`
+  with a readout block that enters `q` linearly, the per-DOF Jacobians are zero outside each
+  chain's block, and each wrong shape throws its own error. `test/vise/vise_unit.jl` runs its
+  accuracy testset in `Float32` too.
 - **The testset `dense_newton` covers the new stop rules.** In
   `test/free_knot/free_knot_spline_unit.jl`, it gains tests of the best iterate under the floor,
   the inclusive edge of the floor, the max norm of the floor in two dimensions, the max-norm stop,
