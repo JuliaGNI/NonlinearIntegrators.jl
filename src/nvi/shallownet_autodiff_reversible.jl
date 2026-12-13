@@ -55,8 +55,7 @@ function GeometricIntegratorsBase.issymmetric(::Union{
     true
 end
 
-# ten times the largest measured residual floor (`default_f_abstol` in
-# `network_integrator_core.jl`)
+# ten times the largest measured residual floor; see `default_f_abstol`
 default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14
 default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float32}) = Float32(2e-5)
 

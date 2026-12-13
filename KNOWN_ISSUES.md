@@ -391,7 +391,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ### K52 · A `DenseNet` run with the default options does not converge.
 
-- location: `src/nvi/densenet.jl`
+- location: `scripts/default_tolerance_floor.jl`
 - evidence: the measurement that `scripts/default_tolerance_floor.jl DenseNet default` repeats,
   on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
   `regularization_factor` 0 and 1e-5, with `GeometricIntegratorsBase` 0.8.0 and GeometricSolvers

@@ -44,8 +44,7 @@ struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     end
 end
 
-# ten times the largest measured residual floor (`default_f_abstol` in
-# `network_integrator_core.jl`); the floor is that of the hand-written ansatz, not of round-off
+# ten times the largest measured floor, of the hand-written ansatz; see `default_f_abstol`
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float64}) = 1.2e-4
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(6e-4)
 
