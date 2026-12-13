@@ -1,23 +1,25 @@
 """
-    VISE(basis::VISEBasis{T}, quadrature, init_w; extrapolation_substep = 10,
-         record_grid_points = 41)
+    VISE(basis::NestedSymbolicBasis{T}, quadrature, init_w::AbstractVector{T};
+         extrapolation_substep = 10, record_grid_points = 41)
 
-Variational integrator on a **symbolic** ansatz: one closed-form expression per degree of
-freedom, whose free weights are solved for at every step.
+Variational integrator on a **symbolic** ansatz `q(θ, t) ∈ ℝ^D` with one flat parameter vector
+`θ ∈ ℝ^S`, which is solved for at every step.
 
 Where the network integrators fit a shallow or dense network, `VISE` takes an ansatz the
-caller writes down — `W₁·cos(W₂·t + W₃)`, say — and lets [`VISEBasis`](@ref) differentiate it
-symbolically with respect to `t` and to each weight. The discrete Euler–Lagrange equations are
-then solved for the weights directly. An ansatz that spans the exact solution therefore
-reproduces it to Newton's residual floor rather than to a discretisation order.
+caller writes down — `W₁·cos(W₂·t + W₃)`, say, or a nested symbolic chain — and lets
+[`NestedSymbolicBasis`](@ref) differentiate it symbolically with respect to `t` and to `θ`. The
+unknowns of a step are `[θ; p̃]`, of length `S + D`: the discrete Euler–Lagrange equation of each
+`θ_i` sums over every degree of freedom, and the continuity equation `q̄ = q(θ, tₙ)` closes the
+system. An ansatz that spans the exact solution therefore reproduces it to Newton's residual
+floor rather than to a discretisation order.
 
 # Arguments
 
-  - `basis`: a [`VISEBasis`](@ref) carrying the compiled ansatz and its derivatives.
+  - `basis`: a [`NestedSymbolicBasis`](@ref) carrying the compiled ansatz and its derivatives.
   - `quadrature`: the quadrature rule for the action integral.
-  - `init_w`: one initial weight vector per degree of freedom. Also the fallback restart point:
-    `initial_guess!` reuses the previous step's weights unless they have drifted from `init_w`
-    by more than 1 in norm.
+  - `init_w`: the initial parameter vector, of length `S`. Also the fallback restart point:
+    `initial_guess!` reuses the previous step's parameters unless they have drifted from
+    `init_w` by more than 1 in norm. It throws an `ArgumentError` for another length.
 
 # Keywords
 
@@ -29,7 +31,7 @@ reproduces it to Newton's residual floor rather than to a discretisation order.
 # Note
 
 Unlike the network integrators, `integrate` returns a **three**-element tuple here:
-`(sol, internal_values, each_step_solution)`, the last being the converged weight vector of
+`(sol, internal_values, each_step_solution)`, the last being the converged vector `[θ; p̃]` of
 every step.
 
 `quadrature` is a type parameter rather than an untyped field: it was the one untyped field of
@@ -44,21 +46,24 @@ struct VISE{T, NNODES, basisType <: Basis{T}, quadType} <: LODEMethod
     b::SVector{NNODES, T}
     c::SVector{NNODES, T}
 
-    init_w::Vector{Vector{T}}
+    init_w::Vector{T}
     extrapolation_substep::Int
     # Rows of the `stage_values` recording grid, as on the five network integrators. It was a
     # hard-coded 41 in two places that had to agree — the buffer in `VISECache` and the loop in
     # `record_finer_solution!` — with no way to change either.
     record_grid_points::Int
 
-    function VISE(basis::Basis{T}, quadrature, init_w::Vector{Vector{T}};
+    function VISE(basis::NestedSymbolicBasis{T}, quadrature, init_w::AbstractVector{T};
             extrapolation_substep::Int = 10, record_grid_points::Int = 41) where {T}
+        length(init_w) == basis.S ||
+            throw(ArgumentError("VISE: init_w has $(length(init_w)) entries; the basis has " *
+                                "S = $(basis.S) parameters"))
         quad_weights = quadrature.weights
         quad_nodes = quadrature.nodes
         NNODES = nnodes(quadrature)
         new{T, NNODES, typeof(basis), typeof(quadrature)}(
             basis, quadrature, quad_weights, quad_nodes,
-            init_w, extrapolation_substep, record_grid_points)
+            Vector{T}(init_w), extrapolation_substep, record_grid_points)
     end
 end
 
@@ -111,29 +116,29 @@ struct VISECache{ST, R} <: IODEIntegratorCache{ST}
     ṽ::Vector{ST}
     f̃::Vector{ST}
 
-    # X::Vector{Vector{ST}}
+    # `q(θ, tₙ)`, the left end of the continuity equation
+    q₀::Vector{ST}
+
     Q::Vector{Vector{ST}}
     P::Vector{Vector{ST}}
     V::Vector{Vector{ST}}
     F::Vector{Vector{ST}}
 
-    # All eight of these were untyped (`::Any`), and their *contents* were `Vector{Any}` as
-    # well, because the builders started from `mat = []`.
-    dqdWc::Vector{Matrix{ST}}
-    dvdWc::Vector{Matrix{ST}}
-
-    dqdWr₁::Vector{Vector{ST}}
-    dqdWr₀::Vector{Vector{ST}}
-    dvdWr₁::Vector{Vector{ST}}
-    dvdWr₀::Vector{Vector{ST}}
-    tem_W::Vector{Vector{ST}}
+    # `∂q/∂θ` and `∂v/∂θ`, `D × S`, at each quadrature node, and `∂q/∂θ` at `tₙ` and `tₙ₊₁`
+    dqdθc::Vector{Matrix{ST}}
+    dvdθc::Vector{Matrix{ST}}
+    dqdθ₀::Matrix{ST}
+    dqdθ₁::Matrix{ST}
 
     stage_values::Matrix{ST}
 
-    function VISECache{ST, R}(W_sizes, ics; record_grid_points::Int = 41) where {ST, R}
-        D = length(vec(ics.q))
-        S = sum(W_sizes)
-        x = zeros(ST, sum(S) + D)
+    function VISECache{ST, R}(D::Int, S::Int, ics; record_grid_points::Int = 41) where {
+            ST, R}
+        n = length(vec(ics.q))
+        n == D ||
+            throw(DimensionMismatch("VISECache: the problem has dimension $n; the basis " *
+                                    "has D = $D outputs"))
+        x = zeros(ST, S + D)
         int_x = zeros(ST, S)
 
         q̄ = zeros(ST, D)
@@ -144,44 +149,31 @@ struct VISECache{ST, R} <: IODEIntegratorCache{ST}
         p̃ = zeros(ST, D)
         ṽ = zeros(ST, D)
         f̃ = zeros(ST, D)
+        q₀ = zeros(ST, D)
 
         # create internal stage vectors
-        # X = create_internal_stage_vector(ST, D, S)
         Q = create_internal_stage_vector(ST, D, R)
         P = create_internal_stage_vector(ST, D, R)
         V = create_internal_stage_vector(ST, D, R)
         F = create_internal_stage_vector(ST, D, R)
 
-        # dqdWc = zeros(ST, R, S, D)
-        # dvdWc = zeros(ST, R, S, D)
-
-        # dqdWr₁ = zeros(ST, S, D)
-        # dqdWr₀ = zeros(ST, S, D)
-        # dvdWr₁ = zeros(ST, S, D)
-        # dvdWr₀ = zeros(ST, S, D)
-        # tem_W = zeros(ST, D, S)
-
-        dqdWc = create_quadrature_points_derivative_vector(ST, R, D, W_sizes)
-        dvdWc = create_quadrature_points_derivative_vector(ST, R, D, W_sizes)
-
-        dqdWr₁ = create_boundary_derivative_vector(ST, D, W_sizes)
-        dqdWr₀ = create_boundary_derivative_vector(ST, D, W_sizes)
-        dvdWr₁ = create_boundary_derivative_vector(ST, D, W_sizes)
-        dvdWr₀ = create_boundary_derivative_vector(ST, D, W_sizes)
-
-        tem_W = create_boundary_derivative_vector(ST, D, W_sizes)
+        dqdθc = [zeros(ST, D, S) for _ in 1:R]
+        dvdθc = [zeros(ST, D, S) for _ in 1:R]
+        dqdθ₀ = zeros(ST, D, S)
+        dqdθ₁ = zeros(ST, D, S)
 
         stage_values = zeros(ST, record_grid_points, D)
 
-        new{ST, R}(x, int_x, q̄, p̄, q̃, p̃, ṽ, f̃, Q, P, V, F, dqdWc, dvdWc,
-            dqdWr₁, dqdWr₀, dvdWr₁, dvdWr₀, tem_W, stage_values)
+        new{ST, R}(x, int_x, q̄, p̄, q̃, p̃, ṽ, f̃, q₀, Q, P, V, F, dqdθc, dvdθc,
+            dqdθ₀, dqdθ₁, stage_values)
     end
 end
 
 GeometricIntegratorsBase.nlsolution(cache::VISECache) = cache.x
 
 function GeometricIntegratorsBase.Cache{ST}(problem::AbstractProblemIODE, method::VISE; kwargs...) where {ST}
-    VISECache{ST, nnodes(method)}(method.basis.W_sizes, initial_conditions(problem);
+    VISECache{ST, nnodes(method)}(
+        method.basis.D, method.basis.S, initial_conditions(problem);
         record_grid_points = method.record_grid_points, kwargs...)
 end
 
@@ -189,8 +181,7 @@ end
     ST, nnodes(method)}
 
 function GeometricIntegratorsBase.internal_variables(method::VISE, problem::AbstractProblemIODE)
-    # intermidiate_x = [zeros(Int, length(x)) for x in method(int).init_w]
-    S = sum(method.basis.W_sizes)
+    S = method.basis.S
 
     # `datatype(problem)`, not the `zeros(S)` default: this used to hand back a `Float64`
     # buffer whatever precision the run was started at.
@@ -204,15 +195,13 @@ function GeometricIntegratorsBase.reset!(cache::VISECache, t, q, p)
 end
 
 function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::GeometricIntegrator{<:VISE})
-    local S = sum(method(int).basis.W_sizes)
+    local S = method(int).basis.S
     local D = length(cache(int).q̃)
     local x = nlsolution(int)
     local integrator = default_iguess_integrator(method(int))
     local h = timestep(int)
     local problem = int.problem
-    # `w₀` is built once: the old form spelled `vcat(method(int).init_w...)` twice, once in the
-    # condition and once in the branch, and both are splatted allocations on every step.
-    local w₀ = reduce(vcat, method(int).init_w)
+    local w₀ = method(int).init_w
     # `sol.t == h` was exact floating-point equality against accumulated time, standing in for
     # "this is the first step". Compare against the problem's own initial time with a tolerance.
     local isfirststep = sol.t ≤ initialtime(problem) + h * (1 + sqrt(eps(typeof(h))))
@@ -239,136 +228,89 @@ end
 
 function GeometricIntegratorsBase.components!(
         x::AbstractVector{ST}, sol, params, int::GeometricIntegrator{<:VISE}) where {ST}
-    local D = length(cache(int).q̃)
-    local S = sum(method(int).basis.W_sizes)
-    local W_sizes = method(int).basis.W_sizes
-
-    local quad_nodes = int.method.quadrature.nodes
+    local S = method(int).basis.S
+    local f = method(int).basis.iip
+    local c = method(int).c
+    local h = timestep(int)
+    local tₙ = sol.t - h
 
     local q = cache(int, ST).q̃
     local p = cache(int, ST).p̃
+    local q₀ = cache(int, ST).q₀
     local Q = cache(int, ST).Q
     local V = cache(int, ST).V
     local P = cache(int, ST).P
     local F = cache(int, ST).F
 
-    local tem_W = cache(int, ST).tem_W
-    local dqdWc = cache(int, ST).dqdWc
-    local dvdWc = cache(int, ST).dvdWc
-    local dqdWr₁ = cache(int, ST).dqdWr₁
-    local dqdWr₀ = cache(int, ST).dqdWr₀
+    local dqdθc = cache(int, ST).dqdθc
+    local dvdθc = cache(int, ST).dvdθc
+    local dqdθ₀ = cache(int, ST).dqdθ₀
+    local dqdθ₁ = cache(int, ST).dqdθ₁
 
-    local DVDW = method(int).basis.dvdW
-    local DQDW = method(int).basis.dqdW
-    local q_expr = method(int).basis.q_expr
-    local v_expr = method(int).basis.v_expr
-
-    # for i in eachindex(X)
-    #     for k in eachindex(X[i])
-    #         tem_W[k,i] = x[D*(i-1)+k]
-    #     end
-    # end
-    # copy x to X.
-    start_idx = 1
-    for (d, W_size) in enumerate(W_sizes)
-        copyto!(tem_W[d], view(x, start_idx:(start_idx + W_size - 1)))
-        start_idx += W_size
-    end
-
-    # copy x to p # momenta
+    # `x = [θ; p̃]`
+    local θ = view(x, 1:S)
     for k in eachindex(p)
         p[k] = x[S + k]
     end
 
-    # compute the derivatives of the coefficients on the quadrature nodes and at the boundaries
-    for d in 1:D
-        for j in eachindex(quad_nodes)
-            for p in eachindex(tem_W[d])
-                dqdWc[d][j, p] = DQDW[d][p](tem_W[d], sol.t - timestep(int) +
-                                                      quad_nodes[j] * timestep(int))
-                dvdWc[d][j, p] = DVDW[d][p](tem_W[d], sol.t - timestep(int) +
-                                                      quad_nodes[j] * timestep(int))
-            end
-        end
-        # `tem_W[d]`, not `tem_W[d][:]`: the compiled function only reads its argument, so
-        # the `[:]` copy of the whole weight vector was pure waste — and it was made once per
-        # quadrature node per dimension per residual evaluation everywhere it appeared below.
-        # A loop replaces `map`, which allocated a fresh vector to immediately copy out of.
-        for p in eachindex(DQDW[d])
-            dqdWr₀[d][p] = DQDW[d][p](tem_W[d], sol.t - timestep(int))
-            dqdWr₁[d][p] = DQDW[d][p](tem_W[d], sol.t)
-        end
+    # `q`, `v` and their derivatives in `θ` at the quadrature nodes
+    for j in eachindex(c, Q, V, dqdθc, dvdθc)
+        tⱼ = tₙ + c[j] * h
+        f.q(Q[j], θ, tⱼ)
+        f.v(V[j], θ, tⱼ)
+        f.dqdθ(dqdθc[j], θ, tⱼ)
+        f.dvdθ(dvdθc[j], θ, tⱼ)
     end
 
-    # compute Q : q at quadrature points
-    for i in eachindex(Q)
-        for d in eachindex(Q[i])
-            Q[i][d] = q_expr[d](tem_W[d], sol.t - timestep(int) +
-                                          quad_nodes[i] * timestep(int))
-        end
-    end
-
-    # compute q[t_{n+1}]
-    for d in eachindex(q)
-        q[d] = q_expr[d](tem_W[d], sol.t)
-    end
-
-    # compute V volicity at quadrature points
-    for i in eachindex(V)
-        for d in eachindex(V[i])
-            V[i][d] = v_expr[d](tem_W[d], sol.t - timestep(int) +
-                                          quad_nodes[i] * timestep(int))
-            # V[i][d] = V[i][d] / timestep(int) #TODO:??? why divide by timestep
-        end
-    end
+    # `q` and `∂q/∂θ` at both ends of the step
+    f.q(q₀, θ, tₙ)
+    f.q(q, θ, sol.t)
+    f.dqdθ(dqdθ₀, θ, tₙ)
+    f.dqdθ(dqdθ₁, θ, sol.t)
 
     # compute P=ϑ(Q,V) and F=f(Q,V)
-    for i in eachindex(Q, V, P, F)
-        equations(int).ϑ(
-            P[i], sol.t - timestep(int) + quad_nodes[i] * timestep(int), Q[i], V[i], params)
-        equations(int).f(
-            F[i], sol.t - timestep(int) + quad_nodes[i] * timestep(int), Q[i], V[i], params)
+    for j in eachindex(c, Q, V, P, F)
+        tⱼ = tₙ + c[j] * h
+        equations(int).ϑ(P[j], tⱼ, Q[j], V[j], params)
+        equations(int).f(F[j], tⱼ, Q[j], V[j], params)
     end
 end
 
 function GeometricIntegratorsBase.residual!(
         b::Vector{ST}, sol, params, int::GeometricIntegrator{<:VISE}) where {ST}
-    local D = length(cache(int).q̃)
-    local S = sum(method(int).basis.W_sizes)
-    local W_sizes = method(int).basis.W_sizes
+    local S = method(int).basis.S
+    local h = timestep(int)
+    local bq = method(int).b
 
     local q̄ = sol.q
     local p̄ = sol.p
     local p̃ = cache(int, ST).p̃
+    local q₀ = cache(int, ST).q₀
     local P = cache(int, ST).P
     local F = cache(int, ST).F
 
-    local tem_W = cache(int, ST).tem_W
-    local dqdWc = cache(int, ST).dqdWc
-    local dvdWc = cache(int, ST).dvdWc
-    local dqdWr₁ = cache(int, ST).dqdWr₁
-    local dqdWr₀ = cache(int, ST).dqdWr₀
-    local q_expr = method(int).basis.q_expr
+    local dqdθc = cache(int, ST).dqdθc
+    local dvdθc = cache(int, ST).dvdθc
+    local dqdθ₀ = cache(int, ST).dqdθ₀
+    local dqdθ₁ = cache(int, ST).dqdθ₁
 
-    # compute b = - [(P-AF)], the residual in actual action, vatiation with respect to Q_{n,i}
-    current_idx = 1
-    for k in 1:D
-        for i in 1:W_sizes[k]
-            z = zero(ST)
-            for j in eachindex(P, F)
-                z += timestep(int) * method(int).b[j] * F[j][k] * dqdWc[k][j, i]
-                z += timestep(int) * method(int).b[j] * P[j][k] * dvdWc[k][j, i]
+    # The gradient in `θ` of the discrete action
+    # `p̃ · q(θ, tₙ₊₁) − p̄ · q(θ, tₙ) − h Σⱼ bⱼ L(Q_j(θ), V_j(θ))`: each `θ_i` may move every
+    # degree of freedom `k`, so every entry sums over `k`.
+    for i in 1:S
+        z = zero(ST)
+        for k in eachindex(p̃)
+            z += dqdθ₁[k, i] * p̃[k] - dqdθ₀[k, i] * p̄[k]
+            for j in eachindex(bq, P, F)
+                z -= h * bq[j] * (F[j][k] * dqdθc[j][k, i] + P[j][k] * dvdθc[j][k, i])
             end
-            b[current_idx] = (dqdWr₁[k][i] * p̃[k] - dqdWr₀[k][i] * p̄[k]) - z
-            current_idx += 1
         end
+        b[i] = z
     end
 
-    @assert current_idx == S + 1 "Wrong indexing in residual computation"
-
-    # the continue constraint from hamilton pontryagin principle
+    # the continuity constraint of the Hamilton–Pontryagin principle
     for k in eachindex(q̄)
-        b[S + k] = q̄[k] - q_expr[k](tem_W[k][:], sol.t - timestep(int))
+        b[S + k] = q̄[k] - q₀[k]
     end
 end
 
@@ -390,9 +332,8 @@ function update_solution!(sol, params, int::GeometricIntegrator{<:VISE}, ::Type{
     sol.q .= cache(int, DT).q̃
     sol.p .= cache(int, DT).p̃
 
-    local S = sum(method(int).basis.W_sizes)
-    cache(int, DT).int_x .= nlsolution(int)[1:S]
-    # sol.internal.int_x .= nlsolution(int)[1:S]
+    local S = method(int).basis.S
+    copyto!(cache(int, DT).int_x, view(nlsolution(int), 1:S))
 end
 
 function GeometricIntegratorsBase.update!(
@@ -421,10 +362,8 @@ end
 function record_finer_solution!(sol, int::GeometricIntegrator{<:VISE})
     local x = nlsolution(int)
     local stage_values = cache(int).stage_values
-    local q_expr = method(int).basis.q_expr
-    local D = length(cache(int).q̃)
-    local tem_W = cache(int).tem_W
-    local W_sizes = method(int).basis.W_sizes
+    local q! = method(int).basis.iip.q
+    local θ = view(x, 1:(method(int).basis.S))
 
     # `record_grid_points` rows, built at the working element type — the same two lines the
     # network integrators use. This was `reshape(collect(0:1/40:1), 1, 41)`: a fixed 41 that had
@@ -433,34 +372,11 @@ function record_finer_solution!(sol, int::GeometricIntegrator{<:VISE})
     local T = eltype(x)
     network_inputs = reshape(collect(range(zero(T), one(T), N_plot)), 1, N_plot)
 
-    # `copyto!`, not `tem_W[d] = …`: assigning the slice would rebind the cache slot to a fresh
-    # vector rather than fill the buffer that is already there.
-    start_idx = 1
-    for (d, W_size) in enumerate(W_sizes)
-        copyto!(tem_W[d], view(x, start_idx:(start_idx + W_size - 1)))
-        start_idx += W_size
+    # one row of `stage_values` per grid point, `q(θ, ·)` written into it in place
+    for i in eachindex(network_inputs)
+        q!(view(stage_values, i, :), θ,
+            sol.t - timestep(int) + network_inputs[i] * timestep(int))
     end
-
-    for d in 1:D
-        for i in eachindex(network_inputs)
-            stage_values[i, d] = q_expr[d](tem_W[d], sol.t - timestep(int) +
-                                                     network_inputs[i] * timestep(int))
-        end
-    end
-end
-
-# `::Type{ST}`, not `ST::Type`, and a comprehension rather than `push!` onto `[]`.
-#
-# `ST::Type` passes the element type as a *value*, so the function is not specialised on it and
-# `zeros(ST, …)` cannot be inferred. Starting from `mat = []` then made the result a
-# `Vector{Any}` whose elements were `Any` too — so `dqdWc[d][j, p] = …` in `components!` was
-# three dynamic operations deep, `R × W_size × D` times per residual evaluation.
-function create_quadrature_points_derivative_vector(::Type{ST}, R::Int, D::Int, W_sizes::Vector{Int}) where {ST}
-    [zeros(ST, R, W_sizes[d]) for d in 1:D]
-end
-
-function create_boundary_derivative_vector(::Type{ST}, D::Int, W_sizes::Vector{Int}) where {ST}
-    [zeros(ST, W_sizes[d]) for d in 1:D]
 end
 
 # The run of GeometricIntegratorsBase over the steps `n₁:n₂`, with the `StageRecorder` of the

@@ -58,11 +58,12 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
         @test has_symbolic_derivatives(dnet)
     end
 
-    @testset "VISEBasis" begin
+    @testset "NestedSymbolicBasis" begin
         prb = build_vise_basis(T)
         @test prb isa CompactBasisFunctions.Basis{T}
-        @test prb.problem_dim == 1
-        @debug "VISEBasis{$T} ok" problem_dim=prb.problem_dim
+        @test prb.D == 1
+        @test prb.S == 3
+        @debug "NestedSymbolicBasis{$T} ok" D=prb.D S=prb.S
     end
 end
 

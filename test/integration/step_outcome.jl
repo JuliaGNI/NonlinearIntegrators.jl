@@ -12,7 +12,7 @@ import NonlinearIntegrators: GeometricSolvers
 # The `VISE` of `vise/vise_unit.jl`: its ansatz spans the exact solution of the oscillator.
 function vise_method(; kwargs...)
     VISE(build_vise_basis(Float64), gauss(Float64, 4),
-        [Float64[0.5, sqrt(0.5), 0.0]]; kwargs...)
+        Float64[0.5, sqrt(0.5), 0.0]; kwargs...)
 end
 
 function vise_problem(nsteps)

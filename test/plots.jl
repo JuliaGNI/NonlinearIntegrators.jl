@@ -35,7 +35,7 @@ import GeometricProblems.Diagnostics as GPD
     # The ansatz spans the exact solution and `init_w` starts Newton at it, so this run is
     # accurate to the residual floor — the same setup `vise_unit.jl` relies on.
     method = VISE(build_vise_basis(Float64), gauss(Float64, 4),
-        [Float64[0.5, sqrt(0.5), 0.0]])
+        Float64[0.5, sqrt(0.5), 0.0])
     sol, internal_values, _ = integrate(prob, method)
 
     @testset "continuous_solution" begin
@@ -79,7 +79,7 @@ import GeometricProblems.Diagnostics as GPD
         # With the grid size read off the array this is 5 × 20 points; with a hard-coded 41 the
         # returned `t` and `q` disagree in length, or the indexing runs off the end.
         method21 = VISE(build_vise_basis(Float64), gauss(Float64, 4),
-            [Float64[0.5, sqrt(0.5), 0.0]]; record_grid_points = 21)
+            Float64[0.5, sqrt(0.5), 0.0]; record_grid_points = 21)
         _, internal21, _ = integrate(prob, method21)
         @test size(internal21[1], 1) == 21
 

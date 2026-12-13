@@ -12,6 +12,7 @@ if "core" in GROUPS
     @safetestset "DenseNet seeding loops" include("nvi/densenet.jl")
     @safetestset "OGA kernels" include("oga/oga_kernels.jl")
     @safetestset "VISE" include("vise/vise_unit.jl")
+    @safetestset "NestedSymbolicBasis" include("vise/nested_symbolic_basis.jl")
     @safetestset "Scripts archives" include("integration/scripts_archives_tests.jl")
     @safetestset "Inference and allocations" include("quality/inference_and_allocations.jl")
     @safetestset "Plots" include("plots.jl")
