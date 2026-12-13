@@ -235,8 +235,8 @@ end
 The integrator for one `(experiment, timestep)` pair.
 
 The symbolic variables are created here rather than stored on the `VISEProblem` because
-`Symbolics.@variables` and `VISEBasis`'s `build_function` are the expensive part of construction
-and there is no reason to keep the intermediate expressions alive between runs.
+`Symbolics.@variables` and `NestedSymbolicBasis`'s `build_function` are the expensive part of
+construction and there is no reason to keep the intermediate expressions alive between runs.
 """
 function build_vise_method(experiment::VISEProblem, timestep::Float64)
     haskey(experiment.quadrature, timestep) ||
@@ -249,10 +249,10 @@ function build_vise_method(experiment::VISEProblem, timestep::Float64)
          for (d, n) in enumerate(experiment.weight_count)]
     exprs = experiment.ansatz(W, t)
 
-    basis = VISEBasis{Float64}(exprs, W, t, experiment.dimension)
+    basis = NestedSymbolicBasis{Float64}(exprs, W, t, experiment.dimension)
     quadrature = QuadratureRules.GaussLegendreQuadrature(experiment.quadrature[timestep])
 
-    VISE(basis, quadrature, experiment.init_w)
+    VISE(basis, quadrature, reduce(vcat, experiment.init_w))
 end
 
 # ---- the NVI (neural variational integrator) experiments --------------------

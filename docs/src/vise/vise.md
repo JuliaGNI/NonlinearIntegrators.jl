@@ -30,13 +30,27 @@ q₂_expr = W2[1] *cos(W2[2]* t + W2[3]) + W2[4]
 ```
 then define a basis object for variational Galerkin integrator, in this case, a Polynomial-Radial basis for the two dimension problem.
 ```
-vise_basis = VISEBasis{Float64}([q₁_expr,q₂_expr], [W1,W2], t,2)
+vise_basis = NestedSymbolicBasis{Float64}([q₁_expr,q₂_expr], [W1,W2], t,2)
 ```
 along with a chosen quadrature rule, and initial guess for the parameters in the expression, we define the integrator, and start the game :)
+The parameters form one flat vector `θ = vcat(W1, W2)`, of length 8 here.
 
 ```
-vise_method = VISE(vise_basis, QGau8,[[0.14831,1.0,-0.64812,- 0.018712],[0.14298,- 0.97215,0.7615,-0.0013983]]) 
+vise_method = VISE(vise_basis, QGau8, [0.14831,1.0,-0.64812,- 0.018712,0.14298,- 0.97215,0.7615,-0.0013983])
 vise_sol = integrate(HHlode, vise_method)
+```
+
+The basis can also come from a chain of `AbstractNeuralNetworks`, such as a nested symbolic
+chain with the time as its one input. One chain with `D` outputs shares one parameter vector
+between all degrees of freedom; one chain of one output per degree of freedom gives each its own
+block of `θ`. In both forms `θ` follows the order of `flatten(ps)` of `NeuralNetworkParameters`:
+
+```
+using AbstractNeuralNetworks, NeuralNetworkParameters
+chain = nested_symbolic_pr(1, (cos, cos); out_dim = 2, channels = (1, 2))
+shared_basis = NestedSymbolicBasis{Float64}(chain)
+θ₀, _ = flatten(NeuralNetwork(chain, Float64).params)
+vise_method = VISE(shared_basis, QGau8, θ₀)
 ```
 
 One good thing about continuous Galerkin variational integrators is that you could record the coordinates values between two discrete steps for free!
