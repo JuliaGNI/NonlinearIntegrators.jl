@@ -408,15 +408,16 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
   plan keeps the default tolerance, and a later change sets a default per integrator
 
-### K52 · On the coupled oscillator, `VISE` with the shared chain fails the step solve on several steps.
+### K52 · On the coupled oscillator, `VISE` with the shared chain fails the step solve on every step.
 
 - location: `src/vise/vise.jl`
 - evidence: a review probe ran `VISE` with the shared chain
   `nested_symbolic_pr(1, (cos, cos); degree = 1, use_bias = true, out_dim = 2,
   readout_bias = false, channels = (1, 2))` on `CoupledHarmonicOscillator` with its default
-  coupling `k = 1`, started at the exact weights of the decoupled problem. Several steps end
-  `LINESEARCH_FAILED`, `STALLED` or `MAXITERS`, and the energy error after 10 steps is 0.017 in
-  `Float64` against 1.4e-5 in `Float32`. Each step reports its status, so no failure is silent.
+  coupling `k = 1`, started at the exact weights of the decoupled problem, over 10 steps of
+  `h = 0.1` with Gauss–Legendre of 4 nodes. Each of the 10 steps ends `LINESEARCH_FAILED`,
+  `STALLED` or `MAXITERS`, in `Float64` and in `Float32`, and the energy error after 10 steps is
+  0.017 in `Float64` against 1.4e-5 in `Float32`. Each step reports its status, so no failure is silent.
   The tests run the decoupled problem (`k = 0`), whose solution the chain spans, and evaluate
   the residual on the coupled problem without a solve.
 - kind: found late
