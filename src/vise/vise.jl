@@ -34,10 +34,8 @@ Unlike the network integrators, `integrate` returns a **three**-element tuple he
 `(sol, internal_values, each_step_solution)`, the last being the converged vector `[θ; p̃]` of
 every step.
 
-`quadrature` is a type parameter rather than an untyped field: it was the one untyped field of
-this struct, and `method.quadrature.nodes` is read at the top of `components!`, so `quad_nodes`
-came back `Any` and poisoned every expression it appeared in — including the arguments of the
-compiled basis functions.
+`quadrature` is a type parameter rather than an untyped field, so that `nnodes(method)`, which
+reads it and gives the `R` of `VISECache{ST, R}`, infers concretely.
 """
 struct VISE{T, NNODES, basisType <: Basis{T}, quadType} <: LODEMethod
     basis::basisType
