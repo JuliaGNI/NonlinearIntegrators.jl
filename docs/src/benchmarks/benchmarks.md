@@ -242,9 +242,9 @@ met the run still integrates, and the median `ref_err` of 5.2e-07 against `Float
 shows those runs are an order of magnitude *more* accurate than the ones that converged. The
 median iteration count of 1000 in that column is the flip side: reaching 1.8e-15 takes the whole
 budget when it is reachable at all. A fresh run takes the default `f_abstol` of `ShallowNet`,
-`6e-13` in `Float64` and `5e-4` in `Float32`, ten times its measured residual floor
-(`scripts/default_tolerance_floor.jl`), so its `Float64` and `Float32` columns are judged
-against these values.
+`6e-13` in `Float64` and `5e-4` in `Float32`, about an order of magnitude above its measured
+residual floor (`scripts/default_tolerance_floor.jl`), so its `Float64` and `Float32` columns
+are judged against these values.
 `Float16` converges in a couple of iterations because its tolerance is 0.0078, and its
 accuracy is correspondingly the worst by four orders of magnitude. Success rate and accuracy
 are answering different questions.

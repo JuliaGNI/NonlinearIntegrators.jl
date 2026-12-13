@@ -44,7 +44,8 @@ struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     end
 end
 
-# ten times the largest measured floor, which is not round-off (K53); see `default_f_abstol`
+# about an order of magnitude above the largest measured floor, which is not round-off (K53);
+# see `default_f_abstol`
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float64}) = 1.2e-4
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(6e-4)
 

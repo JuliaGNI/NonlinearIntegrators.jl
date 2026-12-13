@@ -50,8 +50,8 @@ oga_reg_factor(::Type{T}, multiple::Integer) where {T} = T(multiple * sqrt(Float
 
 # ---- the residual tolerance --------------------------------------------------
 #
-# The default of `ShallowNet`, `6e-13` in `Float64` and `5e-4` in `Float32` (ten times its
-# residual floor measured with `ReLU³` and the `OGA1d` seed,
+# The default of `ShallowNet`, `6e-13` in `Float64` and `5e-4` in `Float32` (about an
+# order of magnitude above its residual floor measured with `ReLU³` and the `OGA1d` seed,
 # `scripts/default_tolerance_floor.jl`) and GeometricIntegratorsBase's `8 * eps(Float16)` at
 # `Float16`, is merged with the options a caller passes. Pinning a value here is a
 # comparability choice on top of it: the sweep runs activations, seeds and shifts that the

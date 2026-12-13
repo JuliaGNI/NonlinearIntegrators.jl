@@ -123,10 +123,11 @@ end
 
 # ---- the default residual tolerance -------------------------------------------
 #
-# The four ShallowNet families take a default `f_abstol` of ten times the largest residual floor
-# measured on the oscillator over 2 and 10 steps and on the coupled oscillator over 3 steps
-# (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`. Every other element type,
-# `DenseNet` and `VISE` keep GeometricIntegratorsBase's `max(8, solversize) * eps(T)`.
+# The four ShallowNet families take a default `f_abstol` about an order of magnitude above the
+# largest residual floor measured on the oscillator over 2 and 10 steps and on the coupled
+# oscillator over 3 steps (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`.
+# Every other element type, `DenseNet` and `VISE` keep GeometricIntegratorsBase's
+# `max(8, solversize) * eps(T)`.
 @testset "the default f_abstol" begin
     gsoptions(int) = GeometricIntegratorsBase.solver(int).options
     shallownet_f_abstol = Dict(

@@ -112,8 +112,8 @@ to the solver's residual tolerance, and getting it wrong invalidates a whole pre
 than degrading it.
 
 The default of `ShallowNet` is set per working precision: `6e-13` in `Float64` and `5e-4` in
-`Float32`, ten times its residual floor measured with `ReLU³` and the `OGA1d` seed
-(`scripts/default_tolerance_floor.jl`), and GeometricIntegratorsBase's
+`Float32`, about an order of magnitude above its residual floor measured with `ReLU³` and the
+`OGA1d` seed (`scripts/default_tolerance_floor.jl`), and GeometricIntegratorsBase's
 ``8\,\varepsilon(\texttt{Float16})`` at `Float16`. It is merged with any options the caller
 passes. The tolerance has to scale with the precision, because an absolute tolerance that does
 not scale with `eps(T)` is simply unreachable in reduced precision: at `Float32`

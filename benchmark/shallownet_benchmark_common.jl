@@ -38,9 +38,9 @@ gelu(x) = x / 2 * (one(x) + tanh(sqrt(oftype(x, 2 / pi)) *
 # ---- convergence tolerance --------------------------------------------------
 
 # The suite passes no `f_abstol`: the default of `ShallowNet`, `6e-13` in `Float64` and `5e-4`
-# in `Float32` (ten times its measured residual floor) and GeometricIntegratorsBase's
-# `8 * eps(T)` at any other type `T`, is set per working precision and is merged with the
-# options `run_case` does pass. An absolute tolerance that does not scale
+# in `Float32` (about an order of magnitude above its measured residual floor) and
+# GeometricIntegratorsBase's `8 * eps(T)` at any other type `T`, is set per working precision
+# and is merged with the options `run_case` does pass. An absolute tolerance that does not scale
 # with `eps(T)` is unreachable in reduced precision, and a run that cannot meet its
 # tolerance ends parked on the right answer — measured with the solver package the benchmark
 # used before GeometricSolvers, on the harmonic oscillator at `Float32`, after the entire

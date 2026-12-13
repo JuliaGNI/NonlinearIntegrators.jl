@@ -63,7 +63,8 @@ struct ShallowNet{T, NNODES, basisType <: Basis{T},
     end
 end
 
-# ten times the largest measured residual floor; see `default_f_abstol`
+# about an order of magnitude above the largest measured residual floor;
+# see `default_f_abstol`
 default_f_abstol(::ShallowNet, ::Type{Float64}) = 6e-13
 default_f_abstol(::ShallowNet, ::Type{Float32}) = Float32(5e-4)
 

@@ -154,8 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     default, every measured run of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiff`
     ended `Stalled` or `InternalLineSearchFailed`, and `ShallowNetAutodiffReversible` ended
     `Stalled` on the coupled oscillator in `Float32` (`KNOWN_ISSUES.md` K50, which leaves the
-    file). Each value is ten times the largest floor
-    measured on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
+    file). Each value is about an order of magnitude above the largest floor measured on the
+    oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
     `regularization_factor` 0 and 1e-5, and every run of these cases ends `Success` at it; the
     new script `scripts/default_tolerance_floor.jl` repeats the measurement. The values bound
     the 2-norm of the residual, GeometricSolvers' default stopping norm. At any other element
