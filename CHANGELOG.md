@@ -26,11 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrong size, or weight arrays that share a symbol, `VISE` for an `init_w` of another
   length, and the cache a `DimensionMismatch` for a problem of another dimension than `D`. `VISE`
   and `VISECache` keep their names.
-- **`AbstractNeuralNetworks` 0.11, `SymbolicNeuralNetworks` 0.11 and `GeometricSolvers` 0.1.9 are
-  the floors.** In `Project.toml`, `AbstractNeuralNetworks` goes from `0.10` to `0.11`, the first
+- **`AbstractNeuralNetworks` 0.11, `SymbolicNeuralNetworks` 0.11, `GeometricOptimizers` 0.10.3 and
+  `GeometricSolvers` 0.1.9 are the floors.** In `Project.toml`, `AbstractNeuralNetworks` goes from `0.10` to `0.11`, the first
   release with `NestedSymbolicChain`, `nested_symbolic_pr` and `parameter_partition`, for which
   the chain form of the basis is built, and `SymbolicNeuralNetworks` from `0.10` to `0.11`, its
   release for `AbstractNeuralNetworks` 0.11.
+  `GeometricOptimizers` goes from `0.10` to `0.10.3`, the first release whose weak compat admits
+  `AbstractNeuralNetworks` 0.11; 0.10.0 to 0.10.2 admit 0.10 only.
   `GeometricSolvers` goes from `0.1.5` to `0.1.9`, the first release in which `_collect_dual_types!`
   does not throw an `UndefVarError` for parameters that hold an array type with no element type,
   which its changelog records for a variational integrator of this package on a problem of two
