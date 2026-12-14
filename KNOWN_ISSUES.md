@@ -416,10 +416,19 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   (`src/nvi/shallownet_autodiff_reversible.jl` `The ansatz (`), and the same script gives it
   3.7e-17 to 1.2e-15 in `Float64` and 1.6e-7 to 1.8e-6 in `Float32`. The level of
   `ShallowNetAutodiff` is therefore not the round-off floor of K16, and its cause is not
-  determined. Its default `f_abstol`, 1.2e-4 in `Float64` and 6e-4 in `Float32`, lies above the
-  measured level, so a run with the default options ends `Success` on these steps. On the
-  oscillator over 10 steps in `Float32` the level grows from 8.4e-6 at step 1 to 2.6e-5 at
-  step 10; longer runs are not measured against the default.
+  determined. On the oscillator over 10 steps in `Float32` the level grows from 8.4e-6 at step 1
+  to 2.6e-5 at step 10. In `Float64` the method keeps `GeometricIntegratorsBase`'s default
+  `f_abstol`, so a run reports the failed line search: a default above the level, such as
+  1.2e-4, ends the run `Success` but stops each solve before the level that the line search
+  reaches, and the error of a long run grows. On the oscillator (q0 = 0.5, step 0.1,
+  `regularization_factor = 1e-5`), the error of q at the end with 1.2e-4 and with the default is
+  1.42e-4 and 4.02e-5 after 100 steps, 8.65e-4 and 3.71e-5 after 200 steps, and 4.23e-3 and
+  2.46e-4 after 1000 steps. In `Float32` the default 6e-4 lies above the level, a run ends
+  `Success`, and its error is of the order of that of a run with `f_abstol = 0`: 1.24e-5 and
+  1.20e-5 after 100 steps, 1.18e-6 and 2.73e-6 after 200, 4.61e-6 and 7.86e-6 after 1000 (Julia
+  1.13.5, `GeometricIntegratorsBase` 0.8.1, GeometricSolvers 0.1.9). A run of 2 steps in
+  `Float64` ends at an error of 3.8e-6 with either tolerance, above the bound of
+  `test/integration/step_outcome.jl` `function step_error_bound(`.
 - kind: defect
 - found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 

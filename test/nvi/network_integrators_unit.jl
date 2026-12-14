@@ -125,15 +125,15 @@ end
 #
 # The four ShallowNet families take a default `f_abstol` about an order of magnitude above the
 # largest residual floor measured on the oscillator over 2 and 10 steps and on the coupled
-# oscillator over 3 steps (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`.
-# Every other element type, `DenseNet` and `VISE` keep GeometricIntegratorsBase's
-# `max(8, solversize) * eps(T)`.
+# oscillator over 3 steps (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`;
+# `nothing` marks `ShallowNetAutodiff` in `Float64` (K53). It, every other element type,
+# `DenseNet` and `VISE` keep GeometricIntegratorsBase's `max(8, solversize) * eps(T)`.
 @testset "the default f_abstol" begin
     gsoptions(int) = GeometricIntegratorsBase.solver(int).options
     shallownet_f_abstol = Dict(
         "ShallowNet" => (Float64 = 6e-13, Float32 = 5e-4),
         "ShallowNetReversible" => (Float64 = 5e-13, Float32 = 2e-4),
-        "ShallowNetAutodiff" => (Float64 = 1.2e-4, Float32 = 6e-4),
+        "ShallowNetAutodiff" => (Float64 = nothing, Float32 = 6e-4),
         "ShallowNetAutodiffReversible" => (Float64 = 1.2e-14, Float32 = 2e-5))
     framework_f_abstol(m, prob) = max(8, GeometricIntegratorsBase.solversize(m, prob)) *
                                   eps(eltype(prob.ics.q))
@@ -155,9 +155,9 @@ end
         @testset "$(row.name) ($T)" begin
             m = row.make(T)
             prob = ho_problem(T)
-            f_abstol = haskey(shallownet_f_abstol, row.name) ?
-                       T(getfield(shallownet_f_abstol[row.name], Symbol(T))) :
-                       framework_f_abstol(m, prob)
+            value = haskey(shallownet_f_abstol, row.name) ?
+                    getfield(shallownet_f_abstol[row.name], Symbol(T)) : nothing
+            f_abstol = value === nothing ? framework_f_abstol(m, prob) : T(value)
             @test row.name != "DenseNet" || f_abstol === 8 * eps(T)
             check_defaults(m, prob, f_abstol)
         end

@@ -109,10 +109,12 @@ end
 
 # The default `f_abstol` of a method at the element type `T`, or `nothing` for
 # GeometricIntegratorsBase's `max(8, solversize(method, problem)) * eps(T)`. The four ShallowNet
-# families set a value for `Float64` and `Float32`: about an order of magnitude above the largest
-# residual floor measured on the oscillator over 2 and 10 steps and on the coupled oscillator
-# over 3 steps (`scripts/default_tolerance_floor.jl`). The default bounds the 2-norm of the
-# residual, the stopping norm of GeometricSolvers' `Options`.
+# families set a value for `Float64` and `Float32`, except `ShallowNetAutodiff` in `Float64`: about
+# an order of magnitude above the largest residual floor measured on the oscillator over 2 and 10
+# steps and on the coupled oscillator over 3 steps (`scripts/default_tolerance_floor.jl`). The
+# measurement uses the ReLU³ activation with S = 4 neurons, R = 8 Gauss nodes and the step 0.1;
+# other activations and widths are not measured, and their floor can lie above the value. The
+# default bounds the 2-norm of the residual, the stopping norm of GeometricSolvers' `Options`.
 default_f_abstol(::NetworkIntegratorMethod, ::Type) = nothing
 
 function network_default_options(method::GeometricMethod, problem::GeometricProblem)
@@ -144,8 +146,9 @@ methods is
 `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = Backtracking())`, so
 the default step is a truncated SVD solve with a backtracking line search, and their
 `default_options` cap the solve at `max_iterations = 1000`. The four ShallowNet families also
-set a default `f_abstol` for `Float64` and `Float32` (`default_f_abstol`); `DenseNet`, `VISE`
-and every other element type keep GeometricIntegratorsBase's default `f_abstol`.
+set a default `f_abstol` for `Float64` and `Float32` (`default_f_abstol`), except
+`ShallowNetAutodiff` in `Float64`; it, `DenseNet`, `VISE` and every other element type keep
+GeometricIntegratorsBase's default `f_abstol`.
 
 **The Newton Jacobian of a network integrator is exactly rank deficient, and no amount of
 conditioning care changes that.** Two mechanisms stack. The activation `relu_k(k)` is

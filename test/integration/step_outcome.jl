@@ -2,7 +2,8 @@
 # GeometricIntegratorsBase: the status of each step reaches the solution's `retcode` and `stats`,
 # `on_failure` reaches the run, the stage values of each copied step are recorded before a
 # caller's callback sees that step, a run of each ShallowNet family with the default options
-# converges, and `FreeKnotSpline` integrates without a solver.
+# converges to the exact solution within the step error (`ShallowNetAutodiff` in `Float64` does
+# not, K53), and `FreeKnotSpline` integrates without a solver.
 
 using Test
 using NonlinearIntegrators
@@ -167,13 +168,35 @@ end
     @test length(internal_values) == 2
 end
 
-# Each ShallowNet family converges on both steps with its default options: its default
-# `f_abstol` lies above the residual floor of its solve.
+# The bound of the error after `n` steps of the step `h` on the oscillator of frequency `ω` and
+# amplitude `A`, at the element type `T`. Per step: the phase error of the Galerkin variational
+# integrator of degree 3, the degree of the ReLU³ activation of the test methods, whose step map
+# on the oscillator is the [3/3] Padé approximant of `exp(iωh)`, `(3!)²/(6!·7!)·(ωh)⁷`; and a
+# rounding error of `eps(T)`. Both scale with `A` and add up over the steps; 10 is the margin.
+function step_error_bound(::Type{T}, n, h, ω, A) where {T}
+    10 * n * A * (factorial(3)^2 / (factorial(6) * factorial(7)) * (ω * h)^7 + eps(T))
+end
+
+# Each ShallowNet family runs both steps with its default options, converges, and ends at the
+# exact solution within `step_error_bound`. `ShallowNetAutodiff` in `Float64` keeps
+# GeometricIntegratorsBase's default `f_abstol`, which lies below the level where its solve stops
+# (K53): its run reports the failed line search, and its error lies above the bound.
 @testset "$(row.name): a run with the default options ($T)" for row in NETWORK_INTEGRATORS[1:4],
     T in TEST_TYPES
 
+    params = HarmonicOscillator.default_parameters(Float64)
+    qref = HarmonicOscillator.exact_solution_q(0.2, 0.5, 0.0, 0.0, params)
+    bound = step_error_bound(T, 2, 0.1, params.ω, 0.5)
+
     sol, _ = integrate(ho_problem(T), row.make(T); regularization_factor = T(1e-5))
-    @test sol.retcode == ReturnCode.Success
+    err = abs(Float64(collect(sol.q[:, 1])[end]) - qref)
+    if row.name == "ShallowNetAutodiff" && T == Float64
+        @test_broken sol.retcode == ReturnCode.Success  # issue #158, KNOWN_ISSUES.md K53
+        @test_broken err < bound  # issue #158, KNOWN_ISSUES.md K53
+    else
+        @test sol.retcode == ReturnCode.Success
+        @test err < bound
+    end
     @test sol.stats.naccept == 2
 end
 

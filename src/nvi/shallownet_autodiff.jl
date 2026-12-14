@@ -44,9 +44,9 @@ struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     end
 end
 
-# about an order of magnitude above the largest measured floor, which is not round-off (K53);
-# see `default_f_abstol`
-default_f_abstol(::ShallowNetAutodiff, ::Type{Float64}) = 1.2e-4
+# about an order of magnitude above the largest measured floor, which is not round-off (K53); see
+# `default_f_abstol`. `Float64` keeps GeometricIntegratorsBase's default: a value above that floor
+# stops each solve before the line search reaches it, and the error of a long run grows (K53).
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(6e-4)
 
 # The cache lives in `network_integrator_core.jl` and is shared with this integrator's

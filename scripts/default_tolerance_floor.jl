@@ -26,6 +26,7 @@
 # The default `f_abstol` of a ShallowNet family at a precision is about an order of magnitude
 # above the largest floor that the `floor` mode prints for it at that precision, over the three
 # problems and both shifts; `confirm` at those values ends every step `SUCCESS`.
+# `ShallowNetAutodiff` has no default of its own in `Float64` (`KNOWN_ISSUES.md` K53).
 
 using Logging
 using Printf
