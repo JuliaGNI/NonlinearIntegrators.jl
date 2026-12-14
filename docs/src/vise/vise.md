@@ -47,10 +47,30 @@ block of `θ`. In both forms `θ` follows the order of `flatten(ps)` of `NeuralN
 
 ```
 using AbstractNeuralNetworks, NeuralNetworkParameters
+using LinearAlgebra: Diagonal
 chain = nested_symbolic_pr(1, (cos, cos); out_dim = 2, channels = (1, 2))
 shared_basis = NestedSymbolicBasis{Float64}(chain)
-θ₀, _ = flatten(NeuralNetwork(chain, Float64).params)
-vise_method = VISE(shared_basis, QGau8, θ₀)
+```
+
+This chain is `q(t) = L cos(a t + b)`, with `a` and `b` in `ps.L2` and `L` in `ps.L4`. `VISE`
+converges to the solution only from a start close to it: from the random parameters of
+`NeuralNetwork(chain, Float64)`, step solves fail or end far from the solution. The example
+solves two uncoupled oscillators, whose solution `q₀_d cos(ω_d t)` the chain spans at `a = ω`,
+`b = 0` and `L = Diagonal(q₀)`, and starts `VISE` there:
+
+```
+CHO = GeometricProblems.CoupledHarmonicOscillator
+params = merge(CHO.default_parameters(), (k = 0.0,))
+q₀ = [1.0, 0.5]
+cho = CHO.lodeproblem(q₀, [0.0, 0.0]; timespan = (0.0, 1.0), timestep = 0.1,
+    parameters = params)
+
+ps = NeuralNetwork(chain, Float64).params
+ps.L2.W .= [sqrt(params.k₁ / params.m₁), sqrt(params.k₂ / params.m₂)]
+ps.L2.b .= 0
+ps.L4.W .= Diagonal(q₀)
+θ₀, _ = flatten(ps)
+cho_sol = integrate(cho, VISE(shared_basis, GaussLegendreQuadrature(4), θ₀))
 ```
 
 One good thing about continuous Galerkin variational integrators is that you could record the coordinates values between two discrete steps for free!

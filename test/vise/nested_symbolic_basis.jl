@@ -195,7 +195,10 @@ end
 
     @test eltype(b) == T
     @test all(!iszero, θ)
-    @test isapprox(b[1:S], g; rtol = 1e3 * eps(T))
+    # Over the draws of `Xoshiro(1:200)` in place of `Xoshiro(42)`, Julia 1.13.5 with
+    # `--check-bounds=auto`, the worst `‖b − g‖ / max(‖b‖, ‖g‖)` is 2.63 eps (Float64) and
+    # 1.86 eps (Float32); the bound keeps a margin of 3.
+    @test isapprox(b[1:S], g; rtol = 8 * eps(T))
     @test isapprox(b[(S + 1):(S + D)], q̄ - basis.oop.q(θ, tₙ); rtol = 8 * eps(T))
 end
 
