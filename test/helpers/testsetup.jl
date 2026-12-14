@@ -59,7 +59,7 @@ function build_vise_basis(::Type{T}) where {T}
     @variables tvar
     @variables Wv[1:3]
     q_expr = Wv[1] * cos(Wv[2] * tvar + Wv[3])
-    VISEBasis{T}([q_expr], [Wv], tvar, 1)
+    NestedSymbolicBasis{T}([q_expr], [Wv], tvar, 1)
 end
 
 gauss(::Type{T}, R = 8) where {T} = QuadratureRules.GaussLegendreQuadrature(T, R)

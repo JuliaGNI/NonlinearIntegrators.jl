@@ -79,10 +79,10 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
 
     @testset "VISE" begin
         prb = build_vise_basis(T)
-        pri = VISE(prb, gauss(T, 8), [T[-0.5, 0.707, -1.57]])
+        pri = VISE(prb, gauss(T, 8), T[-0.5, 0.707, -1.57])
         @test pri isa GeometricIntegratorsBase.LODEMethod
         @test eltype(pri.b) == T && eltype(pri.c) == T
-        @test eltype(pri.init_w[1]) == T
+        @test eltype(pri.init_w) == T
         @debug "VISE{$T} ok" extrapolation_substep=pri.extrapolation_substep
     end
 end

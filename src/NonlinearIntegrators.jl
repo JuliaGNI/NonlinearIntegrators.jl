@@ -120,9 +120,9 @@ include("oga/normal_equations.jl")
 
 # Variational integrators with a symbolic expression as the ansatz.
 using Symbolics
-include("vise/vise.jl")
 include("vise/vise_basis.jl")
-export VISE, VISEBasis
+include("vise/vise.jl")
+export VISE, NestedSymbolicBasis
 
 # A variational integrator on a cubic spline with free knots, solved by descent on the action.
 include("free_knot/free_knot_spline.jl")

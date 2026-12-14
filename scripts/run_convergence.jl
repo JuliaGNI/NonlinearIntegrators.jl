@@ -142,8 +142,9 @@ function vise_series(problem, steps, final_time)
                     W = [only(@variables($(Symbol(:W, d))[1:n]))
                          for (d, n) in enumerate(experiment.weight_count)]
                     VISE(
-                        VISEBasis{Float64}(experiment.ansatz(W, t), W, t, experiment.dimension),
-                        QuadratureRules.GaussLegendreQuadrature(R), experiment.init_w)
+                        NestedSymbolicBasis{Float64}(experiment.ansatz(W, t), W, t, experiment.dimension),
+                        QuadratureRules.GaussLegendreQuadrature(R),
+                        reduce(vcat, experiment.init_w))
                 end,
                 problem, steps, final_time; options = VISE_SOLVER_OPTIONS))
     end

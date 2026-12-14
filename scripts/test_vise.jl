@@ -74,7 +74,7 @@ using JLD2
 #         @variables W[1:3] ttt
 #         q_expr = W[1] *sin(W[2]* ttt + W[3])
 
-#         vise_basis = VISEBasis{Float64}([q_expr], [W], ttt,1)
+#         vise_basis = NestedSymbolicBasis{Float64}([q_expr], [W], ttt,1)
 #         TT = 200.0
 #         # h_step = 5.0
 #         # h_step = ARGS[2]
@@ -86,8 +86,8 @@ using JLD2
 
 #         # R = 32
 #         QGau4 = QuadratureRules.GaussLegendreQuadrature(R)
-#         vise_method = VISE(vise_basis, QGau4,[[-0.5000433352162222,0.705350078478666,-1.5678140333370576]]) # Pass the init W into the integrator instead of basis
-#         # vise_method = VISE(vise_basis, QGau4,[[-0.500,sqrt(0.5),-pi/2]])
+#         vise_method = VISE(vise_basis, QGau4,[-0.5000433352162222,0.705350078478666,-1.5678140333370576]) # Pass the init W into the integrator instead of basis
+#         # vise_method = VISE(vise_basis, QGau4,[-0.500,sqrt(0.5),-pi/2])
 
 #         println("Start to run Harmonic Oscillator Problem with VISE! R = $(R), h = $(h_step)")
 #         t1 = time()
@@ -185,12 +185,12 @@ using JLD2
 #         # f_try(x₁) = cos((x₁ * 0.45644) - 1.1466) * 1.1931
 #         @variables W[1:3] ttt
 #         q_expr = W[1] *cos(W[2]* ttt + W[3])
-#         vise_basis = VISEBasis{Float64}([q_expr], [W], ttt,1)
+#         vise_basis = NestedSymbolicBasis{Float64}([q_expr], [W], ttt,1)
 #         # R = 4
 #         println("Start to run Pendulum Problem with VISE! h = $(h_step), R= $(R)")
 
 #         QGau = QuadratureRules.GaussLegendreQuadrature(R)
-#         vise_method = VISE(vise_basis, QGau,[[1.1931,0.45644,-1.1466]])
+#         vise_method = VISE(vise_basis, QGau,[1.1931,0.45644,-1.1466])
 
 #         pendulum_vise_sol,pendulum_internal_sol,pendulum_x_list = integrate(pendulum_lode, vise_method)
 #         @show relative_maximum_error(pendulum_vise_sol.q,pd_ref_sol.q)
@@ -264,8 +264,8 @@ using JLD2
 
 #         @variables W[1:3] ttt
 #         q_expr = W[1] *cos(W[2]* ttt + W[3])
-#         vise_basis = VISEBasis{Float64}([q_expr], [W], ttt,1)
-#         vise_method = VISE(vise_basis, QGau,[[-0.51941,-0.47405,2.8713]])
+#         vise_basis = NestedSymbolicBasis{Float64}([q_expr], [W], ttt,1)
+#         vise_method = VISE(vise_basis, QGau,[-0.51941,-0.47405,2.8713])
 #         println("Start to run Perturbed Pendulum Problem with VISE! R = $(R), h = $(h_step)")
 #         pp_vise_sol,pp_internal_sol,pp_x_list = integrate(lode, vise_method)
 #         @show relative_maximum_error(vise_sol.q,pp_ref_sol.q)
@@ -346,9 +346,9 @@ using JLD2
 #         # 0.14298 * cos(- 0.97215 * x₁+ 0.7615)))-0.0013983
 #         q₂_expr = W2[1] *cos(W2[2]* ttt + W2[3]) + W2[4]
 
-#         vise_basis = VISEBasis{Float64}([q₁_expr,q₂_expr], [W1,W2], ttt,2)
+#         vise_basis = NestedSymbolicBasis{Float64}([q₁_expr,q₂_expr], [W1,W2], ttt,2)
 
-#         vise_method = VISE(vise_basis, QGau,[[0.14831,1.0,-0.64812,- 0.018712],[0.14298,- 0.97215,0.7615,-0.0013983]]) # Pass the init W into the integrator instead of basis
+#         vise_method = VISE(vise_basis, QGau,[0.14831,1.0,-0.64812,- 0.018712,0.14298,- 0.97215,0.7615,-0.0013983]) # Pass the init W into the integrator instead of basis
 #         HH_vise_sol,HH_internal_sol,HH_x_list = integrate(HHlode, vise_method)
 #         @show relative_maximum_error(HH_vise_sol.q,HH_ref_sol.q)
 
@@ -872,18 +872,21 @@ q₅_expr = ((W5[1] * cos(W5[2] * ttt)) + W5[3]) -
 # plot_f(x₁) = (cos(-0.2401) + -0.22056) - (cos(x₁ / -1.2461) * (0.25121 - (cos(-0.77484 * x₁) * -0.03474)))
 q₆_expr = W6[1] - (cos(ttt * W6[2]) * (W6[3] - (cos(W6[4] * ttt) * W6[5])))
 
-vise_basis = VISEBasis{Float64}([q₁_expr, q₂_expr, q₃_expr, q₄_expr, q₅_expr, q₆_expr],
+vise_basis = NestedSymbolicBasis{Float64}(
+    [q₁_expr, q₂_expr, q₃_expr, q₄_expr, q₅_expr, q₆_expr],
     [W1, W2, W3, W4, W5, W6], ttt, 6)
 R = 8
 QGau = QuadratureRules.GaussLegendreQuadrature(R)
 vise_method = VISE(vise_basis,
     QGau,
-    [[-0.25275, 0.7854, 0.08030715, 0.71809],
-        [0.7033961135550455, 0.02564308151958197, 1.374470223088057,
-            -0.10262191236947937, -0.05196883935607318],
-        [0.74607, 0.65807, 0.15913, -0.27609, 1.2536],
-        [-0.073415, -1.2895571, 0.8083, -0.25817, 0.720552],
-        [0.025836, 1.3949, -0.72447, -0.655082149674823, 1.7047938, -0.0022377, -0.50813],
-        [0.7507541997327366, -0.8025038118931065, 0.25121, -0.77484, -0.03474]])
+    reduce(vcat,
+        [[-0.25275, 0.7854, 0.08030715, 0.71809],
+            [0.7033961135550455, 0.02564308151958197, 1.374470223088057,
+                -0.10262191236947937, -0.05196883935607318],
+            [0.74607, 0.65807, 0.15913, -0.27609, 1.2536],
+            [-0.073415, -1.2895571, 0.8083, -0.25817, 0.720552],
+            [0.025836, 1.3949, -0.72447, -0.655082149674823,
+                1.7047938, -0.0022377, -0.50813],
+            [0.7507541997327366, -0.8025038118931065, 0.25121, -0.77484, -0.03474]]))
 
 TL_vise_sol, TL_internal_sol, TL_x_list = integrate(TL_lode, vise_method)
