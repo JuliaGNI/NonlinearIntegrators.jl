@@ -389,24 +389,48 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-06
 
-### K50 · With the default options, a run of a network integrator ends `Stalled` or with a failed line search, because the residual floor of K16 lies above the default `f_abstol`.
+### K52 · A `DenseNet` run with the default options does not converge.
 
-- location: `src/nvi/network_integrator_core.jl` `function network_default_options(`
-- evidence: on the two steps of the oscillator of the test helpers, with the default options of
-  `GeometricIntegratorsBase` 0.8.0 (`f_abstol = max(8, solversize)·eps(T)`), the `ShallowNet`
-  solve stalls at a residual norm of 1.6e-14 to 2.9e-14 in `Float64` with
-  `regularization_factor = 1e-5`, of about 5e-15 with no shift, and of 2e-6 to 1e-5 in
-  `Float32`. `ShallowNetReversible` ends `Stalled` at 2.8e-15, `ShallowNetAutodiff` ends
-  `InternalLineSearchFailed` at 2.4e-6 to 3.5e-6, and `ShallowNetAutodiffReversible` ends
-  `Success`. The run's `retcode` is then not `Success`, and `on_failure = :warn` warns. The
-  residuals are at the level of round-off (K16), so the report is of the tolerance, not of a
-  solve that fails to converge.
-  `f_abstol = √eps(T)` ends both steps `Success` in `Float64` and `Float32`
-  (`test/integration/step_outcome.jl`). The planned fix is a raised default `f_abstol` per
-  integrator, to be decided separately, because it changes every default run.
+- location: `scripts/default_tolerance_floor.jl`
+- evidence: the measurement that `scripts/default_tolerance_floor.jl DenseNet default` repeats,
+  on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
+  `regularization_factor` 0 and 1e-5, with `GeometricIntegratorsBase` 0.8.0 and GeometricSolvers
+  0.1.8: none of the 12 runs ends
+  `Success`. The 6 runs in `Float64` end `MaxIters`; of the 6 in `Float32`, 4 end
+  `InternalLineSearchFailed` and 2 `Stalled`. The `floor` mode (`f_abstol = 0`, a cap of 2000)
+  ends with the same return codes, so the solve has no round-off floor that a raised
+  `f_abstol` could sit above: the report is of non-convergence, not of the tolerance, and
+  `DenseNet` keeps `GeometricIntegratorsBase`'s default `f_abstol`. The run warns under
+  `on_failure = :warn` and writes the failed `retcode`.
 - kind: defect
-- found: 2026-12-12, decision A2 of the spec of the move to `GeometricIntegratorsBase` 0.8: the
-  plan keeps the default tolerance, and a later change sets a default per integrator
+- found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
+
+### K53 · The Newton solve of `ShallowNetAutodiff` stops at a residual norm that does not scale with the precision, up to 1.2e-5 in `Float64` and 5.7e-5 in `Float32`.
+
+- location: `scripts/default_tolerance_floor.jl`
+- evidence: `scripts/default_tolerance_floor.jl ShallowNetAutodiff floor` (`f_abstol = 0`, a cap of
+  2000), with `GeometricIntegratorsBase` 0.8.1 and GeometricSolvers 0.1.9: in `Float64` every
+  step ends `LINESEARCH_FAILED` or `STALLED` after 4 to 23 iterations at a residual norm of
+  9.8e-8 to 1.24e-5, and in `Float32` every step ends `STALLED` after one iteration at 8.4e-6 to
+  5.7e-5. `ShallowNetAutodiffReversible` shares the ansatz and its parameter gradients
+  (`src/nvi/shallownet_autodiff_reversible.jl` `The ansatz (`), and the same script gives it
+  3.7e-17 to 1.2e-15 in `Float64` and 1.6e-7 to 1.8e-6 in `Float32`. The level of
+  `ShallowNetAutodiff` is therefore not the round-off floor of K16, and its cause is not
+  determined. On the oscillator over 10 steps in `Float32` the level grows from 8.4e-6 at step 1
+  to 2.6e-5 at step 10. In `Float64` the method keeps `GeometricIntegratorsBase`'s default
+  `f_abstol`, so a run reports the failed line search: a default above the level, such as
+  1.2e-4, ends the run `Success` but stops each solve before the level that the line search
+  reaches, and the error of a long run grows. On the oscillator (q0 = 0.5, step 0.1,
+  `regularization_factor = 1e-5`), the error of q at the end with 1.2e-4 and with the default is
+  1.42e-4 and 4.02e-5 after 100 steps, 8.65e-4 and 3.71e-5 after 200 steps, and 4.23e-3 and
+  2.46e-4 after 1000 steps. In `Float32` the default 6e-4 lies above the level, a run ends
+  `Success`, and its error is of the order of that of a run with `f_abstol = 0`: 1.24e-5 and
+  1.20e-5 after 100 steps, 1.18e-6 and 2.73e-6 after 200, 4.61e-6 and 7.86e-6 after 1000 (Julia
+  1.13.5, `GeometricIntegratorsBase` 0.8.1, GeometricSolvers 0.1.9). A run of 2 steps in
+  `Float64` ends at an error of 3.8e-6 with either tolerance, above the bound of
+  `test/integration/step_outcome.jl` `function step_error_bound(`.
+- kind: defect
+- found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
 ### K52 · On the coupled oscillator, `VISE` with the shared chain fails the step solve on every step.
 

@@ -50,10 +50,12 @@ oga_reg_factor(::Type{T}, multiple::Integer) where {T} = T(multiple * sqrt(Float
 
 # ---- the residual tolerance --------------------------------------------------
 #
-# The integrator default, `max(8, solversize) * eps(datatype(problem))`, is precision-scaled
-# and merged with the options a caller passes. Pinning a value here is a comparability
-# choice on top of it: the default scales with `solversize`, which varies with `S` across
-# this sweep, and cases of different network width should be held to the same tolerance.
+# The default of `ShallowNet`, `6e-13` in `Float64` and `5e-4` in `Float32` (about an
+# order of magnitude above its residual floor measured with `ReLU³` and the `OGA1d` seed,
+# `scripts/default_tolerance_floor.jl`) and GeometricIntegratorsBase's `8 * eps(Float16)` at
+# `Float16`, is merged with the options a caller passes. Pinning a value here is a
+# comparability choice on top of it: the sweep runs activations, seeds and shifts that the
+# default was not measured on, and holds every case of one precision to one tolerance.
 #
 # The tolerance has to scale with `eps(T)` either way. An absolute one is unreachable at
 # `Float32` (`eps ≈ 1.2e-7`) and `Float16` (`eps ≈ 9.8e-4`), and a run that cannot meet it

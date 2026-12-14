@@ -236,11 +236,15 @@ produced a trajectory, since a stalled run's accuracy is still measured.
 | Float64 | 36 | 15 | 42% | 32 | 5.22e-07 | 2.38e-06 | 1000 |
 
 `Float32` is the most reliable column and `Float64` the most accurate — a distinction worth
-keeping separate. `Float64` is judged against `f_abstol = max(8, solversize)·eps(T)` ≈ 1.8e-15,
-which is a demanding target; where it is not met the run still integrates, and the median
-`ref_err` of 5.2e-07 against `Float32`'s 4.9e-06 shows those runs are an order of magnitude
-*more* accurate than the ones that converged. The median iteration count of 1000 in that
-column is the flip side: reaching 1.8e-15 takes the whole budget when it is reachable at all.
+keeping separate. In that run `Float64` is judged against
+`f_abstol = max(8, solversize)·eps(T)` ≈ 1.8e-15, which is a demanding target; where it is not
+met the run still integrates, and the median `ref_err` of 5.2e-07 against `Float32`'s 4.9e-06
+shows those runs are an order of magnitude *more* accurate than the ones that converged. The
+median iteration count of 1000 in that column is the flip side: reaching 1.8e-15 takes the whole
+budget when it is reachable at all. A fresh run takes the default `f_abstol` of `ShallowNet`,
+`6e-13` in `Float64` and `5e-4` in `Float32`, about an order of magnitude above its measured
+residual floor (`scripts/default_tolerance_floor.jl`), so its `Float64` and `Float32` columns
+are judged against these values.
 `Float16` converges in a couple of iterations because its tolerance is 0.0078, and its
 accuracy is correspondingly the worst by four orders of magnitude. Success rate and accuracy
 are answering different questions.

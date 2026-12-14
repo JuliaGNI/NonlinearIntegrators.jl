@@ -121,6 +121,72 @@ import NonlinearIntegrators: GeometricSolvers
         ho_problem(T), m; f_abstol = NaN)
 end
 
+# ---- the default residual tolerance -------------------------------------------
+#
+# The four ShallowNet families take a default `f_abstol` about an order of magnitude above the
+# largest residual floor measured on the oscillator over 2 and 10 steps and on the coupled
+# oscillator over 3 steps (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`;
+# `nothing` marks `ShallowNetAutodiff` in `Float64` (K53). It, every other element type,
+# `DenseNet` and `VISE` keep GeometricIntegratorsBase's `max(8, solversize) * eps(T)`.
+@testset "the default f_abstol" begin
+    gsoptions(int) = GeometricIntegratorsBase.solver(int).options
+    shallownet_f_abstol = Dict(
+        "ShallowNet" => (Float64 = 6e-13, Float32 = 5e-4),
+        "ShallowNetReversible" => (Float64 = 5e-13, Float32 = 2e-4),
+        "ShallowNetAutodiff" => (Float64 = nothing, Float32 = 6e-4),
+        "ShallowNetAutodiffReversible" => (Float64 = 1.2e-14, Float32 = 2e-5))
+    framework_f_abstol(m, prob) = max(8, GeometricIntegratorsBase.solversize(m, prob)) *
+                                  eps(eltype(prob.ics.q))
+
+    # the bundle of a method on a problem, from `default_options` and from the solver that a
+    # `GeometricIntegrator` builds with no options
+    function check_defaults(m, prob, f_abstol::T) where {T}
+        int = GeometricIntegrator(prob, m)
+        for opts in (GeometricIntegratorsBase.default_options(m, prob), gsoptions(int))
+            @test opts.f_abstol === f_abstol
+            @test opts.f_reltol === zero(T)
+            @test opts.min_iterations == 1
+            @test opts.max_iterations == 1000
+        end
+    end
+
+    for row in NETWORK_INTEGRATORS, T in TEST_TYPES
+
+        @testset "$(row.name) ($T)" begin
+            m = row.make(T)
+            prob = ho_problem(T)
+            value = haskey(shallownet_f_abstol, row.name) ?
+                    getfield(shallownet_f_abstol[row.name], Symbol(T)) : nothing
+            f_abstol = value === nothing ? framework_f_abstol(m, prob) : T(value)
+            @test row.name != "DenseNet" || f_abstol === 8 * eps(T)
+            check_defaults(m, prob, f_abstol)
+        end
+    end
+
+    @testset "VISE ($T)" for T in TEST_TYPES
+        m = VISE(build_vise_basis(T), gauss(T, 4), [T[0.5, sqrt(T(0.5)), 0]])
+        prob = ho_problem(T)
+        @test framework_f_abstol(m, prob) === 8 * eps(T)
+        check_defaults(m, prob, framework_f_abstol(m, prob))
+    end
+
+    @testset "ShallowNet (Float16)" begin
+        prob16 = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
+            timespan = (Float16(0.0), Float16(0.2)), timestep = Float16(0.1))
+        m = NETWORK_INTEGRATORS[1].make(Float16)
+        @test framework_f_abstol(m, prob16) === 8 * eps(Float16)
+        check_defaults(m, prob16, framework_f_abstol(m, prob16))
+    end
+
+    # a caller's tolerance reaches the solver in place of the default
+    @testset "a caller's f_abstol ($(row.name), $T)" for row in NETWORK_INTEGRATORS[1:4],
+        T in TEST_TYPES
+
+        int = GeometricIntegrator(ho_problem(T), row.make(T); f_abstol = T(1e-10))
+        @test gsoptions(int).f_abstol === T(1e-10)
+    end
+end
+
 @testset "a caller's solver is kept" begin
     gsmethod(int) = GeometricIntegratorsBase.solver(int).method
     caller_jacobian!(J, x, params) = nothing
