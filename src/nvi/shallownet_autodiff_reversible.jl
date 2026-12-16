@@ -291,12 +291,17 @@ function GeometricIntegratorsBase.residual!(b::Vector{ST}, sol, params,
         b[D * S + k] = p̄[k] + z
     end
 
+    # Mirrored pairs satisfy W[2i] = -W[2i-1] and b[2i] = W[2i-1] + b[2i-1], so by the
+    # chain rule d/dW[2i-1] = ∂/∂W[2i-1] - ∂/∂W[2i] + ∂/∂b[2i] and
+    # d/db[2i-1] = ∂/∂b[2i-1] + ∂/∂b[2i]. Endpoints are fixed by construction.
     for i in 1:(S ÷ 2)
         for k in 1:D
             z = zero(ST)
             for j in eachindex(P, F)
-                z += timestep(int) * method(int).b[j] * F[j][k] * dqdW1c[j, 2i - 1, k]
-                z += method(int).b[j] * P[j][k] * dvdW1c[j, 2i - 1, k]
+                dq = dqdW1c[j, 2i - 1, k] - dqdW1c[j, 2i, k] + dqdbc[j, 2i, k]
+                dv = dvdW1c[j, 2i - 1, k] - dvdW1c[j, 2i, k] + dvdbc[j, 2i, k]
+                z += timestep(int) * method(int).b[j] * F[j][k] * dq
+                z += method(int).b[j] * P[j][k] * dv
             end
             b[D * (S + 1) + D * (i - 1) + k] = z
         end
@@ -306,8 +311,10 @@ function GeometricIntegratorsBase.residual!(b::Vector{ST}, sol, params,
         for k in 1:D
             z = zero(ST)
             for j in eachindex(P, F)
-                z += timestep(int) * method(int).b[j] * F[j][k] * dqdbc[j, 2i - 1, k]
-                z += method(int).b[j] * P[j][k] * dvdbc[j, 2i - 1, k]
+                dq = dqdbc[j, 2i - 1, k] + dqdbc[j, 2i, k]
+                dv = dvdbc[j, 2i - 1, k] + dvdbc[j, 2i, k]
+                z += timestep(int) * method(int).b[j] * F[j][k] * dq
+                z += method(int).b[j] * P[j][k] * dv
             end
             b[D * (S + 1 + S ÷ 2) + D * (i - 1) + k] = z
         end

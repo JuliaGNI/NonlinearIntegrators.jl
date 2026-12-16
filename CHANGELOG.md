@@ -214,6 +214,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     method passed as its `solver` raises `GeometricIntegratorsBase`'s `ErrorException` at the
     first step.
 
+### Fixed
+
+- **`ShallowNetReversible` and `ShallowNetAutodiffReversible` include the mirror-neuron chain-rule
+  terms in `residual!`.** Both integrators enforce `W[2i] = -W[2i-1]` and
+  `b[2i] = W[2i-1] + b[2i-1]` in `components!`, so differentiating the discrete action with respect
+  to `W[2i-1]` and `b[2i-1]` adds `-∂/∂W[2i] + ∂/∂b[2i]` and `+∂/∂b[2i]` across the quadrature
+  nodes (and the boundary terms of `ShallowNetReversible`, including `-dqdbr₀[2i] * p̄`). The
+  residual now matches the `ForwardDiff` gradient of the discrete action to machine precision on
+  non-polynomial activations, verified by `test/nvi/reversible_variational_gradient.jl`.
+
 ### Tests
 
 - **`NestedSymbolicBasis` and `VISE` on one `θ` are tested.** The new file
