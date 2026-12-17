@@ -145,11 +145,17 @@ end
 # Gauss 2, the steps below) are ones at which every Newton solve ends `Success`; the test
 # asserts it, because the property holds only for a converged step. With a residual that omits
 # the mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
-# separate the two residuals, because the unconverged solves inflate e as well.
+# separate the two residuals, because the unconverged solves inflate e as well. The solves use
+# the SVD cut `√eps`: with the default cut `eps^(2/3)` the `tanh` fixture ends
+# `InternalLineSearchFailed` at a residual norm of 3e-12 (`KNOWN_ISSUES.md` K63).
 @testset "ShallowNetAutodiffReversible symplecticity" begin
     params = (ω = 0.7, ϵ = 0.6, ϕ = 0.9)
     z0 = [0.43, 0.27]
     ε = 1e-4
+    solver = NonlinearIntegrators.GeometricSolvers.Newton(;
+        linsolve = NonlinearIntegrators.GeometricSolvers.SVDFactorization(;
+            rtol = sqrt(eps(Float64))),
+        globalization = NonlinearIntegrators.GeometricSolvers.Backtracking())
     for (act_name, σ, h) in (("silu", _silu, 0.4), ("tanh", tanh, 0.2))
         @testset "$(act_name), h = $(h)" begin
             b_ad = ShallowNetBasis{Float64}(σ, 4; symbolic = false)
@@ -159,7 +165,7 @@ end
             function one_step(z)
                 p_loc = PerturbedPendulum.lodeproblem(
                     [z[1]], [z[2]]; timespan = (0.0, h), timestep = h, parameters = params)
-                sol, _ = integrate(p_loc, meth; max_iterations = 200)
+                sol, _ = integrate(p_loc, meth; solver, max_iterations = 200)
                 push!(retcodes, sol.retcode)
                 return [sol.q[end][1], sol.p[end][1]]
             end
