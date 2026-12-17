@@ -238,11 +238,13 @@ removes it. Each script prints a table and writes nothing.
 ## Default tolerance
 
 `default_tolerance_floor.jl` measures the residual floor of the Newton solve of each network
-integrator and `VISE`, and runs them at a given `f_abstol`. It prints a table and writes nothing.
+integrator and `VISE`, and `temporal_elm_tolerance_floor.jl` that of `TemporalELM`; both run the
+methods at a given `f_abstol`. Each prints a table and writes nothing.
 
 | | |
 |:--|:--|
 | `default_tolerance_floor.jl` | per family, mode and precision, on the oscillator over 2 and 10 steps and the coupled oscillator over 3 steps: the `retcode` of the run and, per step, the status, the iterations, the final residual and its floor; `floor` mode gives the floors behind the default `f_abstol` of the four ShallowNet families, `confirm` checks a value |
+| `temporal_elm_tolerance_floor.jl` | per feature family, mode and precision, on the GeometricProblems problems of the ODE benchmark: the `retcode` of the run, the number of unconverged steps, the largest floor and the largest final residual, in units of `eps(T)`; `floor` mode gives the floor behind the default `f_abstol` of `TemporalELM`, `confirm` checks a value |
 
 ## Retained files
 

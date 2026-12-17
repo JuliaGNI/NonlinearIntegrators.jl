@@ -50,9 +50,9 @@ step-size and rate tests of the default `GeometricSolvers.Options`, which can en
 tolerance. A solve that ends otherwise is accepted when its best iterate has a max-norm residual
 of at most ``10^4`` times the tolerance.
 
-For a short step the action with fixed endpoints is a minimum in the trajectory, so stage 3 is
-a descent towards the best spline and cannot settle on a collapsed point, which lies level with
-the cubic. Where the reduced action is flat, the minimum lies on the boundary of the knot simplex
+For a short step the action with fixed endpoints is a minimum in the trajectory when `h > 0`
+and a maximum when `h < 0`, so stage 3 minimises `sign(h) * A` towards the best spline and
+cannot settle on a collapsed point, which lies level with the cubic. Where the reduced action is flat, the minimum lies on the boundary of the knot simplex
 instead, and the descent drives a knot towards an end of the step or towards its neighbour.
 
 A step that is too long for the problem lies outside the method's range. Where the potential
@@ -411,8 +411,12 @@ function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
     Q = spline_q(cubic[1:(4D)], 0, D, one(T))
     p̃ = cubic[(4D + 1):end]
 
-    # 2. and 3. descent on the reduced action with q(1) = Q, from uniform knots
-    A(z, φ) = spline_action(spline_theta(z, φ, S, D, q̄, Q), S, D, ξ, β, l, t̄, h, params)
+    # 2. and 3. descent on the reduced action with q(1) = Q, from uniform knots.
+    # For a negative step `h < 0`, `A = h ∫ L dt` has a negative-definite kinetic term and
+    # the stationary point is a maximum rather than a minimum; multiplying by `sign(h)` makes
+    # stage 3 minimise the positive-definite objective `|h| ∫ L dt`.
+    A(z, φ) = sign(h) *
+              spline_action(spline_theta(z, φ, S, D, q̄, Q), S, D, ξ, β, l, t̄, h, params)
     z₀ = vcat(cubic[2:4:(4D)], cubic[3:4:(4D)], zeros(T, S * D))
     descent = descend_knots(
         A, z₀, zeros(T, S), m.descent_iterations, m.newton_iterations, tol)

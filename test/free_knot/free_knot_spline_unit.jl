@@ -410,4 +410,52 @@ end
         τ, c = knots_and_weights(nlsolution(int), 4, 2)
         @test live(τ, c)
     end
+
+    # The step is symmetric, so a step of `h` and then `-h` returns to the start up to the two
+    # stage-4 solves, each stopped at `|F|∞ ≤ tol = 16 eps (1 + |q̄|∞ + |p̄|∞)` of its own start.
+    # The bound is `10 (tol_fwd + tol_bwd)`, 1.1e-13 and 1.5e-13 here, a factor 10 for the
+    # conditioning of those solves; the round-trip errors measure below 1.5e-15. A step that is
+    # accurate but not symmetric fails it, because the one-step error against the exact
+    # solution is about 4e-13. On a negative step without the sign of `h` in the stage-3
+    # objective, the knots collapse, the step drops all four and returns the cubic step, and the
+    # round trip misses the start by 5.9e-10 in `q` and 2.3e-9 in `p`.
+    @testset "negative step and time reversibility, S = 4" begin
+        steptol(q, p) = 16 * eps() * (1 + maximum(abs, q) + maximum(abs, p))
+        params = HarmonicOscillator.default_parameters()
+        h = 0.5
+        prob_fwd = HarmonicOscillator.lodeproblem([0.5], [0.0];
+            timespan = (0.0, h), timestep = h, parameters = params)
+        sol_fwd = integrate(prob_fwd, FreeKnotSpline(4))
+        q1, p1 = collect(sol_fwd.q[end]), collect(sol_fwd.p[end])
+
+        prob_bwd = HarmonicOscillator.lodeproblem(q1, p1;
+            timespan = (h, 0.0), timestep = -h, parameters = params)
+        sol_bwd = integrate(prob_bwd, FreeKnotSpline(4))
+        bound = 10 * (steptol([0.5], [0.0]) + steptol(q1, p1))
+        @test abs(sol_bwd.q[end][1] - 0.5) ≤ bound
+        @test abs(sol_bwd.p[end][1] - 0.0) ≤ bound
+        # The must-fail side, at the same bound: the error of the forward step against the
+        # exact solution, which a step that is only accurate would carry into the round trip.
+        ω₀ = params.ω
+        @test max(abs(q1[1] - 0.5 * cos(ω₀ * h)), abs(p1[1] + 0.5 * ω₀ * sin(ω₀ * h))) >
+              bound
+
+        # Nonlinear pendulum forward + backward round-trip
+        k = 0.5
+        ϑ(p, t, q, v, pms) = (p .= v)
+        f(f, t, q, v, pms) = (f .= -pms.k .* sin.(q))
+        ω(ω, t, q, v, pms) = (ω .= 0)
+        l(t, q, v, pms) = v[1]^2 / 2 + pms.k * cos(q[1])
+        v̄(v, t, q, p, pms) = (v .= p)
+        pend_fwd = LODEProblem(ϑ, f, ω, l, (0.0, h), h, [1.0], [0.2];
+            v̄ = v̄, parameters = (k = k,))
+        psol_fwd = integrate(pend_fwd, FreeKnotSpline(4))
+        pq1, pp1 = collect(psol_fwd.q[end]), collect(psol_fwd.p[end])
+        pend_bwd = LODEProblem(ϑ, f, ω, l, (h, 0.0), -h, pq1, pp1;
+            v̄ = v̄, parameters = (k = k,))
+        psol_bwd = integrate(pend_bwd, FreeKnotSpline(4))
+        pbound = 10 * (steptol([1.0], [0.2]) + steptol(pq1, pp1))
+        @test abs(psol_bwd.q[end][1] - 1.0) ≤ pbound
+        @test abs(psol_bwd.p[end][1] - 0.2) ≤ pbound
+    end
 end

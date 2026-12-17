@@ -51,8 +51,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
   environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
 
+### Added
+
+- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
+  builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
+  multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
+  and orthonormalises them in the quadrature inner product by a two-pass weighted SVD and QR.
+  Exactly, `∫₀¹ Φₘ'(τ) dτ = Φₘ(1) - Φₘ(0) = 0`, but a quadrature rule that does not integrate
+  `Φτ` exactly leaves `s = Φτᵀ b ≠ 0`, with `b` the quadrature weights. That couples the bubbles
+  to the chord velocity and makes the step inconsistent: its error does not fall with the step
+  size `h`. When `‖s‖` exceeds the rank cut relative to the weighted norm of `Φτ`, a third pass
+  removes the direction `s` from the bubble coefficients, so that `Φτᵀ b = 0` and the rank `r`
+  falls by one. The basis stays a fixed, state-independent linear trial space, so the step map
+  stays symplectic. On the harmonic oscillator in `Float64`, `:chebykan` spans the polynomials of
+  degree `nfeatures + 1`, and `nfeatures = 2` on 4 Gauss nodes has observed order 6; the other
+  eight families with `nfeatures = 6` on 8 Gauss nodes converge at observed order 2. The
+  built-in feature families are listed in the exported constant `TEMPORAL_ELM_FEATURES`:
+  `:chebykan`, `:silu`, `:mish`, `:gelu`, `:tanh`, `:sin`, `:swish`, `:snake` and `:rational`;
+  the activation families use palindromic pairs of weights. `TemporalELM` integrates one ODE
+  time slab per step with the strong chord-plus-bubble lift
+  `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`. It is symplectic by construction
+  (`issymplectic == true`), solves its discrete Euler–Lagrange equations with
+  `LUFactorization()`, and runs `initial_guess!`, `residual!` and `record_finer_solution!` at
+  `0 B` heap allocations. Its default `f_abstol` is `7500 eps(T)`, 1.7e-12 in `Float64` and 8.9e-4
+  in `Float32`, with `min_iterations = 1` and `f_reltol = 0` from `GeometricIntegratorsBase`: the
+  residual floor of the step solve scales with `eps(T)` and is at most 744 `eps` in `Float64` and
+  565 `eps` in `Float32` on the problems of the ODE benchmark, so the default is ten times the
+  largest floor, and with `GeometricIntegratorsBase`'s `8 eps(T)` 66 to 68 of the 400 step solves
+  of the double pendulum end unconverged in `Float64` and 105 in `Float32`, where every step ends
+  `SUCCESS` with the default. A caller's `f_abstol` wins.
+
 ### Changed
 
+- **`VISE` parameter continuation and predictor configuration; the default restart behaviour and
+  the default predictor change.** `VISE` accepts `reset_threshold`, whose default `T(Inf)`
+  continues each step from the previous step's converged parameters and resets them to `init_w`
+  only on step 1 or when a parameter is non-finite. Before, `initial_guess!` also reset them to
+  `init_w` whenever they had drifted more than 1 from `init_w` in the Euclidean norm; the default
+  never resets on drift. A finite `reset_threshold` resets on a drift above it, so
+  `reset_threshold = 1` restores the old restart rule. `VISE` honors `extrapolation_substep`, whose
+  default is `10` where the predictor used a fixed `100`, and accepts `extrapolation_integrator`
+  (default `ImplicitMidpoint()`); `extrapolation_substep = 100` restores the old predictor. The
+  results of a default-configured `VISE` run can therefore differ from earlier releases, in
+  the initial guess of each step and so in which solution a Newton solve reaches. `VISE` also
+  detects the first step for both positive and negative timesteps.
 - **Zero-allocation `residual!` hot paths and cached per-step predictors and OGA dictionaries.**
   `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
   in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read
@@ -255,6 +297,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Negative-step action sign in `FreeKnotSpline`.** Stage 3 knot descent now minimises
+  `sign(h) * A`, so backward steps (`h < 0`) minimise the positive-definite action `|h| ∫ L dt`
+  and preserve time-reversibility.
 - **`ShallowNetReversible` and `ShallowNetAutodiffReversible` include the mirror-neuron chain-rule
   terms in `residual!`.** Both integrators enforce `W[2i] = -W[2i-1]` and
   `b[2i] = W[2i-1] + b[2i-1]` in `components!`, so differentiating the discrete action with respect
@@ -337,6 +382,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
   new value is ten times the largest measured floor. No floor is measured at another element
   type, which keeps `GeometricIntegratorsBase`'s value. A caller's `f_abstol` wins.
+- **`VISE` starts step 1 from `init_w` at a large initial time, for either sign of the timestep.**
+  The first-step test of `initial_guess!` is `abs(sol.t - t₁) ≤ 4 * eps(max(abs(t₀), abs(h)))`,
+  with `t₀` the initial time of the problem and `t₁ = t₀ + h`. The test of the first-step
+  detection under `### Changed` used a tolerance of `|h| √eps(T)`, relative to `h` alone, and
+  missed step 1 once `|t₀|` is large against `|h|`: at `t₀ = 1e9` and `h = ±0.1` in `Float64`,
+  `sol.t - t₀ - h` is 2.4e-8, above the tolerance 1.5e-9. Step 1 then started Newton from the
+  zero-initialised previous-step parameters of a fresh cache in place of `init_w`, and with the
+  default `reset_threshold = Inf` nothing else resets them. Only that unreleased detection is
+  affected: 0.6.1 recognised step 1 at a large `t₀` for positive `h`. The new tolerance follows
+  the error of the two times. The time grid of the solution is a Julia `range`, which adds the
+  decimal values that `t₀` and `h` round from and rounds once, while `t₀ + h` rounds the binary
+  sum once; the two differ by at most 3 ulp of the larger operand (2 ulp at most in 4·10⁶ random
+  `Float64` and `Float32` cases), and the bound adds one ulp for the twice-precision sum of the
+  range. Step 2 lies `|h|` away, far outside it. The testset `first step at t₀ = 1e9, h = $h`, for
+  `h` in `(0.1, -0.1)`, in `the restart rule` of `test/vise/vise_unit.jl` checks the start of
+  the step solve; it fails 4 assertions without the fix, with a start vector of zeros.
 
 ### Documentation
 

@@ -1,7 +1,7 @@
 # JET optimisation analysis of the Newton hot path.
 #
-# The entry points are the five `residual!` cases (the four shallow-net cases of
-# `scripts/jet_residual.jl` plus `DenseNet`), analysed at the concrete argument types that
+# The entry points are the six `residual!` cases (the four shallow-net cases of
+# `scripts/jet_residual.jl`, `DenseNet`, and `TemporalELM`), analysed at the concrete argument types that
 # `probe` builds. One line per entry point and element type that a test calls `residual!`
 # with directly: only the `@allocated` and `@inferred` calls in
 # `inference_and_allocations.jl`, at `Float64`. The `Float32` and `Float16` runs of
@@ -22,7 +22,10 @@ relu_k(k::Int = 3) = x -> max(zero(x), x)^k
 
 function residual_types(make)
     prob = HarmonicOscillator.lodeproblem([0.5], [0.0]; timespan = (0.0, 0.2), timestep = 0.1)
-    int = GeometricIntegrator(prob, make(); regularization_factor = 1e-5, max_iterations = 100)
+    m = make()
+    int = m isa TemporalELM ?
+          GeometricIntegrator(prob, m; max_iterations = 100) :
+          GeometricIntegrator(prob, m; regularization_factor = 1e-5, max_iterations = 100)
     sol = GeometricIntegratorsBase.GeometricSolution(prob)
     ss = solutionstep(int, sol[0])
     GeometricIntegratorsBase.reset!(ss, timesteps(sol)[1])
@@ -46,7 +49,8 @@ const CASES = [
     ("ShallowNetAutodiff", () -> ShallowNetAutodiff(autodiff_basis(), QUAD; KW...)),
     ("ShallowNetAutodiffReversible",
         () -> ShallowNetAutodiffReversible(autodiff_basis(), QUAD; KW...)),
-    ("DenseNet", () -> DenseNet(densenet_basis(), QUAD; training_epochs = 20))
+    ("DenseNet", () -> DenseNet(densenet_basis(), QUAD; training_epochs = 20)),
+    ("TemporalELM", () -> TemporalELM(QUAD; features = :chebykan, nfeatures = 6))
 ]
 
 if !JET_WORKS
