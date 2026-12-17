@@ -109,8 +109,9 @@ end
 """
     scaled_lstsq(Â, ŷ; C = 100) -> Vector
 
-Plain QR least squares `qr(Â) \\ ŷ` with the precision-scaled ridged retry, for an
-*already* `√w`-scaled design matrix `Â` (nodes × atoms) and target `ŷ`.
+QR least squares with the precision-scaled ridged retry, for an *already* `√w`-scaled
+design matrix `Â` (nodes × atoms) and target `ŷ`: the unpivoted `qr(Â) \\ ŷ` where `Â` has
+full rank, and the rank-truncating `Â \\ ŷ` where it has not.
 
 This is the body of [`weighted_lstsq`](@ref) split out so that the greedy loop, which
 works entirely in the `√w`-scaled space, does not re-scale on every iteration. The
@@ -118,17 +119,39 @@ ridged retry is shared by every [`OGAFit`](@ref) as a last resort, so no variant
 return a non-finite seed.
 """
 function scaled_lstsq(Â::AbstractMatrix{T}, ŷ::AbstractVector{T}; C = 100) where {T}
-    # `qr(Â) \ ŷ` throws `SingularException` on a rank-deficient matrix (for both BLAS and
-    # non-BLAS element types); catching it here falls back to `ridged_lstsq` so the seed
-    # stays finite at reduced precision.
-    x = try
-        qr(Â) \ ŷ                     # QR least squares (avoids LAPACK gelsy 50 KB workspace)
-    catch e
-        _is_rank_failure(e) || rethrow()
-        return ridged_lstsq(Â, ŷ; C = C)
+    # The unpivoted `qr(Â) \ ŷ` needs no LAPACK `gelsy` workspace, but on a rank-deficient
+    # `Â` it solves through the deficiency and returns large, finite coefficients. So it is
+    # used only when the diagonal of `R` shows full rank, at the relative tolerance
+    # `min(m, n) ⋅ eps` that `\` applies to a rectangular matrix. Otherwise `Â \ ŷ` truncates
+    # the rank with a pivoted QR. For a non-BLAS element type, `\` can throw instead.
+    F = qr(Â)
+    x = if _qr_full_rank(F.factors)
+        F \ ŷ
+    else
+        try
+            Â \ ŷ
+        catch e
+            _is_rank_failure(e) || rethrow()
+            return ridged_lstsq(Â, ŷ; C = C)
+        end
     end
     all(isfinite, x) && return x
     return ridged_lstsq(Â, ŷ; C = C)
+end
+
+# Whether the triangular factor stored in the upper triangle of `factors` has full rank:
+# every `|Rᵢᵢ|` exceeds `min(m, n) ⋅ eps(T)` times the largest one.
+function _qr_full_rank(factors::AbstractMatrix{T}) where {T}
+    k = minimum(size(factors))
+    rmax = zero(real(T))
+    @inbounds for i in 1:k
+        rmax = max(rmax, abs(factors[i, i]))
+    end
+    tol = k * eps(real(T)) * rmax
+    @inbounds for i in 1:k
+        abs(factors[i, i]) > tol || return false
+    end
+    return true
 end
 
 function _is_rank_failure(e)

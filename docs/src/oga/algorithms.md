@@ -57,8 +57,9 @@ numerical one.
 
 ## The greedy loop
 
-[`oga_fit`](@ref) is the single implementation shared by all four network integrators. It
-is deliberately integrator-agnostic: it takes a dictionary specification, an activation,
+[`oga_fit`](@ref) is the single implementation shared by all four network integrators. They
+run its loop through the internal `OGACache` and `oga_fit!`, which build the dictionary once
+per integrator and reuse it at every step. It is deliberately integrator-agnostic: it takes a dictionary specification, an activation,
 nodes, weights and a target, and returns neuron parameters. It knows nothing about
 `GeometricIntegrator`, the parameter cache, or the variational equations, which is what
 makes it directly testable at any precision.

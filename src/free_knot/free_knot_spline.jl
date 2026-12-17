@@ -346,8 +346,7 @@ function GeometricIntegratorsBase.integrate_step!(
     # For a negative step `h < 0`, `A = h ∫ L dt` has a negative-definite kinetic term and
     # the stationary point is a maximum rather than a minimum; multiplying by `sign(h)` makes
     # stage 3 minimise the positive-definite objective `|h| ∫ L dt`.
-    local sₕ = h < zero(h) ? -one(T) : one(T)
-    A(z, φ) = sₕ *
+    A(z, φ) = sign(h) *
               spline_action(spline_theta(z, φ, S, D, q̄, Q), S, D, ξ, β, l, t̄, h, params)
     z₀ = vcat(cubic[2:4:(4D)], cubic[3:4:(4D)], zeros(T, S * D))
     descent = descend_knots(

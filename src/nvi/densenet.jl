@@ -101,7 +101,8 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
     stage_values::Matrix{ST}
     network_labels::Matrix{ST}
 
-    token::CacheToken
+    # The sub-step predictor, built on first use.
+    predictor::AuxiliarySlot
 
     function DenseNetCache{ST}(ics, S₁::Int, S::Int, NP::Int, R::Int, N::Int;
             record_grid_points::Int = 41) where {ST}
@@ -144,7 +145,7 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
 
         return new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, q0, X, Q, P, V, F, ps, layout, tmat,
             g0_params, g1_params, dqdθc, dvdθc,
-            stage_values, network_labels, CacheToken())
+            stage_values, network_labels, AuxiliarySlot())
     end
 end
 
@@ -245,8 +246,8 @@ function initial_trajectory!(sol, history, params, int::GeometricIntegrator{<:De
     local x = nlsolution(int)
     local NP = method(int).basis.NP
 
-    pred = _get_substep_predictor(
-        C.token, int.problem, default_iguess_integrator(method(int)),
+    pred = _substep_predictor!(
+        C.predictor, int.problem, default_iguess_integrator(method(int)),
         extrapolation_substep(method(int)))
     run_substep_predictor!(
         C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
