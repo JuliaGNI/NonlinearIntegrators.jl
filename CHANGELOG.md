@@ -44,14 +44,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
   in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read
   linear-output-layer activations (`r₀`, `r₁`, `m`, and `DenseNet`'s `Q`/`V`/`q`/`q0`) from the
-  trailing output-weight derivative block, bringing `residual!` to `0 B` per call.
+  trailing output-weight derivative block, bringing `residual!` to `0 B` per call. This evaluation
+  relies on internals of `SymbolicNeuralNetworks` that it does not declare public
+  (`KNOWN_ISSUES.md` K58).
   `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` now evaluate `∂NN_ansatz_∂params!` and
   `∂VNN_ansatz_∂params!` with the closed-form scalar chain rule (using `ForwardDiff.derivative`
   only for `σ'` and `σ''`), eliminating the per-node `ForwardDiff.GradientConfig` allocations and
   bringing `residual!` to `0 B`. `IntegratorExtrapolation` and `VISE` now reuse a lazily cached
-  sub-step `GeometricIntegrator` and `SolutionStep`, shallow-network `initial_params!` reuses a
-  lazily cached `OGACache` (precomputed dictionary matrix, row norms, and scratch buffers), and
-  `scaled_lstsq` uses `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations.
+  sub-step `GeometricIntegrator` and `SolutionStep`, held per integrator cache and rebuilt
+  whenever the problem of the integrator is not the one it was built from, so each member of an
+  `EnsembleProblem`, which shares one cache between members, uses its own parameters.
+  Shallow-network `initial_params!` reuses a lazily cached `OGACache` (precomputed dictionary
+  matrix, row norms, and scratch buffers). For a full-rank design, `scaled_lstsq` uses
+  `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations; full rank is read from the diagonal
+  of `R` at the tolerance `min(m, n)·eps` that `\` uses for a rectangular matrix, and otherwise
+  `scaled_lstsq` takes the rank-truncating `Â \ ŷ` as in 0.6.1. A rank-deficient design thus
+  behaves as in 0.6.1, and a full-rank one can differ from 0.6.1 by a few ulps.
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
   the first registered release whose `SparseArrays` is a weak dependency with the extension
   `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships; 1.11.1 also keeps
@@ -236,6 +244,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   residual now matches the `ForwardDiff` gradient of the discrete action to machine precision, for
   every activation; `test/nvi/reversible_variational_gradient.jl` checks it with `tanh` and `silu`,
   in one and two dimensions.
+- **The sub-step predictor of `IntegratorExtrapolation` and `VISE` integrates each step at its own
+  time.** It integrates the step from `t₀ = t − h` to `t`, with each sub-step at its absolute time.
+  In 0.6.1 it integrates every step on `[0, h]`, whatever the time of the step. For a
+  time-dependent Lagrangian this corrects the initial trajectory, the OGA labels and the momentum
+  seed of `IntegratorExtrapolation` (`ShallowNet`, `ShallowNetReversible`, `ShallowNetAutodiff`,
+  `ShallowNetAutodiffReversible` and `DenseNet`) and the initial guess of `VISE`, so their
+  starting points, and a solve that depends on them, differ from 0.6.1. An autonomous problem is
+  unchanged. `test/nvi/network_integrator_core.jl` checks it.
 
 ### Tests
 

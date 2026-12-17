@@ -116,10 +116,11 @@ at all; it uses `TrainingMethod` or `LSGD`.
 between it and the integrator-agnostic `oga_fit` is `src/oga/adapters.jl`. Three properties of
 that layer are worth knowing, because they are not visible from `oga_fit`'s signature.
 
-**One greedy fit per degree of freedom.** `oga_seed` loops over the `D` components of the problem
-and calls [`oga_fit`](@ref) separately for each, so a double pendulum performs two independent
-greedy fits per time step, each selecting its own atoms. Only the dictionary configuration and the
-quadrature are shared. Nothing couples the components at the seeding stage — the coupling enters
+**One greedy fit per degree of freedom.** Each integrator's `initial_params!` loops over the `D`
+components of the problem and runs the greedy fit separately for each, so a double pendulum
+performs two independent greedy fits per time step, each selecting its own atoms. Only the
+dictionary, its configuration and the quadrature are shared: the integrator cache builds them
+once, on the first step, and every later fit reuses them. Nothing couples the components at the seeding stage — the coupling enters
 with the Newton solve.
 
 **The fit target is the initial trajectory.** It is the integrator's `network_labels`, i.e. the
@@ -127,8 +128,8 @@ trajectory estimate produced by `initial_trajectory_method` (`IntegratorExtrapol
 which integrates a sub-problem with `ImplicitMidpoint`), sampled at the network's input nodes. So
 the OGA does not fit the *solution*; it fits a cheap approximation of it, and its job is to place
 neurons where that approximation has structure. For the two boundary-ansatz integrators the
-straight line between the endpoints is subtracted first, and the `t(1-t)` factor is passed as
-`oga_fit`'s `modulation` — that is all `_ansatz_modulation` does.
+straight line between the endpoints is subtracted first, and the `t(1-t)` factor is the
+`modulation` of the fit — that is all `_ansatz_modulation` does.
 
 **The node count and the quadrature come from `extrapolation_substep`.** The nodes are
 `0 : 1/extrapolation_substep : 1` and the weights are

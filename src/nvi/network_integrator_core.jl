@@ -283,13 +283,15 @@ end
 end
 
 """
-    SubStepPredictor{INT, SS}
+    SubStepPredictor{PT, INT, SS}
 
 Pre-allocated sub-step integrator and `SolutionStep` reused across time steps by
 `IntegratorExtrapolation` and `VISE` to produce the initial trajectory prediction without
-per-step integrator or solution allocation.
+per-step integrator or solution allocation. `problem` is the problem it was built from: the
+sub-step problem takes that problem's parameters and time step.
 """
-struct SubStepPredictor{INT, SS}
+struct SubStepPredictor{PT, INT, SS}
+    problem::PT
     int::INT
     solstep::SS
     substeps::Int
@@ -305,7 +307,31 @@ function build_substep_predictor(
         solver = GeometricSolvers.Newton(), max_iterations = 1000,
         initialguess = GeometricIntegratorsBase.NoInitialGuess())
     sub_ss = GeometricIntegratorsBase.solutionstep(sub_int, GeometricSolution(sub_prob)[0])
-    return SubStepPredictor(sub_int, sub_ss, N)
+    return SubStepPredictor(problem, sub_int, sub_ss, N)
+end
+
+# A slot in an integrator cache for an auxiliary object built on first use: the sub-step
+# predictor or the OGA dictionary cache. The `Any` field keeps the object's type, such as the
+# `ForwardDiff.Dual`s of the sub-integrator's solver, out of the type of the cache, and the
+# cache constructor cannot know that type: it depends on the problem and the method.
+mutable struct AuxiliarySlot
+    # ast-grep-ignore: abstract-field
+    value::Any
+end
+
+AuxiliarySlot() = AuxiliarySlot(nothing)
+
+# Return the predictor held in `slot`, and build it on first use and whenever `problem` is not
+# the problem it was built from. The members of an `EnsembleProblem` share one integrator
+# cache, and their problems differ in their parameters.
+function _substep_predictor!(slot::AuxiliarySlot, problem::AbstractProblemIODE,
+        submethod::GeometricMethod, N::Int)
+    pred = slot.value
+    if !(pred isa SubStepPredictor && pred.problem === problem && pred.substeps == N)
+        pred = build_substep_predictor(problem, submethod, N)
+        slot.value = pred
+    end
+    return pred
 end
 
 @inline function _reset_state_var!(dst, src)
@@ -334,7 +360,8 @@ function run_substep_predictor!(
     end
 
     for i in 1:N
-        GeometricIntegratorsBase.reset!(sub_ss, dt_sub)
+        # `reset!` takes the absolute time at the end of the sub-step, not its length.
+        GeometricIntegratorsBase.reset!(sub_ss, t0 + i * dt_sub)
         s = GeometricIntegratorsBase.current(sub_ss)
         h_ss = GeometricIntegratorsBase.history(sub_ss)
         p_ss = GeometricIntegratorsBase.parameters(sub_ss)
@@ -353,55 +380,27 @@ function run_substep_predictor!(
     return nothing
 end
 
-function build_oga_cache(method::ShallowNetMethod, ::Type{ST}, symmetry::OGASymmetry;
-        modulated::Bool = false) where {ST}
-    method.initial_guess_method isa OGA || return nothing
+function build_oga_cache(method::ShallowNetMethod, oga::OGA, ::Type{ST},
+        symmetry::OGASymmetry; modulated::Bool = false) where {ST}
     nodes = vec(ST.(method.network_inputs))
     quad_weights = simpson_quadrature(extrapolation_substep(method), ST)
-    mod = modulated ? nodes .* (one(ST) .- nodes) : nothing
-    return OGACache(method.initial_guess_method, method.basis.activation,
-        nodes, quad_weights, nbasis(method);
+    return OGACache(oga, method.basis.activation, nodes, quad_weights, nbasis(method);
         bias_interval = method.bias_interval,
         dict_amount = method.dict_amount,
-        modulation = mod,
+        modulation = modulated ? _ansatz_modulation(nodes) : nothing,
         symmetry = symmetry)
 end
 
-"""
-    CacheToken
-
-Identity-hashed mutable token owned by each integrator cache instance. Used as the key in
-the module-level `WeakKeyDict` tables that hold the lazily built sub-step predictor and OGA
-dictionary cache so those auxiliary objects do not enter the cache type (avoiding
-`ForwardDiff.Dual` types from the sub-integrator's solver appearing inside the outer
-integrator's parameter type) and are garbage-collected together with the cache.
-"""
-mutable struct CacheToken end
-
-const _PREDICTOR_LOCK = ReentrantLock()
-const _PREDICTOR_CACHE = WeakKeyDict{CacheToken, Any}()
-
-const _OGA_LOCK = ReentrantLock()
-const _OGA_CACHE = WeakKeyDict{CacheToken, Any}()
-
-function _get_substep_predictor(
-        token::CacheToken, problem::AbstractProblemIODE, submethod, N::Int)
-    pred = @lock _PREDICTOR_LOCK get(_PREDICTOR_CACHE, token, nothing)
-    if pred === nothing
-        pred = build_substep_predictor(problem, submethod, N)
-        @lock _PREDICTOR_LOCK (_PREDICTOR_CACHE[token] = pred)
-    end
-    return pred
-end
-
-function _get_oga_cache(token::CacheToken, method::ShallowNetMethod, ::Type{ST},
-        symmetry::OGASymmetry; modulated::Bool = false) where {ST}
-    oc = @lock _OGA_LOCK get(_OGA_CACHE, token, nothing)
+# Return the OGA dictionary cache held in `slot`, and build it on first use. It depends only
+# on the method, which every member of an ensemble shares.
+function _oga_cache!(slot::AuxiliarySlot, method::ShallowNetMethod, oga::OGA,
+        ::Type{ST}, symmetry::OGASymmetry; modulated::Bool = false) where {ST}
+    oc = slot.value
     if oc === nothing
-        oc = build_oga_cache(method, ST, symmetry; modulated = modulated)
-        @lock _OGA_LOCK (_OGA_CACHE[token] = oc)
+        oc = build_oga_cache(method, oga, ST, symmetry; modulated = modulated)
+        slot.value = oc
     end
-    return oc::OGACache{ST}
+    return oc
 end
 
 # ---- the two shallow-net caches ---------------------------------------------
@@ -462,7 +461,9 @@ struct SymbolicShallowNetCache{ST} <: NetworkIntegratorCache{ST}
     stage_values::Matrix{ST}
     network_labels::Matrix{ST}
 
-    token::CacheToken
+    # The sub-step predictor and the OGA dictionary cache, built on first use.
+    predictor::AuxiliarySlot
+    oga::AuxiliarySlot
 
     function SymbolicShallowNetCache{ST}(ics, nx::Int, S::Int, R::Int, N::Int;
             record_grid_points::Int = 41) where {ST}
@@ -511,7 +512,7 @@ struct SymbolicShallowNetCache{ST} <: NetworkIntegratorCache{ST}
 
         new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, X, Q, P, V, F, ps, tmat, gbuf, layout,
             r₀, r₁, m, a, dqdWc, dqdbc, dvdWc, dvdbc, dqdWr₁, dqdWr₀, dqdbr₁, dqdbr₀,
-            stage_values, network_labels, CacheToken())
+            stage_values, network_labels, AuxiliarySlot(), AuxiliarySlot())
     end
 end
 
@@ -559,7 +560,9 @@ struct AutodiffShallowNetCache{ST} <: NetworkIntegratorCache{ST}
     stage_values::Matrix{ST}
     network_labels::Matrix{ST}
 
-    token::CacheToken
+    # The sub-step predictor and the OGA dictionary cache, built on first use.
+    predictor::AuxiliarySlot
+    oga::AuxiliarySlot
 
     function AutodiffShallowNetCache{ST}(ics, nx::Int, S::Int, R::Int, N::Int;
             record_grid_points::Int = 41) where {ST}
@@ -599,7 +602,7 @@ struct AutodiffShallowNetCache{ST} <: NetworkIntegratorCache{ST}
 
         new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, Q, P, V, F, ps, ps_vec, g_buf, gv_buf,
             dqdW2c, dvdW2c, dqdW1c, dvdW1c, dqdbc, dvdbc,
-            stage_values, network_labels, CacheToken())
+            stage_values, network_labels, AuxiliarySlot(), AuxiliarySlot())
     end
 end
 
@@ -629,8 +632,8 @@ function initial_trajectory!(
     local S = nbasis(method(int))
     local x = nlsolution(int)
 
-    pred = _get_substep_predictor(
-        C.token, int.problem, default_iguess_integrator(method(int)),
+    pred = _substep_predictor!(
+        C.predictor, int.problem, default_iguess_integrator(method(int)),
         extrapolation_substep(method(int)))
     run_substep_predictor!(
         C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
