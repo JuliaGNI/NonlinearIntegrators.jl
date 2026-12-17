@@ -224,7 +224,7 @@ function GeometricIntegratorsBase.components!(
 end
 
 function GeometricIntegratorsBase.residual!(
-        b::Vector{ST}, sol, params, int::GeometricIntegrator{<:TemporalELM}) where {ST}
+        b::AbstractVector{ST}, sol, params, int::GeometricIntegrator{<:TemporalELM}) where {ST}
     local C = cache(int, ST)
     local D = length(C.q̃)
     local m = method(int)
@@ -305,7 +305,6 @@ function record_finer_solution!(sol, int::GeometricIntegrator{<:TemporalELM})
     local D = length(C.q̃)
     local r = nbasis(method(int))
     local q̄ = sol.q
-    local q̃ = C.q̃
     local Φ_rec = C.Φ_rec
     local τ_rec = C.τ_rec
     local sv = C.stage_values
@@ -318,7 +317,7 @@ function record_finer_solution!(sol, int::GeometricIntegrator{<:TemporalELM})
             for k in 1:r
                 qb += Φ_rec[i, k] * x[D * k + d]
             end
-            sv[i, d] = omτ * q̄[d] + τ * q̃[d] + qb
+            sv[i, d] = omτ * q̄[d] + τ * x[d] + qb
         end
     end
     return nothing

@@ -98,7 +98,7 @@ end
     TemporalELMBasis{T}(features, nfeatures, quadrature; seed = 1234, rtol = nothing)
 
 Orthonormalised bubble feature basis on normalised slab time `τ ∈ [0, 1]` for
-[`TemporalELM`](@ref), transposed from the spatial ELM construction to a single ODE time slab.
+[`TemporalELM`](@ref).
 
 Each raw feature carries the bubble envelope `4τ(1 - τ)` so every basis function vanishes
 identically at `τ = 0` and `τ = 1`. Two-pass weighted SVD followed by weighted QR at the nodes

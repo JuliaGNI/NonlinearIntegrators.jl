@@ -187,4 +187,36 @@ end
             @test maximum(abs, zback .- z0) < 1e-13
         end
     end
+
+    @testset "record_finer_solution! reads nlsolution and residual! accepts SubArray" begin
+        quad = GaussLegendreQuadrature(Float64, 8)
+        m = TemporalELM(quad; features = :tanh, nfeatures = 6)
+        prob = PerturbedPendulum.lodeproblem([0.43], [0.27];
+            timespan = (0.0, 0.5), timestep = 0.5,
+            parameters = (ω = 0.7, ϵ = 0.6, ϕ = 0.9))
+        int = GeometricIntegrator(prob, m)
+        sol = GeometricSolution(prob)
+        ss = solutionstep(int, sol[0])
+        GeometricIntegratorsBase.reset!(ss, timesteps(sol)[1])
+        s = current(ss)
+        pms = GeometricIntegratorsBase.parameters(prob)
+        initial_guess!(s, nothing, pms, int)
+        x = nlsolution(int)
+
+        # 5-arg `residual!` works with a non-Vector `AbstractVector` view buffer
+        buf = zeros(length(x) + 2)
+        b_vec = similar(x)
+        residual!(b_vec, x, s, pms, int)
+        residual!(view(buf, 1:length(x)), x, s, pms, int)
+        @test view(buf, 1:length(x)) == b_vec
+
+        # Evaluating a rejected trial point leaves `cache.q̃` at `x_trial[1:D]`, while
+        # `record_finer_solution!` must still record the right endpoint from `nlsolution(int)`.
+        x_trial = x .+ 1.0
+        residual!(b_vec, x_trial, s, pms, int)
+        NonlinearIntegrators.record_finer_solution!(s, int)
+        sv = GeometricIntegratorsBase.cache(int).stage_values
+        @test sv[1, 1] == s.q[1]
+        @test sv[end, 1] == x[1]
+    end
 end
