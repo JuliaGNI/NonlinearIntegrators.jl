@@ -308,6 +308,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
   new value is ten times the largest measured floor. No floor is measured at another element
   type, which keeps `GeometricIntegratorsBase`'s value. A caller's `f_abstol` wins.
+- **`VISE` starts step 1 from `init_w` at a large initial time, for either sign of the timestep.**
+  The first-step test of `initial_guess!` is `abs(sol.t - t₁) ≤ 4 * eps(max(abs(t₀), abs(h)))`,
+  with `t₀` the initial time of the problem and `t₁ = t₀ + h`. The test of the first-step
+  detection under `### Changed` used a tolerance of `|h| √eps(T)`, relative to `h` alone, and
+  missed step 1 once `|t₀|` is large against `|h|`: at `t₀ = 1e9` and `h = ±0.1` in `Float64`,
+  `sol.t - t₀ - h` is 2.4e-8, above the tolerance 1.5e-9. Step 1 then started Newton from the
+  zero-initialised previous-step parameters of a fresh cache in place of `init_w`, and with the
+  default `reset_threshold = Inf` nothing else resets them. Only that unreleased detection is
+  affected: 0.6.1 recognised step 1 at a large `t₀` for positive `h`. The new tolerance follows
+  the error of the two times. The time grid of the solution is a Julia `range`, which adds the
+  decimal values that `t₀` and `h` round from and rounds once, while `t₀ + h` rounds the binary
+  sum once; the two differ by at most 3 ulp of the larger operand (2 ulp at most in 4·10⁶ random
+  `Float64` and `Float32` cases), and the bound adds one ulp for the twice-precision sum of the
+  range. Step 2 lies `|h|` away, far outside it. The testset `first step at t₀ = 1e9, h = $h`, for
+  `h` in `(0.1, -0.1)`, in `the restart rule` of `test/vise/vise_unit.jl` checks the start of
+  the step solve; it fails 4 assertions without the fix, with a start vector of zeros.
 
 ### Documentation
 
