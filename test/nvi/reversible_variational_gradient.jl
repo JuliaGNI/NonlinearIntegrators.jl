@@ -14,7 +14,7 @@ using GeometricIntegratorsBase
 using GeometricIntegratorsBase: solutionstep, nlsolution, current, components!, residual!
 using GeometricProblems: PerturbedPendulum
 import GeometricProblems.CoupledHarmonicOscillator
-using GeometricSolutions: GeometricSolution, timesteps
+using GeometricSolutions: GeometricSolution, ReturnCode, timesteps
 using NonlinearIntegrators
 using QuadratureRules
 
@@ -135,33 +135,57 @@ end
     end
 end
 
+# The one-step map of a converged variational step is symplectic. With one degree of freedom
+# JᵀΩJ - Ω = (det J - 1) Ω, so the defect is |det J - 1|. The computed J = J₀ + E is a central
+# difference with the step ε of the exact Jacobian J₀, det J₀ = 1. The error e per entry of E
+# (truncation, and the solver tolerance and round-off of the solves divided by ε) is estimated
+# by the difference to the central difference with 2ε, which is three times the truncation
+# error plus the noise of both. For |Eᵢⱼ| ≤ e, |det J - det J₀| ≤ e Σ|J₀ᵢⱼ| + 2e², which is at
+# most e Σ|Jᵢⱼ| + 6e² in terms of the computed J, and that is the bound. The fixtures (S = 4,
+# Gauss 2, the steps below) are ones at which every Newton solve ends `Success`; the test
+# asserts it, because the property holds only for a converged step. With a residual that omits
+# the mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
+# separate the two residuals, because the unconverged solves inflate e as well. The solves use
+# the SVD cut `√eps`: with the default cut `eps^(2/3)` the `tanh` fixture ends
+# `InternalLineSearchFailed` at a residual norm of 3e-12 (`KNOWN_ISSUES.md` K63).
 @testset "ShallowNetAutodiffReversible symplecticity" begin
     params = (ω = 0.7, ϵ = 0.6, ϕ = 0.9)
-    h = 0.4
     z0 = [0.43, 0.27]
-    for (act_name, σ, tol) in (("silu", _silu, 1e-9), ("tanh", tanh, 1e-8))
-        @testset "$(act_name)" begin
+    ε = 1e-4
+    solver = NonlinearIntegrators.GeometricSolvers.Newton(;
+        linsolve = NonlinearIntegrators.GeometricSolvers.SVDFactorization(;
+            rtol = sqrt(eps(Float64))),
+        globalization = NonlinearIntegrators.GeometricSolvers.Backtracking())
+    for (act_name, σ, h) in (("silu", _silu, 0.4), ("tanh", tanh, 0.2))
+        @testset "$(act_name), h = $(h)" begin
             b_ad = ShallowNetBasis{Float64}(σ, 4; symbolic = false)
-            meth = ShallowNetAutodiffReversible(b_ad, GaussLegendreQuadrature(4); dict_amount = 200)
+            meth = ShallowNetAutodiffReversible(b_ad, GaussLegendreQuadrature(2); dict_amount = 200)
+            retcodes = []
 
             function one_step(z)
                 p_loc = PerturbedPendulum.lodeproblem(
                     [z[1]], [z[2]]; timespan = (0.0, h), timestep = h, parameters = params)
-                sol, _ = integrate(p_loc, meth; max_iterations = 200)
+                sol, _ = integrate(p_loc, meth; solver, max_iterations = 200)
+                push!(retcodes, sol.retcode)
                 return [sol.q[end][1], sol.p[end][1]]
             end
 
-            ε = 1e-6
-            J = zeros(2, 2)
-            for j in 1:2
-                zp = copy(z0)
-                zp[j] += ε
-                zm = copy(z0)
-                zm[j] -= ε
-                J[:, j] = (one_step(zp) .- one_step(zm)) ./ (2 * ε)
+            function central_difference(δ)
+                J = zeros(2, 2)
+                for j in 1:2
+                    zp = copy(z0)
+                    zp[j] += δ
+                    zm = copy(z0)
+                    zm[j] -= δ
+                    J[:, j] = (one_step(zp) .- one_step(zm)) ./ (2 * δ)
+                end
+                return J
             end
-            Ω = [0.0 1.0; -1.0 0.0]
-            @test maximum(abs.(J' * Ω * J .- Ω)) < tol
+
+            J = central_difference(ε)
+            e = maximum(abs.(J .- central_difference(2 * ε)))
+            @test all(==(ReturnCode.Success), retcodes)
+            @test abs(det(J) - 1) <= e * sum(abs, J) + 6 * e^2
         end
     end
 end

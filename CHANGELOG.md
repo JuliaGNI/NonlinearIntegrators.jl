@@ -235,7 +235,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ShallowNetAutodiffReversible` with `silu` now converges, and `ShallowNetReversible` with `silu`
   stops at a higher residual (`KNOWN_ISSUES.md` K54, K55). With a shift
   (`regularization_factor = 1e-5`) the `S = 6` run still fails on 2 of 40 steps, at `MAXITERS`
-  with 120 iterations.
+  with 120 iterations. No cut converges every measured solve: the `tanh` fixture of the
+  symplecticity test of `ShallowNetAutodiffReversible` converges only at `√eps`, so that test
+  passes `√eps` as its solver's cut (`KNOWN_ISSUES.md` K63).
 - **`VISE` sets a default `f_abstol` of 1e-13 in `Float64`.** It kept
   `GeometricIntegratorsBase`'s `8 eps(T)`, below its residual floor of 2e-15 to 1e-14, so a
   converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
@@ -262,6 +264,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test/vise/nested_symbolic_basis.jl` compares each coordinate with the flow, within half of the
   exact displacement of `q₂` on step 1, in place of checking only that it changes: a `q₂` that
   moves away from the flow passed the old check while the defect of `KNOWN_ISSUES.md` K53 stays.
+- **`ShallowNetAutodiffReversible` is tested for symplecticity at fixtures where every Newton
+  solve converges.** The testset `ShallowNetAutodiffReversible symplecticity` in
+  `test/nvi/reversible_variational_gradient.jl` runs one step of `PerturbedPendulum` with `S = 4`
+  and Gauss 2 (`silu` at `h = 0.4`, `tanh` at `h = 0.2`), asserts that every Newton solve ends
+  `Success`, and checks `|det J − 1|` of the one-step map, its symplecticity defect in one
+  degree of freedom. `J` is a central difference with step `ε = 1e-4`. The bound is
+  `e Σ|Jᵢⱼ| + 6e²`, where `e` is the largest entry of the difference to the central difference
+  with step `2ε`, an estimate of the error of `J` that includes the solver tolerance and the
+  round-off of the solves. The measured defect is 1.5e-10 against a bound of 1.9e-9 for `silu`, and
+  5.0e-11 against 9.3e-10 for `tanh` (Julia 1.13.5, `GeometricIntegratorsBase` 0.8.2). The map is
+  symplectic only for a converged step, so the `Success` assertion is part of the property. With a
+  `residual!` that omits the mirrored chain-rule terms, the same fixtures end `MaxIters`, so the
+  assertion on the outcome fails; the bound on the defect alone does not tell the two residuals
+  apart, because unconverged solves enlarge `e` as well. The gradient testset in the same file
+  checks the residual against the `ForwardDiff` gradient of the discrete action.
 - **`NestedSymbolicBasis` and `VISE` on one `θ` are tested.** The new file
   `test/vise/nested_symbolic_basis.jl`, in the group `core`, runs in `Float64` and `Float32`. A
   shared chain and two chains per degree of freedom reproduce `CoupledHarmonicOscillator` with
