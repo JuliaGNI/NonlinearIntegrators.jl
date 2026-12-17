@@ -467,6 +467,39 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #155, review
 
+### K54 · On the perturbed pendulum, the step solves of `ShallowNetReversible` end `MAXITERS` at a residual norm of order 1e-5.
+
+- location: `src/nvi/shallownet_reversible.jl`
+- evidence: `ShallowNetReversible(ShallowNetBasis{Float64}(act, 4), GaussLegendreQuadrature(Float64, 4); show_status = false, bias_interval = [-π, π], dict_amount = 400)`
+  with `act` = `tanh` or `silu(x) = x / (1 + exp(-x))`, integrated on
+  `PerturbedPendulum.lodeproblem(timespan = (0.0, 4.0), timestep = 0.4)` of GeometricProblems with
+  `max_iterations = 200` and the other options at their defaults, the status of each step read by
+  `integrate`'s `callback`. With `tanh`, all 10 steps end `MAXITERS` at a residual norm of 5.9e-6
+  to 2.8e-5. With `silu`, 9 steps end `MAXITERS` at 2.6e-6 to 8.0e-6, and step 7 ends
+  `LINESEARCH_FAILED` after 102 iterations at 1.9e-9. Both runs end with `retcode = MaxIters`. The
+  default `f_abstol` of the method in `Float64` is 5e-13, and the levels are 7 to 8 orders above
+  it. Measured on `5ebea7f` (Julia 1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9,
+  GeometricProblems 0.10.4). The review of #159, which changes the residual of this integrator,
+  reports the same status on that branch; it is not measured here. The default `f_abstol` was set
+  from runs on the oscillators only (`scripts/default_tolerance_floor.jl`).
+- kind: defect
+- found: #159, review
+
+### K55 · On the perturbed pendulum, the step solves of `ShallowNetAutodiffReversible` stop at a residual norm of 1e-10 to 5e-9, far above its default `f_abstol` of 1.2e-14.
+
+- location: `src/nvi/shallownet_autodiff_reversible.jl` `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
+- evidence: the run of K54 with
+  `ShallowNetAutodiffReversible(ShallowNetBasis{Float64}(act, 4; symbolic = false), GaussLegendreQuadrature(Float64, 4); …)`
+  and all options at their defaults. With `tanh`, no step ends `SUCCESS`: 3 steps end `STALLED`
+  and 7 end `LINESEARCH_FAILED`, after 3 to 9 iterations, at a residual norm of 6.2e-10 to
+  5.2e-9. With `silu`, 9 steps end `STALLED` and step 5 ends `LINESEARCH_FAILED`, after 3 or 4
+  iterations, at 1.2e-10 to 1.5e-9. Both runs end with `retcode = Stalled`. The default
+  `f_abstol` of 1.2e-14 was measured on the harmonic and the coupled oscillator only
+  (`scripts/default_tolerance_floor.jl`, K53), where the same method reaches 3.7e-17 to 1.2e-15.
+  Measured on `5ebea7f`, with the versions of K54.
+- kind: defect
+- found: #159, review
+
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.
@@ -563,6 +596,34 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: docs
 - found: 2026-12-05, the benchmark's move to GeometricSolvers; the part's spec records the label
   and leaves its fix out
+
+### K56 · The docs say that `SharedMirrorPairs` makes the mirrored pair share one output weight in the integrator, but the output weights of `ShallowNetAutodiffReversible` are independent.
+
+- location: `docs/src/oga/algorithms.md` `that sharing is what`
+- evidence: the table row of `SharedMirrorPairs` in `docs/src/oga/algorithms.md` gives its output
+  weights as "shared", and the paragraph below it says that both members carry the same output
+  weight and that this sharing enforces the time-reversal symmetry of the ansatz. The docstring of
+  `SharedMirrorPairs` (`src/oga/greedy.jl` `struct SharedMirrorPairs`) says the same. In the
+  integrator, `components!` (`src/nvi/shallownet_autodiff_reversible.jl`) sets
+  `ps[k][2].W[i] = x[D * (i - 1) + k]` for each `i in 1:S`, so each of the `S` neurons has its
+  own output weight as an unknown of the step solve, and only the hidden weights and biases are
+  mirrored. Only the OGA seed gives the two members of a pair one weight, through the one design
+  column of the pair.
+- kind: docs
+- found: #159, review
+
+### K57 · The `VISE` and `VISEpert` families of `scripts/default_tolerance_floor.jl` cannot run.
+
+- location: `scripts/default_tolerance_floor.jl` `function vise_basis(`
+- evidence: `vise_basis` builds a `VISEBasis`, which the package no longer defines (it is
+  `NestedSymbolicBasis`, see the first entry of `[Unreleased]` in `CHANGELOG.md`), and
+  `make` passes `VISE` the initial weights as `[T[...]]`, a `Vector{Vector{T}}`, where the
+  constructor takes the flat `init_w::AbstractVector{T}`. Each case of the two families
+  therefore prints `ERROR` in the script's `try`. The other families of the script are not
+  affected.
+- kind: defect
+- found: #159, review (the same call in `test/nvi/network_integrators_unit.jl`, fixed in the pull
+  request that adds this entry)
 
 ## Symbolic derivatives
 
