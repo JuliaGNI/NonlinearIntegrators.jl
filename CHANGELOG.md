@@ -37,9 +37,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not throw an `UndefVarError` for parameters that hold an array type with no element type,
   which its changelog records for a variational integrator of this package on a problem of two
   degrees of freedom.
+- **`GeometricIntegratorsBase` 0.8.4 is the floor.** In `Project.toml`, `GeometricIntegratorsBase`
+  goes from `0.8` to `0.8.4`, the first release whose `MidpointExtrapolation` splits a long
+  extrapolation by the distance from its start time,
+  `while abs(t + Δt - oldsol.t) < abs(newsol.t - oldsol.t)`. Before 0.8.4 the loop compared
+  absolute times, `while abs(t + Δt) < abs(newsol.t)`, so from a start time away from zero it took
+  unit steps through `t = 0`: from `t₀ = 1.05` back to `1.045` it stepped `1.05 → 0.05 → −0.95`
+  and then extrapolated over `−0.95 → 1.045`. The sub-step predictor of `IntegratorExtrapolation`
+  and `VISE`, which initialises at the absolute time `t₀` of each step with
+  `MidpointExtrapolation(5)` (`Δt = 1.0`), then got wrong starting states, of order `1e97` on a
+  double pendulum, and a `DomainError` from `cos(Inf)`. The sub-step predictor that integrates each
+  step at its own time, under `### Fixed`, needs this floor to give correct starting states from a
+  start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
+  environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
 
 ### Changed
 
+- **Zero-allocation `residual!` hot paths and cached per-step predictors and OGA dictionaries.**
+  `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
+  in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read
+  linear-output-layer activations (`r₀`, `r₁`, `m`, and `DenseNet`'s `Q`/`V`/`q`/`q0`) from the
+  trailing output-weight derivative block, bringing `residual!` to `0 B` per call. This evaluation
+  relies on internals of `SymbolicNeuralNetworks` that it does not declare public
+  (`KNOWN_ISSUES.md` K58).
+  `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` now evaluate `∂NN_ansatz_∂params!` and
+  `∂VNN_ansatz_∂params!` with the closed-form scalar chain rule (using `ForwardDiff.derivative`
+  only for `σ'` and `σ''`), eliminating the per-node `ForwardDiff.GradientConfig` allocations and
+  bringing `residual!` to `0 B`. `IntegratorExtrapolation` and `VISE` now reuse a lazily cached
+  sub-step `GeometricIntegrator` and `SolutionStep`, held per integrator cache and rebuilt
+  whenever the problem of the integrator is not the one it was built from, so each member of an
+  `EnsembleProblem`, which shares one cache between members, uses its own parameters. The cached
+  predictor otherwise gives the results of 0.6.1, which called `integrate` on a sub-problem: the
+  default initial guess of the method and a history seeded at the start of the step. It differs for
+  a failing sub-step only. When a sub-step ends `NONFINITE` or `SINGULAR`, the predictor stops with
+  a warning naming the sub-step and holds the last finite state for the remaining labels and the
+  end point; in 0.6.1 the entries after the failed step stayed at the zeros of the freshly
+  allocated solution, so the labels, `q̃` and `p̃` were zero from there on.
+  Shallow-network `initial_params!` reuses a lazily cached `OGACache` (precomputed dictionary
+  matrix, row norms, and scratch buffers). For a full-rank design, `scaled_lstsq` uses
+  `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations; full rank is read from the diagonal
+  of `R` at the tolerance `min(m, n)·eps` that `\` uses for a rectangular matrix, and otherwise
+  `scaled_lstsq` takes the rank-truncating `Â \ ŷ` as in 0.6.1. A rank-deficient design thus
+  behaves as in 0.6.1, and a full-rank one can differ from 0.6.1 by a few ulps.
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
   the first registered release whose `SparseArrays` is a weak dependency with the extension
   `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships; 1.11.1 also keeps
@@ -268,6 +307,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no minimum within reach of its start: the Morse oscillator with `S = 2` at `h = 2`. No
   globalisation of the inner solve converges there, which `KNOWN_ISSUES.md` K62 records with the
   measurements; a new test checks the error.
+- **The sub-step predictor of `IntegratorExtrapolation` and `VISE` integrates each step at its own
+  time.** It integrates the step from `t₀ = t − h` to `t`, with each sub-step at its absolute time.
+  In 0.6.1 it integrates every step on `[0, h]`, whatever the time of the step. For a
+  time-dependent Lagrangian this corrects the initial trajectory, the OGA labels and the momentum
+  seed of `IntegratorExtrapolation` (`ShallowNet`, `ShallowNetReversible`, `ShallowNetAutodiff`,
+  `ShallowNetAutodiffReversible` and `DenseNet`) and the initial guess of `VISE`, so their
+  starting points, and a solve that depends on them, differ from 0.6.1. An autonomous problem is
+  unchanged. `test/nvi/network_integrator_core.jl` checks it.
 - **The default SVD cut of the network integrators and `VISE` is `eps(T)^(2/3)`, 3.7e-11 in
   `Float64`, in place of `√eps(T)`.** The cut `√eps` dropped directions that the root needs.
   `ShallowNet` with ReLU³, `S = 6` and Gauss–Legendre of 6 nodes on the oscillator (`h = 0.25`, 40

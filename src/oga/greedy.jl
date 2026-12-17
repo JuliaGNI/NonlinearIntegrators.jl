@@ -140,39 +140,61 @@ function oga_check_neuron_count(nneurons::Int, symmetry::OGASymmetry)
 end
 
 """
-    oga_fit(oga, σ, nodes, w, y, nneurons; bias_interval, dict_amount,
-            modulation = nothing, symmetry = NoSymmetry()) -> OGAResult
+    OGACache{T, O, F, Y}
 
-Greedily fit `nneurons` neurons of a shallow (single-hidden-layer) network to the target `y` sampled at
-`nodes`, under the quadrature weights `w`.
-
-* `oga::`[`OGA`](@ref) — the dictionary, selection rule, fit and guard rails.
-* `σ` — the activation; must evaluate at `eltype(nodes)` (checked, see
-  [`oga_check_precision`](@ref)).
-* `modulation` — optional per-node factor multiplying every atom, for the boundary
-  ansatz `q(t) = (1-t) q̄ + t q + t(1-t) u(t)`, where the dictionary is
-  `t(1-t) σ(w t + b)`. Pass the `t(1-t)` vector; `nothing` means no modulation.
-* `symmetry::`[`OGASymmetry`](@ref) — how atoms map to neurons.
-
-`nneurons` must be a multiple of `neurons_per_atom(symmetry)` — even, for the two mirrored
-symmetries. An odd count is an `ArgumentError` rather than a silently short fit; see
-[`oga_check_neuron_count`](@ref).
-
-Runs entirely at `T = eltype(nodes)`.
+Precomputed dictionary matrix, row norms, scaling factors, and scratch buffers for repeated
+[`oga_fit!`](@ref) calls. The cache holds the `oga`, the activation `σ` and the `symmetry`
+that it was built for, together with the quadrature nodes, weights, modulation and neuron
+count, so every fit against it uses the same ones.
 """
-function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
-        y::AbstractVector{T}, nneurons::Int;
+struct OGACache{T, O <: OGA, F, Y <: OGASymmetry}
+    oga::O
+    σ::F
+    symmetry::Y
+    nodes::Vector{T}
+    mod::Vector{T}
+    sw_unscaled::Vector{T}
+    sw::Vector{T}
+    A::Matrix{T}
+    Ψ::Matrix{T}
+    rownorms::Vector{T}
+    scale::T
+    nfloor::T
+    coherence_cap::T
+    gainfloor::T
+    nneurons::Int
+
+    qr::IncrementalQRState{T}
+    Âsel::Matrix{T}
+    ŷ::Vector{T}
+    r̂::Vector{T}
+    g::Vector{T}
+    gcand::Vector{T}
+    score::Vector{T}
+    blocked::BitVector
+    proj::Matrix{T}
+    W::Vector{T}
+    B::Vector{T}
+    c::Vector{T}
+    atoms::Vector{Int}
+    gains::Vector{T}
+    target::Vector{T}
+end
+
+function OGACache(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
+        nneurons::Int;
         bias_interval, dict_amount::Integer,
         modulation::Union{Nothing, AbstractVector{T}} = nothing,
         symmetry::OGASymmetry = NoSymmetry()) where {T}
     oga_check_precision(σ, T)
     M = length(nodes)
-    @assert length(w) == M && length(y) == M
+    @assert length(w) == M
     oga_check_neuron_count(nneurons, symmetry)
 
-    mod = modulation === nothing ? ones(T, M) : modulation
-    sw = sqrt.(w)                      # quadrature weights are positive ⇒ real sqrt
-    ŷ = sw .* y
+    nodes_vec = Vector{T}(nodes)
+    mod = modulation === nothing ? ones(T, M) : Vector{T}(modulation)
+    sw_unscaled = sqrt.(w)
+    sw = copy(sw_unscaled)
 
     A = oga_atoms(oga.dictionary, bias_interval, dict_amount, T)
     natoms = size(A, 1)
@@ -183,7 +205,7 @@ function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
     Ψ = Matrix{T}(undef, natoms, M)
     g = Vector{T}(undef, M)
     @inbounds for i in 1:natoms
-        _score_column!(g, σ, A[i, 1], A[i, 2], nodes, mod, sw, symmetry)
+        _score_column!(g, σ, A[i, 1], A[i, 2], nodes_vec, mod, sw, symmetry)
         for j in 1:M
             Ψ[i, j] = g[j]
         end
@@ -221,17 +243,13 @@ function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
         # atoms' fit columns and the off-grid refinement's candidates — is scaled the same
         # way as `Ψ`. `ŷ` keeps the *unscaled* weights, which is what makes the unscaling of
         # the coefficients a single multiplication at the end.
-        #
-        # Scaled in place, not re-bound. `sw` is captured by the `_candidate_score` closure
-        # passed to `oga_refine` below, and a captured variable that is *re-assigned* in the
-        # enclosing scope is put in a `Core.Box` — the one boxed capture in this function, and
-        # on the hot path. `sw` is freshly allocated by `sqrt.(w)` above and aliases nothing,
-        # so mutating it is safe and drops an allocation too.
         sw .*= scale
     end
 
     nfloor = oga.norm_guard ? oga_norm_floor(T, finite_max) : zero(T)
     coherence_cap = one(T) - sqrt(eps(T))
+    gainfloor = oga.selection isa OrthogonalProjection ?
+                _min_gain(oga.selection.min_gain, T) : zero(T)
 
     nsteps = nneurons ÷ neurons_per_atom(symmetry)
     percol = columns_per_atom(symmetry)
@@ -239,7 +257,9 @@ function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
 
     qr = IncrementalQRState{T}(M, maxcols)
     Âsel = zeros(T, M, maxcols)
-    r̂ = copy(ŷ)
+    ŷ = Vector{T}(undef, M)
+    r̂ = Vector{T}(undef, M)
+    gcand = Vector{T}(undef, M)
     score = Vector{T}(undef, natoms)
     blocked = falses(natoms)
     # `Ψ Q` scratch, only needed by `OrthogonalProjection`; the other rules ignore it, so
@@ -252,13 +272,76 @@ function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
     c = zeros(T, nneurons)
     atoms = Int[]
     gains = T[]
-    gcand = Vector{T}(undef, M)      # off-grid refinement scratch, reused
+    sizehint!(atoms, nsteps)
+    sizehint!(gains, nsteps)
+    target = Vector{T}(undef, M)
 
-    # Only `OrthogonalProjection` imposes a *relative* rank-gain floor; the other rules
-    # reject a candidate only when it contributes exactly nothing, leaving the atom
-    # sequences they produce on well-conditioned problems untouched.
-    gainfloor = oga.selection isa OrthogonalProjection ?
-                _min_gain(oga.selection.min_gain, T) : zero(T)
+    return OGACache{T, typeof(oga), typeof(σ), typeof(symmetry)}(
+        oga, σ, symmetry, nodes_vec, mod, sw_unscaled, sw,
+        A, Ψ, rownorms, scale, nfloor, coherence_cap,
+        gainfloor, nneurons, qr, Âsel, ŷ, r̂, g, gcand, score, blocked, proj,
+        W, B, c, atoms, gains, target)
+end
+
+"""
+    oga_fit!(cache::OGACache{T}, y) -> OGAResult{T}
+
+Run the orthogonal greedy fit against `y` with the `oga`, activation and symmetry of
+`cache`, reusing its precomputed dictionary and scratch buffers. The returned `OGAResult{T}`
+aliases the buffers inside `cache`, so callers that retain multiple results across calls
+must copy them.
+"""
+function oga_fit!(cache::OGACache{T}, y::AbstractVector{T}) where {T}
+    oga = cache.oga
+    σ = cache.σ
+    symmetry = cache.symmetry
+    nodes = cache.nodes
+    M = length(nodes)
+    @assert length(y) == M
+
+    mod = cache.mod
+    sw_unscaled = cache.sw_unscaled
+    sw = cache.sw
+    A = cache.A
+    Ψ = cache.Ψ
+    rownorms = cache.rownorms
+    scale = cache.scale
+    nfloor = cache.nfloor
+    coherence_cap = cache.coherence_cap
+    gainfloor = cache.gainfloor
+    nneurons = cache.nneurons
+
+    qr = cache.qr
+    Âsel = cache.Âsel
+    ŷ = cache.ŷ
+    r̂ = cache.r̂
+    g = cache.g
+    gcand = cache.gcand
+    score = cache.score
+    blocked = cache.blocked
+    proj = cache.proj
+    W = cache.W
+    B = cache.B
+    c = cache.c
+    atoms = cache.atoms
+    gains = cache.gains
+
+    @inbounds for j in 1:M
+        v = sw_unscaled[j] * y[j]
+        ŷ[j] = v
+        r̂[j] = v
+    end
+
+    qr.k = 0
+    fill!(blocked, false)
+    fill!(W, zero(T))
+    fill!(B, zero(T))
+    fill!(c, zero(T))
+    empty!(atoms)
+    empty!(gains)
+
+    nsteps = nneurons ÷ neurons_per_atom(symmetry)
+    percol = columns_per_atom(symmetry)
 
     step = 0
     rejected = 0
@@ -334,6 +417,38 @@ function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
         _fill_unused!(W, B, A, blocked, nplaced, nneurons, symmetry)
 
     return OGAResult{T}(W, B, c, atoms, nplaced, sqrt(sum(abs2, r̂)), gains, rejected)
+end
+
+"""
+    oga_fit(oga, σ, nodes, w, y, nneurons; bias_interval, dict_amount,
+            modulation = nothing, symmetry = NoSymmetry()) -> OGAResult
+
+Greedily fit `nneurons` neurons of a shallow (single-hidden-layer) network to the target `y` sampled at
+`nodes`, under the quadrature weights `w`.
+
+* `oga::`[`OGA`](@ref) — the dictionary, selection rule, fit and guard rails.
+* `σ` — the activation; must evaluate at `eltype(nodes)` (checked, see
+  [`oga_check_precision`](@ref)).
+* `modulation` — optional per-node factor multiplying every atom, for the boundary
+  ansatz `q(t) = (1-t) q̄ + t q + t(1-t) u(t)`, where the dictionary is
+  `t(1-t) σ(w t + b)`. Pass the `t(1-t)` vector; `nothing` means no modulation.
+* `symmetry::`[`OGASymmetry`](@ref) — how atoms map to neurons.
+
+`nneurons` must be a multiple of `neurons_per_atom(symmetry)` — even, for the two mirrored
+symmetries. An odd count is an `ArgumentError` rather than a silently short fit; see
+[`oga_check_neuron_count`](@ref).
+
+Runs entirely at `T = eltype(nodes)`.
+"""
+function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
+        y::AbstractVector{T}, nneurons::Int;
+        bias_interval, dict_amount::Integer,
+        modulation::Union{Nothing, AbstractVector{T}} = nothing,
+        symmetry::OGASymmetry = NoSymmetry()) where {T}
+    cache = OGACache(oga, σ, nodes, w, nneurons;
+        bias_interval = bias_interval, dict_amount = dict_amount,
+        modulation = modulation, symmetry = symmetry)
+    return oga_fit!(cache, y)
 end
 
 # ---- atom → columns ---------------------------------------------------------

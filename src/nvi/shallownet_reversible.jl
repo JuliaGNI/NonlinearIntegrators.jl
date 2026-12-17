@@ -93,10 +93,11 @@ function GeometricIntegratorsBase.components!(x::AbstractVector{ST}, sol, params
     local V = cache(int, ST).V
     local X = cache(int, ST).X
 
-    local NN = method(int).basis.NN
     local ps = cache(int, ST).ps
 
-    local tbuf = cache(int, ST).tbuf
+    local tmat = cache(int, ST).tmat
+    local gbuf = cache(int, ST).gbuf
+    local layout = cache(int, ST).layout
     local r₀ = cache(int, ST).r₀
     local r₁ = cache(int, ST).r₁
     local m = cache(int, ST).m
@@ -137,38 +138,35 @@ function GeometricIntegratorsBase.components!(x::AbstractVector{ST}, sol, params
         end
     end
 
-    # Coefficients and their parameter derivatives, at the quadrature nodes and the two
-    # interval boundaries. See the equivalent block in shallownet.jl: merging the two passes
-    # over `d` lets `DVDθ` be evaluated once per node instead of twice, builds
-    # `NetworkParameters(ps[d])` once per dimension instead of four times per node, and
-    # replaces the `[:]`-copy-then-slice-assign with `copyto!` into a view.
+    # Coefficients and their parameter derivatives at the quadrature nodes and the two
+    # interval boundaries. `DQDθ` and `DVDθ` write `[L1.W; L1.b; L2.W]` into `gbuf` in place;
+    # the `L2.W` block of `DQDθ` equals the hidden-layer activations `σ(W₁ t + b₁)`.
     for d in 1:D
         psd = NetworkParameters(ps[d])
 
-        tbuf[1] = zero(ST)
-        copyto!(view(r₀, :, d), (NN.layers[1])(tbuf, ps[d][1]))
-        g0 = DQDθ(tbuf, psd)
-        copyto!(view(dqdWr₀, :, d), g0.L1.W)
-        copyto!(view(dqdbr₀, :, d), g0.L1.b)
+        tmat[1] = zero(ST)
+        _eval_eqset!(gbuf, DQDθ, tmat, psd, layout)
+        copyto!(view(dqdWr₀, :, d), view(gbuf, 1:S))
+        copyto!(view(dqdbr₀, :, d), view(gbuf, (S + 1):(2S)))
+        copyto!(view(r₀, :, d), view(gbuf, (2S + 1):(3S)))
 
-        tbuf[1] = one(ST)
-        copyto!(view(r₁, :, d), (NN.layers[1])(tbuf, ps[d][1]))
-        g1 = DQDθ(tbuf, psd)
-        copyto!(view(dqdWr₁, :, d), g1.L1.W)
-        copyto!(view(dqdbr₁, :, d), g1.L1.b)
+        tmat[1] = one(ST)
+        _eval_eqset!(gbuf, DQDθ, tmat, psd, layout)
+        copyto!(view(dqdWr₁, :, d), view(gbuf, 1:S))
+        copyto!(view(dqdbr₁, :, d), view(gbuf, (S + 1):(2S)))
+        copyto!(view(r₁, :, d), view(gbuf, (2S + 1):(3S)))
 
         for j in eachindex(quad_nodes)
-            tbuf[1] = quad_nodes[j]
-            copyto!(view(m, j, :, d), (NN.layers[1])(tbuf, ps[d][1]))
+            tmat[1] = quad_nodes[j]
+            _eval_eqset!(gbuf, DQDθ, tmat, psd, layout)
+            copyto!(view(dqdWc, j, :, d), view(gbuf, 1:S))
+            copyto!(view(dqdbc, j, :, d), view(gbuf, (S + 1):(2S)))
+            copyto!(view(m, j, :, d), view(gbuf, (2S + 1):(3S)))
 
-            g = DQDθ(tbuf, psd)
-            copyto!(view(dqdWc, j, :, d), g.L1.W)
-            copyto!(view(dqdbc, j, :, d), g.L1.b)
-
-            gv = DVDθ(tbuf, psd)
-            copyto!(view(a, j, :, d), gv.L2.W)
-            copyto!(view(dvdWc, j, :, d), gv.L1.W)
-            copyto!(view(dvdbc, j, :, d), gv.L1.b)
+            _eval_eqset!(gbuf, DVDθ, tmat, psd, layout)
+            copyto!(view(dvdWc, j, :, d), view(gbuf, 1:S))
+            copyto!(view(dvdbc, j, :, d), view(gbuf, (S + 1):(2S)))
+            copyto!(view(a, j, :, d), view(gbuf, (2S + 1):(3S)))
         end
     end
 
