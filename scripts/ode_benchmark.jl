@@ -932,11 +932,15 @@ function run_study_core(;
         b_r3 = get_shallownet_basis(:relu3, 4)
         b_th = get_shallownet_basis(:tanh, 6)
         b_si = get_shallownet_basis(:silu, 6)
+        # the ReLU³ rows that end unconverged: the Toda lattice (K68), the double pendulum (K69)
+        relu3_reason = pid == :toda_lattice_4 ? "K68" : pid == :double_pendulum ? "K69" : ""
+        relu3_exp = isempty(relu3_reason) ? :ok : :unconverged
         push!(recs,
             run_ode_case(
                 sp, "core-$(pid)-sn-relu3-s4", :shallownet, "ShallowNet ReLU³ (S=4)",
                 () -> ShallowNet(b_r3, GaussLegendreQuadrature(4); dict_amount = 400);
-                T = T_nl, h = h, solver_kwargs = reg, ref_cache, runs_dir, skip_existing))
+                T = T_nl, h = h, solver_kwargs = reg, ref_cache, runs_dir, skip_existing,
+                expected_status = relu3_exp, expected_reason = relu3_reason))
         push!(recs,
             run_ode_case(
                 sp, "core-$(pid)-sn-tanh-s6", :shallownet, "ShallowNet tanh (S=6)",
@@ -955,7 +959,9 @@ function run_study_core(;
             run_ode_case(sp, "core-$(pid)-snrev-relu3-s4",
                 :shallownet_rev, "ShallowNetRev ReLU³ (S=4)",
                 () -> ShallowNetReversible(b_r3, GaussLegendreQuadrature(4); dict_amount = 400);
-                T = T_nl, h = h, solver_kwargs = reg, ref_cache, runs_dir, skip_existing))
+                T = T_nl, h = h, solver_kwargs = reg, ref_cache, runs_dir, skip_existing,
+                expected_status = pid == :double_pendulum ? :unconverged : :ok,
+                expected_reason = pid == :double_pendulum ? "K69" : ""))
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snrev-silu-s6",
                 :shallownet_rev, "ShallowNetRev SiLU (S=6)",
@@ -976,11 +982,14 @@ function run_study_core(;
                 expected_status = :unconverged, expected_reason = "K53 precision-independent residual floor"))
         # ADRev ReLU³ on Gauss-8, here and in every study: on Gauss-4 the step equations keep a
         # discretisation residual that scales with h and stays above the solver tolerance
+        adrev_reason = pid == :morse_oscillator ? "K66" : relu3_reason
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-relu3-s4",
                 :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
                 () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
-                T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing))
+                T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
+                expected_status = isempty(adrev_reason) ? :ok : :unconverged,
+                expected_reason = adrev_reason))
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-silu-s6",
                 :shallownet_ad_rev, "ShallowNetADRev SiLU (S=6)",
@@ -1003,24 +1012,28 @@ function run_study_core(;
         if pid in (:harmonic_oscillator, :pendulum, :perturbed_pendulum,
             :morse_oscillator, :henon_heiles_qp, :kepler_e07)
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
-            exp_v = sp.D >= 2 ? :unconverged : :ok
+            vise_reason = pid == :henon_heiles_qp ?
+                          "Multi-DOF VISE / single-cosine expressivity limit" :
+                          pid == :pendulum ? "K67" : ""
             push!(recs,
                 run_ode_case(sp, "core-$(pid)-vise-single", :vise, "VISE (single-term)",
                     () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v);
                     T = T_nl, h = h, solver_kwargs = (max_iterations = 120,), ref_cache,
-                    runs_dir, skip_existing, expected_status = exp_v,
-                    expected_reason = sp.D >= 2 ?
-                                      "Multi-DOF VISE / single-cosine expressivity limit" :
-                                      ""))
+                    runs_dir, skip_existing,
+                    expected_status = isempty(vise_reason) ? :ok : :unconverged,
+                    expected_reason = vise_reason))
 
+            # the hybrid ends every step `Success` on the oscillator only
             nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
+            hybrid_ok = pid == :harmonic_oscillator
             push!(recs,
                 run_ode_case(sp, "core-$(pid)-hybrid-fourier-silu",
                     :hybrid_vise_nn, "Hybrid VISE+SiLU (Fourier)",
                     () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h);
                     T = T_nl, h = h, solver_kwargs = (max_iterations = 120,), ref_cache,
-                    runs_dir, skip_existing, expected_status = :unconverged,
-                    expected_reason = "Hybrid prototype"))
+                    runs_dir, skip_existing,
+                    expected_status = hybrid_ok ? :ok : :unconverged,
+                    expected_reason = hybrid_ok ? "" : "Hybrid prototype"))
         end
 
         # DenseNet (K52 audit on HO, Pendulum, PerturbedPendulum — 10 steps)
@@ -1297,6 +1310,17 @@ function run_study_convergence(;
     b_si = get_shallownet_basis(:silu, 6)
     b_r3_ad = get_shallownet_basis(:relu3, 4; symbolic = false)
     recs = Any[]
+    # the steps h of each problem at which the ShallowNet ReLU³ S=6 rows end every step `Success`
+    # (the others end unconverged, K65), at which the ADRev ReLU³ rows end unconverged (K66), and
+    # at which the hybrid rows end every step `Success`
+    sn6_ok = Dict(:harmonic_oscillator => (0.25, 0.5, 1.0),
+        :perturbed_pendulum => (0.25, 0.5, 1.0), :morse_oscillator => (0.25,),
+        :henon_heiles_qp => (0.5,))
+    adrev_unconverged = Dict(:harmonic_oscillator => (5.0,), :perturbed_pendulum => (5.0,),
+        :morse_oscillator => (0.5, 1.0, 2.0), :henon_heiles_qp => (1.0, 2.0, 5.0),
+        :kepler_e07 => (0.025, 0.2, 0.4))
+    hybrid_ok = Dict(:harmonic_oscillator => (0.25, 0.5, 1.0, 2.0),
+        :perturbed_pendulum => (2.0,), :morse_oscillator => (0.0625,))
 
     ladders = [
         (:harmonic_oscillator, 10.0, [0.125, 0.25, 0.5, 1.0, 2.0, 5.0]),
@@ -1310,6 +1334,9 @@ function run_study_convergence(;
         sp = catalog[pid]
         for h in hs
             hs_tag = replace(@sprintf("%.4g", h), "." => "p")
+            sn6_conv = h in get(sn6_ok, pid, ())
+            adrev_unconv = h in get(adrev_unconverged, pid, ())
+            hybrid_conv = h in get(hybrid_ok, pid, ())
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-vprk2-h$(hs_tag)", :vprk,
                     "VPRKGauss(2)", () -> VPRKGauss(2);
@@ -1341,9 +1368,10 @@ function run_study_convergence(;
                 run_ode_case(sp, "conv-$(pid)-sn-relu3-s6-h$(hs_tag)",
                     :shallownet, "ShallowNet ReLU³ (S=6)",
                     () -> ShallowNet(b_r3_6, GaussLegendreQuadrature(6); dict_amount = 400);
-                    # no shift: with an SVD cut of rtol ≈ 1e-11, λ = 0 converges the rows at
-                    # h = 0.25 to 1, and λ = 1e-5 ends every row at the iteration cap
-                    T = T_c, h = h, solver_kwargs = (max_iterations = 120,), ref_cache, runs_dir))
+                    # no shift: λ = 1e-5 ends every row at the iteration cap
+                    T = T_c, h = h, solver_kwargs = (max_iterations = 120,), ref_cache, runs_dir,
+                    expected_status = sn6_conv ? :ok : :unconverged,
+                    expected_reason = sn6_conv ? "" : "K65"))
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-sn-tanh-s6-h$(hs_tag)",
                     :shallownet, "ShallowNet tanh (S=6)",
@@ -1361,23 +1389,26 @@ function run_study_convergence(;
                     :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
                     # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
                     () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
-                    T = T_c, h = h, solver_kwargs = reg, ref_cache, runs_dir))
+                    T = T_c, h = h, solver_kwargs = reg, ref_cache, runs_dir,
+                    expected_status = adrev_unconv ? :unconverged : :ok,
+                    expected_reason = adrev_unconv ? "K66" : ""))
             if pid in (:harmonic_oscillator, :perturbed_pendulum, :morse_oscillator)
                 nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
+                vise_unconverged = pid == :morse_oscillator && h == 2.0
                 push!(recs,
                     run_ode_case(
                         sp, "conv-$(pid)-vise-h$(hs_tag)", :vise, "VISE (single-term)",
                         () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v);
-                        T = T_c, h = h, ref_cache, runs_dir))
+                        T = T_c, h = h, ref_cache, runs_dir,
+                        expected_status = vise_unconverged ? :unconverged : :ok,
+                        expected_reason = vise_unconverged ? "K67" : ""))
                 nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
                 push!(recs,
                     run_ode_case(sp, "conv-$(pid)-hybrid-h$(hs_tag)",
                         :hybrid_vise_nn, "Hybrid VISE+SiLU",
                         () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h);
-                        # the hybrid converges every step on the oscillator at h = 1 and h = 2
                         T = T_c, h = h, ref_cache, runs_dir,
-                        expected_status = pid == :harmonic_oscillator && h in (1.0, 2.0) ?
-                                          :ok : :unconverged))
+                        expected_status = hybrid_conv ? :ok : :unconverged))
                 if h >= 0.125
                     push!(recs,
                         run_ode_case(sp, "conv-$(pid)-freeknot-h$(hs_tag)",
@@ -1418,11 +1449,10 @@ function run_study_activations(;
     for (pid, T_a, h_a) in shootout_problems
         sp = catalog[pid]
         for (akey, aname, _, bint) in ACTIVATION_CATALOG
-            # ReLU³ converges every step on the oscillator (both variants) and on the perturbed
-            # pendulum (ADRev); every other row ends at least one step unconverged
+            # ReLU³ converges every step on the oscillator (both variants), and on every problem
+            # but the Morse oscillator (ADRev); every other row ends at least one step unconverged
             relu3_ok = akey == :relu3 && pid == :harmonic_oscillator
-            relu3_ok_ad = akey == :relu3 &&
-                          pid in (:harmonic_oscillator, :perturbed_pendulum)
+            relu3_ok_ad = akey == :relu3 && pid != :morse_oscillator
             b = get_shallownet_basis(akey, 6)
             push!(recs,
                 run_ode_case(
@@ -1528,6 +1558,15 @@ function run_study_hybrid(;
         (:kepler_e07, 20.0, 0.2, [:paper_single, :hybrid_fourier_silu])
     ]
 
+    # the variants that end every step `Success`; every other variant ends unconverged
+    converged = Set([
+        (:perturbed_pendulum, 1.0, :paper_single),
+        (:perturbed_pendulum, 2.0, :paper_single),
+        (:perturbed_pendulum, 2.0, :hybrid_fourier_silu),
+        (:morse_oscillator, 0.5, :paper_single),
+        (:kepler_e07, 0.2, :paper_single)
+    ])
+
     for (pid, T_h, h_h, variants) in cases
         sp = catalog[pid]
         htag = replace(@sprintf("%.3g", h_h), "." => "p")
@@ -1551,7 +1590,8 @@ function run_study_hybrid(;
                 run_ode_case(sp, "hyb-$(pid)-h$(htag)-$(v)", :hybrid_study, lbl,
                     () -> VISE(nb, GaussLegendreQuadrature(12), init);
                     T = T_h, h = h_h, solver_kwargs = (max_iterations = 200,), ref_cache, runs_dir,
-                    expected_status = :unconverged, meta = (; variant = v)))
+                    expected_status = (pid, h_h, v) in converged ? :ok : :unconverged,
+                    meta = (; variant = v)))
         end
     end
 

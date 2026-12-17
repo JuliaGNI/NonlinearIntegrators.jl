@@ -612,6 +612,96 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #167, review; a limit of the decided default cut `eps(T)^(2/3)`
 
+### K65 · `ShallowNet` with the ReLU³ basis of `S = 6` on Gauss–Legendre of 6 nodes, with no shift, ends 21 of the 28 rows of the convergence ladder unconverged.
+
+- location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
+- evidence: the rows `conv-<problem>-sn-relu3-s6-h<h>`:
+  `ShallowNet(get_shallownet_basis(:relu3, 6), GaussLegendreQuadrature(6); dict_amount = 400)`
+  with `max_iterations = 120` and no `regularization_factor`, over `T = 10` (Kepler with
+  `e = 0.7`: over one period, `2π`). Each row gives the `retcode` of the run and, in brackets, the
+  largest absolute error of the trajectory against the reference. Harmonic oscillator: `h = 0.125`
+  `Stalled` (3.1e-7), `h = 2` `Stalled` (7.7e-4), `h = 5` `MaxIters` (3.4e-3). Perturbed
+  pendulum: 0.125 `InternalLineSearchFailed` (1.9e-7), 2 `Stalled` (1.8e-5), 5 `MaxIters`
+  (7.7e-4). Morse oscillator: 0.0625 `Stalled` (3.1e-8), 0.125 `Stalled` (1.5e-6), 0.5 `Stalled`
+  (4.9e-3), 1 `MaxIters` (9.9e-2), 2 `Stalled` (0.24). Hénon–Heiles: 0.125
+  `InternalLineSearchFailed` (1.5e-7), 0.25 `MaxIters` (8.9e-7), 1 `InternalLineSearchFailed`
+  (9.9e-6), 2 `MaxIters` (1.2e-3), 5 `MaxIters` (5.4e-3). Kepler: 0.025
+  `InternalLineSearchFailed` (1.1e-7), 0.05 `Stalled` (5.6e-6), 0.1 `Stalled` (3.7e-4), 0.2
+  `MaxIters` (0.25), 0.4 `MaxIters` (0.71). The other 7 rows end every step `Success`: the
+  oscillator and the perturbed pendulum at `h = 0.25`, 0.5 and 1, the Morse oscillator at 0.25 and
+  Hénon–Heiles at 0.5. The number of failed steps per row and the cause are not determined. The
+  benchmark marks the 21 rows `expected_status = :unconverged` with this ID. Measured on `5d277af`:
+  Julia 1.13.5, GeometricIntegratorsBase 0.8.4, GeometricSolvers 0.1.10, GeometricProblems
+  0.10.4, the SVD cut `eps(T)^(2/3)`.
+- kind: defect
+- found: #163, sweep of the harness
+
+### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 11 of the 28 rows of the convergence ladder and the core row on the Morse oscillator unconverged.
+
+- location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
+- evidence: the rows `conv-<problem>-snadrev-relu3-h<h>`:
+  `ShallowNetAutodiffReversible(get_shallownet_basis(:relu3, 4; symbolic = false), GaussLegendreQuadrature(8); dict_amount = 400)`
+  with `regularization_factor = 1e-5, max_iterations = 120`, over the ladders of K65; `retcode`
+  and largest absolute error as there. Harmonic oscillator: `h = 5` `InternalLineSearchFailed`
+  (0.20). Perturbed pendulum: 5 `MaxIters` (3.5e-2). Morse oscillator: 0.5
+  `InternalLineSearchFailed` (5.3e-2), 1 `MaxIters` (0.93), 2 `InternalLineSearchFailed` (2.6).
+  Hénon–Heiles: 1 `InternalLineSearchFailed` (6.4e-3), 2 `MaxIters` (2.9e-2), 5
+  `InternalLineSearchFailed` (0.22). Kepler: 0.025 `Stalled` (4.8e-13), 0.2
+  `InternalLineSearchFailed` (0.35), 0.4 `MaxIters` (1.75). The other 17 rows end every step
+  `Success`. The core row `core-morse_oscillator-snadrev-relu3-s4` of
+  `scripts/ode_benchmark.jl` `function run_study_core(`, the same method and options over
+  `T = 20` at `h = 0.25`, ends `MaxIters` (1.8e-2); the ladder's row at `h = 0.25` over `T = 10`
+  ends `Success`. The number of failed steps per row and the cause are not determined. The
+  benchmark marks the 12 rows `expected_status = :unconverged` with this ID. Measured with the
+  versions of K65.
+- kind: defect
+- found: #163, sweep of the harness
+
+### K67 · `VISE` with the single-cosine ansatz ends two rows of the benchmark `MaxIters`: the convergence row on the Morse oscillator at `h = 2` and the core row on the pendulum.
+
+- location: `src/vise/vise.jl`
+- evidence: `VISE(nb, GaussLegendreQuadrature(8), init)` with the basis and start of
+  `build_vise_basis_and_init(<problem>, :paper_single)` in `scripts/ode_benchmark.jl`. The row
+  `conv-morse_oscillator-vise-h2` (default solver options, `T = 10`, `h = 2`) ends `MaxIters`,
+  with a largest absolute error of the trajectory of 2.8 against the reference; the row
+  `core-pendulum-vise-single` (`max_iterations = 120`, `T = 25`, `h = 0.5`) ends `MaxIters`, with
+  3.2e-4. The single-cosine rows of the ladder on the Morse oscillator at `h` from 0.0625 to 1
+  and the core rows on the oscillator, the perturbed pendulum, the Morse oscillator and Kepler
+  with `e = 0.7` end every step `Success`. The number of failed steps and the cause are not
+  determined. The benchmark marks both rows `expected_status = :unconverged` with this ID.
+  Measured with the versions of K65.
+- kind: defect
+- found: #163, sweep of the harness
+
+### K68 · On the Toda lattice of 4 particles, the core rows of `ShallowNet` and of `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` end unconverged.
+
+- location: `scripts/ode_benchmark.jl` `function run_study_core(`
+- evidence: over `T = 20` at `h = 0.5`. The row `core-toda_lattice_4-sn-relu3-s4`,
+  `ShallowNet(get_shallownet_basis(:relu3, 4), GaussLegendreQuadrature(4); dict_amount = 400)`
+  with `regularization_factor = 1e-5, max_iterations = 120`, ends `MaxIters`, with a largest
+  absolute error of the trajectory of 8.1e-5 against the reference. The row
+  `core-toda_lattice_4-snadrev-relu3-s4`, `ShallowNetAutodiffReversible` of the basis with
+  `symbolic = false` on `GaussLegendreQuadrature(8)`, with `regularization_factor = 1e-5,
+  max_iterations = 40`, ends `InternalLineSearchFailed`, with 1.1e-2. The row
+  `core-toda_lattice_4-snrev-relu3-s4` ends `Success`. The number of failed steps and the cause
+  are not determined. The benchmark marks both rows `expected_status = :unconverged` with this
+  ID. Measured with the versions of K65.
+- kind: defect
+- found: #163, sweep of the harness
+
+### K69 · On the double pendulum, the core rows of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` end `Stalled`.
+
+- location: `scripts/ode_benchmark.jl` `function run_study_core(`
+- evidence: over `T = 5` at `h = 0.05`, with `regularization_factor = 1e-5,
+  max_iterations = 120`. The rows `core-double_pendulum-sn-relu3-s4` and
+  `core-double_pendulum-snrev-relu3-s4` (Gauss–Legendre of 4 nodes) end `Stalled`, each with a
+  largest absolute error of the trajectory of 5.7e-6 against the reference, and the row
+  `core-double_pendulum-snadrev-relu3-s4` (8 nodes, `symbolic = false`) ends `Stalled`, with
+  6.5e-5. The number of failed steps and the cause are not determined. The benchmark marks the
+  three rows `expected_status = :unconverged` with this ID. Measured with the versions of K65.
+- kind: defect
+- found: #163, sweep of the harness
+
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.

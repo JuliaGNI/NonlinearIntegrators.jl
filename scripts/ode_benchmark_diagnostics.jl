@@ -424,10 +424,15 @@ end
 """
     jacobian_rank_audit(spec, method_builder, h; nsteps = 2, solver_kwargs = (;))
 
-Run `nsteps` steps on `(spec, h)` and inspect the exact ForwardDiff Jacobian of `residual!`
-from the final Newton iteration of the last step: unknown count, numerical rank (at `√eps`),
+Run `nsteps` steps on `(spec, h)` and inspect the exact ForwardDiff Jacobian of `residual!` at
+the solution that the solver accepts on the last step: unknown count, numerical rank (at `√eps`),
 nullity, raw and row-equilibrated condition number, largest singular-value spectral gap (in
-orders), and final accepted residual norm (`st.fnorm`).
+orders), and the residual norm there.
+
+The Jacobian of the last Newton iteration is taken one step before the accepted solution, at a
+residual norm far above the converged one, and its near-null singular values follow that residual.
+`ShallowNet` with ReLU³ and `S = 4` on the oscillator gives a gap of 6.9 orders there (residual
+norm 1.7e-7) and of 11.6 orders at the accepted solution (2.2e-13).
 """
 function jacobian_rank_audit(
         spec::ODEProblemSpec,
@@ -438,16 +443,12 @@ function jacobian_rank_audit(
 )
     pr = spec.build_lode(spec.q0, spec.p0; timespan = (0.0, nsteps * h), timestep = h)
     meth = method_builder()
-    last_J = Ref{Matrix{Float64}}(zeros(0, 0))
-    last_x = Ref{Vector{Float64}}(Float64[])
-    last_r = Ref{Float64}(NaN)
+    step_p = Ref{Any}(nothing)
     function rec_jac!(J, x, p)
-        r = similar(x)
-        ForwardDiff.jacobian!(J, (out, y) -> GeometricIntegratorsBase.residual!(out, y, p), r, x)
-        GeometricIntegratorsBase.residual!(r, x, p)
-        last_J[] = copy(J)
-        last_x[] = copy(x)
-        last_r[] = norm(r)
+        ForwardDiff.jacobian!(
+            J, (out, y) -> GeometricIntegratorsBase.residual!(out, y, p), similar(x), x)
+        # a copy of the step's state: after the solve the integrator moves it to the next step
+        step_p[] = (deepcopy(first(p)), Base.tail(p)...)
         return J
     end
     use_svd = (meth isa NonlinearIntegrators.NetworkIntegratorMethod) || (meth isa VISE)
@@ -456,13 +457,26 @@ function jacobian_rank_audit(
            GeometricSolvers.Static()
     sv = GeometricSolvers.Newton(; linsolve = lin, globalization = glob, jacobian = rec_jac!)
     int = GeometricIntegrator(pr, meth; solver = sv, solver_kwargs...)
-    last_st = Ref{Any}(nothing)
-    integrate(int; callback = (run, n, st) -> (last_st[] = st))
-    J = last_J[]
-    x_sol = last_x[]
+    # the accepted solution of each step, and the state of the step if its solve formed a Jacobian
+    x_acc = Ref{Vector{Float64}}(Float64[])
+    p_acc = Ref{Any}(nothing)
+    function rec_step!(run, k, st)
+        x_acc[] = collect(Float64, GeometricIntegratorsBase.nlsolution(run.integrator))
+        p_acc[] = step_p[]
+        step_p[] = nothing
+    end
+    integrate(int; callback = rec_step!)
+    x_sol = x_acc[]
     n = length(x_sol)
-    res_norm = (last_st[] !== nothing && hasproperty(last_st[], :fnorm)) ?
-               Float64(last_st[].fnorm) : last_r[]
+    J = fill(NaN, n, n)
+    r = fill(NaN, n)
+    if p_acc[] !== nothing
+        p = p_acc[]
+        ForwardDiff.jacobian!(
+            J, (out, y) -> GeometricIntegratorsBase.residual!(out, y, p), r, x_sol)
+        GeometricIntegratorsBase.residual!(r, x_sol, p)
+    end
+    res_norm = norm(r)
     if n == 0 || any(!isfinite, J)
         return (; n_unknowns = n, rank = 0, nullity = n, cond_raw = Inf, cond_eq = Inf,
             gap_orders = 0.0, res_norm = res_norm, x_sol = x_sol)
