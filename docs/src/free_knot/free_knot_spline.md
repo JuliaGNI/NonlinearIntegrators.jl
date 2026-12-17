@@ -57,9 +57,12 @@ those. Each step therefore solves in four stages:
 For a short step, the action with fixed endpoints is a minimum in the trajectory. For a quadratic
 Lagrangian, ``f(\tau) - A(q_{\text{exact}})`` is half the squared energy-norm error of the best
 spline with knots ``\tau``. So stage 3 descends towards the best free-knot spline. A collapsed
-point is no better than the cubic, so the descent does not settle there. If stage 4 still ends
-with a knot closer than ``10^{-3}`` to a neighbour or to an end of the step, the step raises an
-error.
+point is no better than the cubic, so the descent does not settle there. Where the reduced
+action is flat, its minimum lies on the boundary of the knot simplex, and the descent drives a
+knot towards an end of the step or towards its neighbour. The full system at the solution of
+stage 4 is then singular to working precision. The step warns, drops a knot and solves stages 2
+to 4 again with one knot fewer, down to the cubic step. The docstring of
+[`FreeKnotSpline`](@ref) gives the test.
 
 **Why the second test is needed.** The gain of the knots over the cubic is of the order of the
 squared error, about ``10^{-20}`` against ``|f| \approx 3 \cdot 10^{-2}`` on the oscillator below.
@@ -119,6 +122,9 @@ The rate between ``h = 1`` and ``0.5`` is 6.3. The error at ``h = 0.25`` is at r
   than the network integrators.
 - **No framework solver.** The step runs its own Newton solves, so a `solver` keyword passed to
   `GeometricIntegrator` has no effect.
+- **Long steps.** Where the potential grows without bound, the action with fixed endpoints is
+  unbounded below, and a long step finds no minimum in stage 2: it raises an error. The Morse
+  oscillator with ``S = 2`` does so at ``h = 2``.
 - **Not shown:** symplecticity, behaviour for large ``h`` or stiff problems, and ``S > 6``.
   Stages 2 and 3 hold ``q(1)`` at the cubic's endpoint; a step far from the cubic may need an
   outer loop on ``q(1)``.

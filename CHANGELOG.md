@@ -232,18 +232,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `1e-3`. The test is now that the Jacobian of the full system at the solution of stage 4 is
   singular to working precision, smallest singular value at most `n ε σ₁`: the step does not
   determine that knot. It is `4e-18 σ₁` and `8e-18 σ₁` on these two steps, against `3.3e-11 σ₁` on
-  the two-knot step of the harmonic oscillator at `h = 0.5`. The step then warns, solves stages 2 to 4 again
-  with one knot fewer, down to the cubic step of stage 1, and stores each dropped knot in
-  `nlsolution` as `τ = 1` with `c = 0`, the same spline. The two steps above are the one-knot
+  the two-knot step of the harmonic oscillator at `h = 0.5`. The step then warns, solves stages 2
+  to 4 again with one knot fewer, down to the cubic step of stage 1, and stores each dropped knot
+  in `nlsolution` as `τ = 1` with `c = 0`, the same spline. The two steps above are the one-knot
   steps, whose endpoint errors against RK4 are `4.3e-8` and `6.7e-12` in `q`, the errors that
   the two-knot point with the knot at the end had too. A step that keeps its knots gives the
   same result as before. A step that the cubic solves exactly, such as that of a free particle,
   drops every knot and is the cubic step.
 - **The docstring of `FreeKnotSpline` states that a step too long for the problem lies outside
-  the method's range and raises "the reduced action has no minimum in z".** Where the potential grows without bound, the action with
-  fixed endpoints is unbounded below, and a long step finds no minimum within reach of its start:
-  the Morse oscillator with `S = 2` at `h = 2`. No globalisation of the inner solve converges
-  there, which `KNOWN_ISSUES.md` K62 records with the measurements; a new test checks the error.
+  the method's range and raises "the reduced action has no minimum in z".** Where the potential
+  grows without bound, the action with fixed endpoints is unbounded below, and a long step finds
+  no minimum within reach of its start: the Morse oscillator with `S = 2` at `h = 2`. No
+  globalisation of the inner solve converges there, which `KNOWN_ISSUES.md` K62 records with the
+  measurements; a new test checks the error.
 
 ### Tests
 

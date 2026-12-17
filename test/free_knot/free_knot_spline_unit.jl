@@ -209,8 +209,7 @@ end
     # On a flat reduced action the descent drives a knot towards an end of the step, and the full
     # system at its solution is singular to working precision: the truncated cubic of the knot is
     # no longer determined. The step then drops a knot, solves again with S - 1 knots, warns,
-    # and stores the dropped knot as τ = 1 with c = 0, which is the same spline. Before, it raised
-    # "the knots merged or left the step".
+    # and stores the dropped knot as τ = 1 with c = 0, which is the same spline.
     #
     # Morse, h = 0.5, from (-0.65, 0): the two-knot descent ends at τ = (0.302, 0.99929). The step
     # is the one-knot step, whose endpoint errors against RK4 are 4.3e-8 in q and 5.6e-7 in p, the
@@ -224,9 +223,9 @@ end
         sol = @test_logs (
             :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step is singular") integrate(int)
         @test sol.retcode == ReturnCode.Success
-        one = integrate(prob, FreeKnotSpline(1))
-        @test isapprox(sol.q[end][1], one.q[end][1]; rtol = 8eps())
-        @test isapprox(sol.p[end][1], one.p[end][1]; rtol = 8eps())
+        one_knot = integrate(prob, FreeKnotSpline(1))
+        @test isapprox(sol.q[end][1], one_knot.q[end][1]; rtol = 8eps())
+        @test isapprox(sol.p[end][1], one_knot.p[end][1]; rtol = 8eps())
         τ, c = knots_and_weights(nlsolution(int), 2, 1)
         @test τ[2] == 1 && c[2] == 0
         @test live(τ[1:1], c[1:1])
@@ -261,12 +260,12 @@ end
         sol9 = integrate(two(9.0), FreeKnotSpline(2))
         @test collect(sol.q[0:9]) == collect(sol9.q[0:9])
         q9, p9 = sol9.q[end][1], sol9.p[end][1]
-        one = integrate(
+        one_knot = integrate(
             PerturbedPendulum.lodeproblem([q9], [p9];
                 timespan = (9.0, 10.0), timestep = 1.0, parameters = params),
             FreeKnotSpline(1))
-        @test isapprox(sol.q[end][1], one.q[end][1]; rtol = 8eps())
-        @test isapprox(sol.p[end][1], one.p[end][1]; rtol = 8eps())
+        @test isapprox(sol.q[end][1], one_knot.q[end][1]; rtol = 8eps())
+        @test isapprox(sol.p[end][1], one_knot.p[end][1]; rtol = 8eps())
         A = PerturbedPendulum.perturbation(params)
         qref, pref = rk4(
             (q, p) -> p - q * A, (q, p) -> -params.ω^2 * sin(q) + p * A, q9, p9, 1.0)

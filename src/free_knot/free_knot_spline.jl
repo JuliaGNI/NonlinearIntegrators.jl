@@ -65,8 +65,8 @@ from ``q = -0.65``, ``p = 0`` does so at ``h = 2``.
 
 A knot has reached an end of the step or merged with its neighbour when the Jacobian of the full
 system at the solution of stage 4 is singular to working precision: its smallest singular value
-is at most ``n \varepsilon \sigma_1``, with ``n`` its order, ``\varepsilon`` the machine epsilon
-and ``\sigma_1`` its largest singular value, the size of the rounding of ``J``. The truncated cubic
+is at most ``n \varepsilon \sigma_1``, the size of the rounding of ``J``, with ``n`` its order,
+``\varepsilon`` the machine epsilon and ``\sigma_1`` its largest singular value. The truncated cubic
 of such a knot is then not determined by the step: near the end ``t = 1`` it vanishes on all but
 a sliver of the step, and near ``t = 0`` or its neighbour it coincides with the cubic or with the
 neighbour's truncated cubic. A knot that has left the step, or a step that the cubic solves
