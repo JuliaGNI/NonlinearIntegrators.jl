@@ -62,8 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TemporalELM`, and wall-clock/allocation hotspot profiling. `run_all_ode_benchmarks.jl` runs
   from the shell (`julia --project=scripts scripts/run_all_ode_benchmarks.jl`); its exit status
   is 0 only when every run ends with its `expected_status` (a run expected `:unconverged` that
-  converges counts as unexpected too) and the self-checks pass, and `run_all_ode()` returns the
-  number of runs with an unexpected status.
+  converges counts as unexpected too, and so does a run expected `:failed` whose error message
+  lacks the text of its `expected_error` keyword of `run_ode_case`; a row without one matches any
+  message) and the self-checks pass, and `run_all_ode()` returns the number of runs with an
+  unexpected status. The self-checks test this with another message and with a stale `:ok` row as
+  negative controls.
   The Jacobian rank audit takes the Jacobian at the solution that the solver accepts on the last
   step, not at the iterate of the last Newton iteration, which lies one step before it at a far
   larger residual norm; the rank, gap, condition number, residual norm and kink columns of the
@@ -91,10 +94,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
   `ShallowNetAutodiffReversible` with the ReLU³ basis (K68); and the core double-pendulum rows
   of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³
-  basis (K69). The convergence row of `FreeKnotSpline(2)` on the Morse oscillator at `h = 2`
-  raises on its first step and is expected `:failed` (K70). The expected statuses follow a full
-  sweep of the harness with Julia 1.13.5, `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers`
-  0.1.10 and the SVD cut `eps(T)^(2/3)`.
+  basis (K69). The expected statuses follow a full sweep of the harness with Julia 1.13.5,
+  `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and the SVD cut `eps(T)^(2/3)`.
+  The expected statuses of the `FreeKnotSpline(2)` convergence rows follow a re-run after #166
+  with the same versions: the row on the Morse oscillator at `h = 2` raises on its first step and
+  is expected `:failed` (K62) with the error text "the reduced action has no minimum in z", and
+  the other `FreeKnotSpline(2)` convergence rows are expected `:ok`.
   Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
   studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
   pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step

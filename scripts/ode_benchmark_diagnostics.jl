@@ -3,8 +3,9 @@
 # measurement helpers for the NonlinearIntegrators.jl ODE benchmark.
 #
 # `run_ode_diagnostics_selfchecks()` checks the energy, Kepler, Toda, symplecticity,
-# reversibility, Jacobian-rank and performance helpers; the energy, Kepler, Toda,
-# symplecticity and unconverged-solve checks each include a negative control.
+# reversibility, Jacobian-rank and performance helpers and the expected-status check
+# `ode_unexpected`; the energy, Kepler, Toda, symplecticity, unconverged-solve and
+# expected-error checks each include a negative control.
 
 using ForwardDiff
 using GeometricIntegrators
@@ -870,5 +871,15 @@ function run_ode_diagnostics_selfchecks()
         @test perf_vp.median_ms_per_step > 0.0
         @test perf_vp.residual_bytes >= 0
         @test perf_vp.retcode == "Success"
+
+        # 7. A row expected `:failed` matches only its expected error; negative controls: another
+        # error, and a stale marking on a row that ends `:ok`
+        failed_row(status, err_msg) = (; status, expected_status = :failed,
+            expected_error = "the reduced action has no minimum in z", err_msg)
+        msg_expected = "FreeKnotSpline: the reduced action has no minimum in z at t = 0.0."
+        msg_other = "MethodError: no method matching"
+        @test isempty(ode_unexpected([failed_row(:failed, msg_expected)]))
+        @test length(ode_unexpected([failed_row(:failed, msg_other)])) == 1
+        @test length(ode_unexpected([failed_row(:ok, "")])) == 1
     end
 end

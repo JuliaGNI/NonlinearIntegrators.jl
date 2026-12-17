@@ -509,11 +509,12 @@ end
 """
     run_ode_case(spec, stem, family, label, method_builder;
                  T, h, solver_kwargs, ref_cache, runs_dir, expected_status,
-                 expected_reason, meta, skip_existing)
+                 expected_reason, expected_error, meta, skip_existing)
 
 Run one `(problem, method, T, h)` case, compute all accuracy, energy, invariant,
 kink/branch diagnostics, and archive the record to `joinpath(runs_dir, stem * ".jld2")`.
-Never throws on solver failure; records exact `status` and error message.
+Never throws on solver failure; records exact `status` and error message. A row expected
+`:failed` names the text that its error message contains in `expected_error`.
 """
 function run_ode_case(
         spec::ODEProblemSpec,
@@ -528,6 +529,7 @@ function run_ode_case(
         runs_dir::String = DEFAULT_ODE_RUNS,
         expected_status::Symbol = :ok,
         expected_reason::String = "",
+        expected_error::String = "",
         meta = (;),
         skip_existing::Bool = false
 )
@@ -680,6 +682,7 @@ function run_ode_case(
         status = status,
         expected_status = expected_status,
         expected_reason = expected_reason,
+        expected_error = expected_error,
         retcode = retcode_str,
         err_msg = err_msg,
         wall_s = wall_s,
@@ -1417,7 +1420,9 @@ function run_study_convergence(;
                             () -> FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4));
                             T = min(T_c, 10.0), h = h, ref_cache, runs_dir,
                             expected_status = freeknot_failed ? :failed : :ok,
-                            expected_reason = freeknot_failed ? "K70" : ""))
+                            expected_reason = freeknot_failed ? "K62" : "",
+                            expected_error = freeknot_failed ?
+                                             "the reduced action has no minimum in z" : ""))
                 end
             end
         end
@@ -1772,9 +1777,16 @@ end
 
 Return the rows whose `status` differs from their `expected_status`, in both directions: a row
 expected `:ok` that does not converge, and a row expected `:unconverged` or `:failed` that ends
-`:ok`, whose marking is then stale.
+`:ok`, whose marking is then stale. A row that ends `:failed` as expected is returned too when
+its `err_msg` does not contain its `expected_error`, so another error does not pass as the
+expected one. A row without `expected_error` matches any error message.
 """
-ode_unexpected(rows) = [r for r in rows if r.status != r.expected_status]
+function ode_unexpected(rows)
+    return filter(rows) do r
+        r.status != r.expected_status ||
+            (r.status == :failed && !occursin(get(r, :expected_error, ""), r.err_msg))
+    end
+end
 
 function run_tag(tag::Symbol; kwargs...)
     if tag == :selfcheck
