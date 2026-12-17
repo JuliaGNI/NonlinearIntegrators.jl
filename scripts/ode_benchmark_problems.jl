@@ -486,19 +486,25 @@ function _extract_qp(sol)
 end
 
 """
-    compute_reference(spec, ts; check_refinement = false)
+    compute_reference(spec, ts; check_refinement = false, nplot = 41)
 
-Compute high-accuracy reference `(qs_ref, ps_ref)` sampled at the exact time grid `ts`.
-Uses the analytic closed-form oracle when available, otherwise `VPRKGauss(8)` (order 16
-symplectic) at step `h_ref` subdividing each macrostep `h` evenly.
+Compute high-accuracy reference `(qs, ps)` sampled at the exact time grid `ts`, along with
+a dense intra-step trajectory `(ts_fine, qs_fine, ps_fine)` of at least `nplot` points per
+macrostep for plotting. Uses the analytic closed-form oracle when available, otherwise
+`VPRKGauss(8)` (order 16 symplectic) at step `h_ref` subdividing each macrostep `h` evenly.
 """
 function compute_reference(
         spec::ODEProblemSpec,
         ts::AbstractVector{<:Real};
-        check_refinement::Bool = false
+        check_refinement::Bool = false,
+        nplot::Int = 41
 )
+    n_sub_plot = max(nplot - 1, 1)
     if spec.exact_solution !== nothing
         qs, ps = spec.exact_solution(ts, spec.q0, spec.p0)
+        ts_fine = collect(range(
+            Float64(ts[1]), Float64(ts[end]); length = (length(ts) - 1) * n_sub_plot + 1))
+        qs_fine, ps_fine = spec.exact_solution(ts_fine, spec.q0, spec.p0)
         ref_diff = 0.0
         if check_refinement
             # Cross-check exact formula against VPRKGauss(8) on a short prefix
@@ -513,7 +519,8 @@ function compute_reference(
             _, qn, _ = _extract_qp(s)
             ref_diff = maximum(norm(qn[1 + (k - 1) * nsub] .- qs[k], Inf) for k in 1:ncheck)
         end
-        return (; qs, ps, oracle_kind = :exact, refinement_diff = ref_diff)
+        return (; qs, ps, ts_fine, qs_fine, ps_fine, oracle_kind = :exact,
+            refinement_diff = ref_diff)
     end
 
     t0 = Float64(ts[1])
@@ -524,10 +531,17 @@ function compute_reference(
 
     pr = spec.build_lode(spec.q0, spec.p0; timespan = (t0, T), timestep = h_sub)
     sol = integrate(pr, VPRKGauss(8))
-    _, q_all, p_all = _extract_qp(sol)
+    t_all, q_all, p_all = _extract_qp(sol)
     n_out = length(ts)
     qs = [q_all[1 + (k - 1) * nsub] for k in 1:n_out]
     ps = [p_all[1 + (k - 1) * nsub] for k in 1:n_out]
+    # Keep at least `nplot` points per macro step (up to full `h_sub` resolution) for smooth plotting
+    stride = max(1, fld(nsub, n_sub_plot))
+    fine_idx = collect(1:stride:length(t_all))
+    fine_idx[end] == length(t_all) || push!(fine_idx, length(t_all))
+    ts_fine = t_all[fine_idx]
+    qs_fine = q_all[fine_idx]
+    ps_fine = p_all[fine_idx]
 
     ref_diff = NaN
     if check_refinement
@@ -540,5 +554,6 @@ function compute_reference(
         ref_diff = maximum(norm(qs2[k] .- qs[k], Inf) for k in 1:n_out)
     end
 
-    return (; qs, ps, oracle_kind = :vprk_gauss8, refinement_diff = ref_diff)
+    return (; qs, ps, ts_fine, qs_fine, ps_fine, oracle_kind = :vprk_gauss8,
+        refinement_diff = ref_diff)
 end

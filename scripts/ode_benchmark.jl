@@ -325,6 +325,183 @@ function method_unknowns_per_step(meth, D::Int)
     end
 end
 
+# ---- Continuous intra-step trajectory evaluation for plotting ----------------
+
+function _eval_momentum_from_qv(pr, t::Float64, q::Vector{Float64}, v::Vector{Float64})
+    p = similar(q)
+    GeometricEquations.functions(pr).ϑ(p, t, q, v, GeometricIntegratorsBase.parameters(pr))
+    return p
+end
+
+function _intra_step_derivative_4th(Q::AbstractMatrix{<:Real}, h::Float64)
+    G, D = size(Q)
+    V = Matrix{Float64}(undef, G, D)
+    Δt = h / (G - 1)
+    if G >= 5
+        inv12 = 1.0 / (12.0 * Δt)
+        @inbounds for d in 1:D
+            V[1, d] = (-25Q[1, d] + 48Q[2, d] - 36Q[3, d] + 16Q[4, d] - 3Q[5, d]) * inv12
+            V[2, d] = (-3Q[1, d] - 10Q[2, d] + 18Q[3, d] - 6Q[4, d] + Q[5, d]) * inv12
+            for i in 3:(G - 2)
+                V[i, d] = (Q[i - 2, d] - 8Q[i - 1, d] + 8Q[i + 1, d] - Q[i + 2, d]) * inv12
+            end
+            V[G - 1, d] = (-Q[G - 4, d] + 6Q[G - 3, d] - 18Q[G - 2, d] +
+                           10Q[G - 1, d] + 3Q[G, d]) * inv12
+            V[G, d] = (3Q[G - 4, d] - 16Q[G - 3, d] + 36Q[G - 2, d] -
+                       48Q[G - 1, d] + 25Q[G, d]) * inv12
+        end
+    else
+        inv2 = 1.0 / (2.0 * Δt)
+        @inbounds for d in 1:D
+            V[1, d] = (Q[2, d] - Q[1, d]) / Δt
+            for i in 2:(G - 1)
+                V[i, d] = (Q[i + 1, d] - Q[i - 1, d]) * inv2
+            end
+            V[G, d] = (Q[G, d] - Q[G - 1, d]) / Δt
+        end
+    end
+    return V
+end
+
+function _continuous_qp_from_stages(
+        pr, stage_mats::AbstractVector{<:AbstractMatrix},
+        ts::Vector{Float64}, h::Float64
+)
+    isempty(stage_mats) &&
+        return Float64[], Vector{Vector{Float64}}(), Vector{Vector{Float64}}()
+    nsteps = length(stage_mats)
+    G, D = size(stage_mats[1])
+    G < 2 && return Float64[], Vector{Vector{Float64}}(), Vector{Vector{Float64}}()
+    n_fine = nsteps * (G - 1) + 1
+    ts_fine = Vector{Float64}(undef, n_fine)
+    qs_fine = Vector{Vector{Float64}}(undef, n_fine)
+    ps_fine = Vector{Vector{Float64}}(undef, n_fine)
+    Δt = h / (G - 1)
+    idx = 0
+    for n in 1:nsteps
+        Q = stage_mats[n]
+        V = _intra_step_derivative_4th(Q, h)
+        t0 = ts[n]
+        istart = n == 1 ? 1 : 2
+        for i in istart:G
+            idx += 1
+            ti = t0 + (i - 1) * Δt
+            qi = Float64[Q[i, d] for d in 1:D]
+            vi = Float64[V[i, d] for d in 1:D]
+            ts_fine[idx] = ti
+            qs_fine[idx] = qi
+            ps_fine[idx] = _eval_momentum_from_qv(pr, ti, qi, vi)
+        end
+    end
+    return ts_fine, qs_fine, ps_fine
+end
+
+function _lagrange_collocation_tables(c_nodes::AbstractVector{Float64}, nplot::Int)
+    s = length(c_nodes)
+    τs = collect(range(0.0, 1.0; length = nplot))
+    L_val = Matrix{Float64}(undef, nplot, s)
+    L_int = Matrix{Float64}(undef, nplot, s)
+    qr_rule = GaussLegendreQuadrature(max(s, 4))
+    ξ = collect(Float64, QuadratureRules.nodes(qr_rule))
+    w = collect(Float64, QuadratureRules.weights(qr_rule))
+    function lagrange_j(u::Float64, j::Int)
+        val = 1.0
+        cj = c_nodes[j]
+        @inbounds for m in 1:s
+            m == j && continue
+            val *= (u - c_nodes[m]) / (cj - c_nodes[m])
+        end
+        return val
+    end
+    for (i, τ) in enumerate(τs)
+        for j in 1:s
+            L_val[i, j] = lagrange_j(τ, j)
+            acc = 0.0
+            for q in eachindex(ξ)
+                acc += w[q] * lagrange_j(τ * ξ[q], j)
+            end
+            L_int[i, j] = τ * acc
+        end
+    end
+    return τs, L_val, L_int
+end
+
+function _continuous_qp_from_vprk(
+        pr, c_nodes::AbstractVector{Float64},
+        V_steps::Vector{Vector{Vector{Float64}}},
+        ts::Vector{Float64}, qs::Vector{Vector{Float64}},
+        h::Float64; nplot::Int = 41
+)
+    isempty(V_steps) &&
+        return Float64[], Vector{Vector{Float64}}(), Vector{Vector{Float64}}()
+    nsteps = length(V_steps)
+    D = length(qs[1])
+    τs, L_val, L_int = _lagrange_collocation_tables(c_nodes, nplot)
+    s = length(c_nodes)
+    n_fine = nsteps * (nplot - 1) + 1
+    ts_fine = Vector{Float64}(undef, n_fine)
+    qs_fine = Vector{Vector{Float64}}(undef, n_fine)
+    ps_fine = Vector{Vector{Float64}}(undef, n_fine)
+    idx = 0
+    for n in 1:nsteps
+        q0 = qs[n]
+        Vn = V_steps[n]
+        t0 = ts[n]
+        istart = n == 1 ? 1 : 2
+        for i in istart:nplot
+            idx += 1
+            ti = t0 + τs[i] * h
+            qi = copy(q0)
+            vi = zeros(Float64, D)
+            @inbounds for j in 1:s
+                lij = L_int[i, j] * h
+                lvj = L_val[i, j]
+                Vj = Vn[j]
+                for d in 1:D
+                    qi[d] += lij * Vj[d]
+                    vi[d] += lvj * Vj[d]
+                end
+            end
+            ts_fine[idx] = ti
+            qs_fine[idx] = qi
+            ps_fine[idx] = _eval_momentum_from_qv(pr, ti, qi, vi)
+        end
+    end
+    return ts_fine, qs_fine, ps_fine
+end
+
+function _continuous_qp_from_freeknot(
+        pr, S::Int, D::Int,
+        x_steps::Vector{Vector{Float64}},
+        ts::Vector{Float64}, h::Float64; nplot::Int = 41
+)
+    isempty(x_steps) &&
+        return Float64[], Vector{Vector{Float64}}(), Vector{Vector{Float64}}()
+    nsteps = length(x_steps)
+    τs = collect(range(0.0, 1.0; length = nplot))
+    n_fine = nsteps * (nplot - 1) + 1
+    ts_fine = Vector{Float64}(undef, n_fine)
+    qs_fine = Vector{Vector{Float64}}(undef, n_fine)
+    ps_fine = Vector{Vector{Float64}}(undef, n_fine)
+    idx = 0
+    for n in 1:nsteps
+        θ = @view x_steps[n][1:(end - D)]
+        t0 = ts[n]
+        istart = n == 1 ? 1 : 2
+        for i in istart:nplot
+            idx += 1
+            τ = τs[i]
+            ti = t0 + τ * h
+            qi = collect(Float64, NonlinearIntegrators.spline_q(θ, S, D, τ))
+            vi = collect(Float64, NonlinearIntegrators.spline_dq(θ, S, D, τ)) ./ h
+            ts_fine[idx] = ti
+            qs_fine[idx] = qi
+            ps_fine[idx] = _eval_momentum_from_qv(pr, ti, qi, vi)
+        end
+    end
+    return ts_fine, qs_fine, ps_fine
+end
+
 # ---- Single benchmark case runner --------------------------------------------
 
 """
@@ -373,6 +550,9 @@ function run_ode_case(
     qs = Vector{Vector{Float64}}()
     ps = Vector{Vector{Float64}}()
     ts = ts_grid
+    ts_fine = Float64[]
+    qs_fine = Vector{Vector{Float64}}()
+    ps_fine = Vector{Vector{Float64}}()
     internal_vals = nothing
     wall_s = NaN
 
@@ -380,15 +560,33 @@ function run_ode_case(
         pr = spec.build_lode(spec.q0, spec.p0; timespan = (0.0, T_exact), timestep = h)
         meth = method_builder()
         dofs = method_unknowns_per_step(meth, spec.D)
+        vprk_V_steps = Vector{Vector{Vector{Float64}}}()
+        fk_x_steps = Vector{Vector{Float64}}()
+        is_vprk = (meth isa GeometricIntegrators.VPRKMethod)
+        is_fk = (meth isa FreeKnotSpline)
+        cb = if is_vprk
+            (run, n, st) -> push!(vprk_V_steps,
+                [collect(Float64, v)
+                 for v in GeometricIntegratorsBase.cache(run.integrator).V])
+        elseif is_fk
+            (run, n, st) -> push!(fk_x_steps,
+                collect(Float64, GeometricIntegratorsBase.nlsolution(run.integrator)))
+        else
+            nothing
+        end
         t0_wall = time()
         res = Logging.with_logger(Logging.ConsoleLogger(stderr, Logging.Error)) do
-            integrate(pr, meth; solver_kwargs...)
+            cb === nothing ? integrate(pr, meth; solver_kwargs...) :
+            integrate(pr, meth; callback = cb, solver_kwargs...)
         end
         wall_s = time() - t0_wall
         sol = _unpack_sol(res)
+        stage_mats = nothing
         if res isa Tuple && length(res) >= 3
+            stage_mats = res[2]
             internal_vals = res[3]
         elseif res isa Tuple && length(res) >= 2
+            stage_mats = res[2]
             internal_vals = res[2]
         end
         retcode_str = string(sol.retcode)
@@ -398,6 +596,18 @@ function run_ode_case(
         elseif !(sol.retcode == GeometricSolutions.ReturnCode.Success ||
                  occursin("Success", retcode_str))
             status = :unconverged
+        end
+        if status != :diverged && !isempty(qs)
+            if stage_mats isa AbstractVector{<:AbstractMatrix} && !isempty(stage_mats)
+                ts_fine, qs_fine, ps_fine = _continuous_qp_from_stages(pr, stage_mats, ts, h)
+            elseif is_vprk && !isempty(vprk_V_steps)
+                c_nodes = collect(Float64, GeometricIntegratorsBase.tableau(meth).q.c)
+                ts_fine, qs_fine, ps_fine = _continuous_qp_from_vprk(
+                    pr, c_nodes, vprk_V_steps, ts, qs, h)
+            elseif is_fk && !isempty(fk_x_steps)
+                ts_fine, qs_fine, ps_fine = _continuous_qp_from_freeknot(
+                    pr, NonlinearIntegrators.nknots(meth), spec.D, fk_x_steps, ts, h)
+            end
         end
     catch e
         status = :failed
@@ -498,8 +708,14 @@ function run_ode_case(
         ts = ts,
         qs = qs,
         ps = ps,
+        ts_fine = ts_fine,
+        qs_fine = qs_fine,
+        ps_fine = ps_fine,
         qs_ref = ref.qs,
         ps_ref = ref.ps,
+        ts_ref_fine = ref.ts_fine,
+        qs_ref_fine = ref.qs_fine,
+        ps_ref_fine = ref.ps_fine,
         H_rel = ed.rel_series,
         hh_q2_sec = hh_q2_sec,
         hh_p2_sec = hh_p2_sec
@@ -592,7 +808,10 @@ function run_control_case(
     )
     jldsave(
         joinpath(runs_dir, stem * ".jld2");
-        rec = rec, ts = ts, qs = qs, ps = ps, qs_ref = ref.qs, ps_ref = ref.ps,
+        rec = rec, ts = ts, qs = qs, ps = ps,
+        ts_fine = ctrl.ts_fine, qs_fine = ctrl.qs_fine, ps_fine = ctrl.ps_fine,
+        qs_ref = ref.qs, ps_ref = ref.ps,
+        ts_ref_fine = ref.ts_fine, qs_ref_fine = ref.qs_fine, ps_ref_fine = ref.ps_fine,
         H_rel = ed.rel_series, hh_q2_sec = hh_q2_sec, hh_p2_sec = hh_p2_sec
     )
     return rec

@@ -100,7 +100,7 @@ function plot_overview_symplecticity_and_reversibility(;
 
     fig = Figure(; size = (1380, 620), figure_padding = (18, 28, 18, 18))
 
-    # Panel (a): Canonical Symplecticity Defect on PerturbedPendulum & HO
+    # Panel (a): Canonical Symplecticity Defect on PerturbedPendulum
     labels_a = [r.label for r in pp_rows]
     y_idx = collect(1:length(pp_rows))
     vals_pp = [_safe_pos(r.symp_defect; floor_val = 1e-16) for r in pp_rows]
@@ -317,7 +317,7 @@ function plot_overview_convergence_and_activations(;
         vcat(sel_std[1:5], [("FreeKnotSpline (S=2)", "FreeKnotSpline (S=2)", :solid)]))
     axislegend(ax2; position = :lt, nbanks = 2, labelsize = 8)
 
-    # Panel (c): 10-Activation Comparison on PerturbedPendulum & Morse (ShallowNet S=6)
+    # Panel (c): 10-Activation Comparison across four problems (ShallowNet S=6)
     act_keys = [:relu3, :relu5, :tanh, :elu, :gelu, :silu, :mish, :sin, :snake, :rational]
     act_names = [
         "ReLU³", "ReLU⁵", "tanh", "ELU", "GELU", "SiLU", "Mish", "sin", "Snake", "Rat"]
@@ -549,19 +549,43 @@ end
 
 # ---- 6. Per-family diagnostic figures ----------------------------------------
 
+const _SOL_MARKERS = (:circle, :utriangle, :rect, :diamond, :xcross, :star5)
+
+function _plot_continuous_and_points!(
+        ax, x_fine, y_fine, x_pts, y_pts;
+        color, linestyle, marker, label, linewidth::Float64 = 1.6,
+        markersize::Float64 = 5.5
+)
+    has_fine = !isempty(x_fine) && !isempty(y_fine) &&
+               !any(!isfinite, x_fine) && !any(!isfinite, y_fine)
+    if has_fine
+        lines!(ax, x_fine, y_fine; color = color, linestyle = linestyle,
+            linewidth = linewidth, label = label)
+    else
+        lines!(ax, x_pts, y_pts; color = color, linestyle = linestyle,
+            linewidth = linewidth, label = label)
+    end
+    scatter!(ax, x_pts, y_pts; color = color, marker = marker, markersize = markersize,
+        strokewidth = 0.5, strokecolor = :white, label = label)
+    return nothing
+end
+
 function plot_chapter_figures(;
         runs_dir::String = ODE_RUNS_DIR,
         figures_dir::String = ODE_FIGURES_DIR
 )
     mkpath(figures_dir)
-    # Helper: 2-panel trajectory/phase portrait + Hamiltonian error
+    # Helper: 2-panel trajectory/phase portrait (continuous curve + discrete step markers)
+    # and relative Hamiltonian error
     function _two_panel_1d(
-            out_stem, title_str, stems_labels; q_comp = 1, symp_ref = nothing)
+            out_stem, title_str, stems_labels; q_comp = 1, symp_ref = nothing,
+            markersize::Float64 = 5.5, legend_pos::Symbol = :rt)
         fig = Figure(; size = (1280, 440), figure_padding = (14, 20, 14, 14))
         ax1 = Axis(fig[1, 1]; title = title_str * " — Phase Portrait (q, p)", xlabel = "q", ylabel = "p")
         ax2 = Axis(fig[1, 2]; title = "Relative Hamiltonian Error",
             xlabel = "t", ylabel = "|ΔH(t)/H₀|", yscale = log10)
         t_max = 0.0
+        oracle_drawn = false
         for (idx, (st, lbl, ls)) in enumerate(stems_labels)
             a = _load_run(st; runs_dir = runs_dir)
             a === nothing && continue
@@ -569,19 +593,32 @@ function plot_chapter_figures(;
             isempty(qs) && continue
             t_max = max(t_max, ts[end])
             lbl = _status_label(lbl, _is_ok(a["rec"]))
-            if idx == 1
-                qref = [q[q_comp] for q in a["qs_ref"]]
-                pref = [p[q_comp] for p in a["ps_ref"]]
+            if !oracle_drawn
+                qref_src = haskey(a, "qs_ref_fine") && !isempty(a["qs_ref_fine"]) ?
+                           a["qs_ref_fine"] : a["qs_ref"]
+                pref_src = haskey(a, "ps_ref_fine") && !isempty(a["ps_ref_fine"]) ?
+                           a["ps_ref_fine"] : a["ps_ref"]
+                qref = [q[q_comp] for q in qref_src]
+                pref = [p[q_comp] for p in pref_src]
                 lines!(ax1, qref, pref; color = :black, linewidth = 1.6,
                     linestyle = :dot, label = "Oracle")
+                oracle_drawn = true
             end
-            if !any(q -> any(!isfinite, q), qs)
-                lines!(ax1, [q[q_comp] for q in qs], [p[q_comp] for p in ps];
-                    color = Makie.wong_colors()[mod1(idx, 7)], linestyle = ls, linewidth = 1.5, label = lbl)
+            col = Makie.wong_colors()[mod1(idx, 7)]
+            mk = _SOL_MARKERS[mod1(idx, length(_SOL_MARKERS))]
+            if !any(q -> any(!isfinite, q), qs) && !any(p -> any(!isfinite, p), ps)
+                qf = haskey(a, "qs_fine") && !isempty(a["qs_fine"]) ?
+                     [q[q_comp] for q in a["qs_fine"]] : Float64[]
+                pf = haskey(a, "ps_fine") && !isempty(a["ps_fine"]) ?
+                     [p[q_comp] for p in a["ps_fine"]] : Float64[]
+                _plot_continuous_and_points!(
+                    ax1, qf, pf, [q[q_comp] for q in qs], [p[q_comp] for p in ps];
+                    color = col, linestyle = ls, marker = mk, label = lbl,
+                    markersize = markersize)
             end
             if !isempty(hr) && !any(!isfinite, hr)
                 lines!(ax2, ts, max.(hr, 1e-16);
-                    color = Makie.wong_colors()[mod1(idx, 7)], linestyle = ls, linewidth = 1.6, label = lbl)
+                    color = col, linestyle = ls, linewidth = 1.6, label = lbl)
             end
         end
         if symp_ref !== nothing && isfinite(symp_ref) && symp_ref > 0
@@ -590,12 +627,12 @@ function plot_chapter_figures(;
                 label = @sprintf("Symp. defect %.1e", symp_ref))
         end
         t_max > 0 && xlims!(ax2, 0.0, t_max)
-        axislegend(ax1; position = :rt, labelsize = 8)
+        axislegend(ax1; position = legend_pos, labelsize = 8, merge = true)
         axislegend(ax2; position = :rb, labelsize = 8)
         save(joinpath(figures_dir, out_stem * ".png"), fig; px_per_unit = 2)
     end
 
-    # Kepler e=0.7 & e=0.9 orbital precession + energy
+    # Kepler e=0.7 & e=0.9 orbital precession (continuous orbit + step markers) + energy
     function _kepler_fig(out_stem, pid, title_str)
         fig = Figure(; size = (1280, 440), figure_padding = (14, 20, 14, 14))
         ax1 = Axis(fig[1, 1]; title = title_str * " — Orbit (q₁, q₂)",
@@ -605,11 +642,15 @@ function plot_chapter_figures(;
         items = [
             ("core-$(pid)-vprk2", "VPRKGauss(2)", :solid),
             ("core-$(pid)-vprk4", "VPRKGauss(4)", :solid),
+            ("core-$(pid)-elm-chebykan-r6", "TemporalELM ChebyKAN (r=6)", :solid),
             ("core-$(pid)-sn-relu3-s4", "ShallowNet ReLU³ (S=4)", :dash),
             ("core-$(pid)-sn-silu-s6", "ShallowNet SiLU (S=6)", :dashdot),
             ("core-$(pid)-rk4", "RK4 (control)", :dot)
         ]
         t_max = 0.0
+        oracle_drawn = false
+        ref_x_ext = (NaN, NaN)
+        ref_y_ext = (NaN, NaN)
         for (idx, (st, lbl, ls)) in enumerate(items)
             a = _load_run(st; runs_dir = runs_dir)
             a === nothing && continue
@@ -617,21 +658,42 @@ function plot_chapter_figures(;
             isempty(qs) && continue
             t_max = max(t_max, ts[end])
             lbl = _status_label(lbl, _is_ok(a["rec"]))
-            if idx == 1
-                lines!(ax1, [q[1] for q in a["qs_ref"]], [q[2] for q in a["qs_ref"]];
+            if !oracle_drawn
+                qref_src = haskey(a, "qs_ref_fine") && !isempty(a["qs_ref_fine"]) ?
+                           a["qs_ref_fine"] : a["qs_ref"]
+                rx = [q[1] for q in qref_src]
+                ry = [q[2] for q in qref_src]
+                ref_x_ext = extrema(rx)
+                ref_y_ext = extrema(ry)
+                lines!(ax1, rx, ry;
                     color = :black, linewidth = 1.4, linestyle = :dot, label = "Exact Kepler")
+                oracle_drawn = true
             end
+            col = Makie.wong_colors()[mod1(idx, 7)]
+            mk = _SOL_MARKERS[mod1(idx, length(_SOL_MARKERS))]
             if !any(q -> any(!isfinite, q), qs)
-                lines!(ax1, [q[1] for q in qs], [q[2] for q in qs];
-                    color = Makie.wong_colors()[mod1(idx, 7)], linestyle = ls, linewidth = 1.5, label = lbl)
+                q1f = haskey(a, "qs_fine") && !isempty(a["qs_fine"]) ?
+                      [q[1] for q in a["qs_fine"]] : Float64[]
+                q2f = haskey(a, "qs_fine") && !isempty(a["qs_fine"]) ?
+                      [q[2] for q in a["qs_fine"]] : Float64[]
+                _plot_continuous_and_points!(
+                    ax1, q1f, q2f, [q[1] for q in qs], [q[2] for q in qs];
+                    color = col, linestyle = ls, marker = mk, label = lbl,
+                    markersize = 4.5)
             end
             if !isempty(hr) && !any(!isfinite, hr)
                 lines!(ax2, ts, max.(hr, 1e-16);
-                    color = Makie.wong_colors()[mod1(idx, 7)], linestyle = ls, linewidth = 1.6, label = lbl)
+                    color = col, linestyle = ls, linewidth = 1.6, label = lbl)
             end
         end
+        if isfinite(ref_x_ext[1]) && isfinite(ref_y_ext[1])
+            dx = max(ref_x_ext[2] - ref_x_ext[1], 1e-3)
+            dy = max(ref_y_ext[2] - ref_y_ext[1], 1e-3)
+            limits!(ax1, (ref_x_ext[1] - 0.18 * dx, ref_x_ext[2] + 0.12 * dx),
+                (ref_y_ext[1] - 0.18 * dy, ref_y_ext[2] + 0.18 * dy))
+        end
         t_max > 0 && xlims!(ax2, 0.0, t_max)
-        axislegend(ax1; position = :lt, labelsize = 8)
+        axislegend(ax1; position = :lt, labelsize = 8, merge = true)
         axislegend(ax2; position = :rb, labelsize = 8)
         save(joinpath(figures_dir, out_stem * ".png"), fig; px_per_unit = 2)
     end
@@ -691,7 +753,8 @@ function plot_chapter_figures(;
             ("core-pendulum-sn-tanh-s6", "ShallowNet tanh (S=6)", :dot),
             ("core-pendulum-sn-silu-s6", "ShallowNet SiLU (S=6)", :dashdot),
             ("core-pendulum-pred-im10", "Predictor IM(10)", :solid)
-        ])
+        ];
+        legend_pos = :cc)
     _two_panel_1d("ch3_shallownet_morse",
         "Morse Oscillator (h = 0.25)",
         [
@@ -707,11 +770,14 @@ function plot_chapter_figures(;
         "Reversible Variants — Perturbed Pendulum (h = 0.5)",
         [
             ("core-perturbed_pendulum-vprk3", "VPRKGauss(3)", :solid),
+            ("core-perturbed_pendulum-elm-chebykan-r6",
+                "TemporalELM ChebyKAN (r=6)", :solid),
             ("core-perturbed_pendulum-snrev-relu3-s4", "ShallowNetRev ReLU³", :dash),
             ("core-perturbed_pendulum-snrev-silu-s6", "ShallowNetRev SiLU", :dot),
             ("core-perturbed_pendulum-snadrev-relu3-s4", "ShallowNetADRev ReLU³", :dashdot),
             ("core-perturbed_pendulum-snadrev-silu-s6", "ShallowNetADRev SiLU", :solid)
-        ])
+        ];
+        legend_pos = :cc)
 
     # Autodiff K53 floor & Double Pendulum stress test
     _two_panel_1d("ch5_autodiff_double_pendulum",
@@ -722,7 +788,8 @@ function plot_chapter_figures(;
             ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³ (K53)", :dot),
             ("core-double_pendulum-snadrev-relu3-s4", "ShallowNetADRev ReLU³", :dashdot),
             ("core-double_pendulum-rk4", "RK4", :solid)
-        ])
+        ];
+        markersize = 4.0)
 
     # Toda Lattice (N=4) energy error across families
     _two_panel_1d("ch6_toda4_comparison",

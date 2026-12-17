@@ -580,17 +580,19 @@ function predictor_control(spec::ODEProblemSpec, T::Float64, h::Float64; substep
     ts = [ts_all[1 + (k - 1) * substeps] for k in 1:n_mac]
     qs = [q_all[1 + (k - 1) * substeps] for k in 1:n_mac]
     ps = [p_all[1 + (k - 1) * substeps] for k in 1:n_mac]
-    return (; ts, qs, ps, retcode = sol.retcode)
+    return (; ts, qs, ps, ts_fine = ts_all, qs_fine = q_all, ps_fine = p_all,
+        retcode = sol.retcode)
 end
 
 """
-    rk4_control(spec, T, h)
+    rk4_control(spec, T, h; nplot = 41)
 
 Classical explicit 4th-order Runge–Kutta non-symplectic control on the Hamiltonian flow
 derived from `spec.hamiltonian` via `ForwardDiff` gradients: `q̇ = ∂H/∂p`, `ṗ = -∂H/∂q`.
+Also evaluates the O(h⁴) cubic Hermite continuous extension on `nplot` points per step.
 Serves as a failing negative control for canonical symplecticity and long-time energy drift.
 """
-function rk4_control(spec::ODEProblemSpec, T::Float64, h::Float64)
+function rk4_control(spec::ODEProblemSpec, T::Float64, h::Float64; nplot::Int = 41)
     D = spec.D
     H_fn = spec.hamiltonian
     function rhs(t, z)
@@ -601,20 +603,58 @@ function rk4_control(spec::ODEProblemSpec, T::Float64, h::Float64)
     ts = [k * h for k in 0:nsteps]
     qs = Vector{Vector{Float64}}(undef, nsteps + 1)
     ps = Vector{Vector{Float64}}(undef, nsteps + 1)
+    zs = Vector{Vector{Float64}}(undef, nsteps + 1)
+    dzs = Vector{Vector{Float64}}(undef, nsteps + 1)
     z = vcat(copy(spec.q0), copy(spec.p0))
+    zs[1] = copy(z)
     qs[1] = copy(spec.q0)
     ps[1] = copy(spec.p0)
     for k in 1:nsteps
         tk = ts[k]
         k1 = rhs(tk, z)
+        dzs[k] = k1
         k2 = rhs(tk + 0.5h, z .+ 0.5h .* k1)
         k3 = rhs(tk + 0.5h, z .+ 0.5h .* k2)
         k4 = rhs(tk + h, z .+ h .* k3)
         z = z .+ (h / 6.0) .* (k1 .+ 2.0 .* k2 .+ 2.0 .* k3 .+ k4)
+        zs[k + 1] = copy(z)
         qs[k + 1] = z[1:D]
         ps[k + 1] = z[(D + 1):(2D)]
     end
-    return (; ts, qs, ps)
+    dzs[nsteps + 1] = rhs(ts[end], zs[end])
+
+    # Cubic Hermite continuous extension between macro steps
+    n_sub = max(nplot, 2)
+    n_fine = nsteps * (n_sub - 1) + 1
+    ts_fine = Vector{Float64}(undef, n_fine)
+    qs_fine = Vector{Vector{Float64}}(undef, n_fine)
+    ps_fine = Vector{Vector{Float64}}(undef, n_fine)
+    ts_fine[1] = ts[1]
+    qs_fine[1] = copy(qs[1])
+    ps_fine[1] = copy(ps[1])
+    idx = 1
+    for k in 1:nsteps
+        z0 = zs[k]
+        z1 = zs[k + 1]
+        d0 = dzs[k]
+        d1 = dzs[k + 1]
+        t0 = ts[k]
+        for j in 2:n_sub
+            τ = (j - 1) / (n_sub - 1)
+            τ2 = τ * τ
+            τ3 = τ2 * τ
+            h00 = 2τ3 - 3τ2 + 1.0
+            h10 = τ3 - 2τ2 + τ
+            h01 = -2τ3 + 3τ2
+            h11 = τ3 - τ2
+            zf = h00 .* z0 .+ (h * h10) .* d0 .+ h01 .* z1 .+ (h * h11) .* d1
+            idx += 1
+            ts_fine[idx] = t0 + τ * h
+            qs_fine[idx] = zf[1:D]
+            ps_fine[idx] = zf[(D + 1):(2D)]
+        end
+    end
+    return (; ts, qs, ps, ts_fine, qs_fine, ps_fine)
 end
 
 function rk4_step_map(spec::ODEProblemSpec, h::Float64)
