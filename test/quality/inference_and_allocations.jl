@@ -45,28 +45,31 @@ end
 # (bytes per call, averaged over the calls of one measurement):
 #
 #                                 residual!   initial_guess!
-#   ShallowNet                         0         6 064
-#   ShallowNetReversible               0         4 704
-#   ShallowNetAutodiff                 0         6 304
-#   ShallowNetAutodiffReversible       0         2 992
+#   ShallowNet                         0        15 312
+#   ShallowNetReversible               0        13 952
+#   ShallowNetAutodiff                 0        15 552
+#   ShallowNetAutodiffReversible       0        12 240
 #   DenseNet                           0       (no budget)
-#   VISE                               0           352
+#   VISE                               0         9 600
 #   TemporalELM (:chebykan, r = 6)     0             0
 #
 # A measured 0 has no 1.5× ceiling. The ceiling is 32 bytes instead: half of the 64 bytes of
 # the smallest heap array, a one-element `Vector{Float64}`, so one such temporary per call
-# fails it. This holds for every `residual!` and for the `initial_guess!` of TemporalELM. The `initial_guess!` ceilings are 1.5× the figures above. They sit far
-# below what they must catch: one rebuilt sub-step predictor costs 75 000 to 79 000 bytes per
-# step for the shallow networks and 202 000 for VISE, and one rebuilt OGA dictionary
+# fails it. This holds for every `residual!` and for the `initial_guess!` of TemporalELM. Of
+# each other `initial_guess!` figure, 9 248 bytes are the temporaries of the
+# `MidpointExtrapolation` that seeds the sub-step history once per step, as in `integrate`.
+# The other `initial_guess!` ceilings are 1.5× the figures above. They sit far below what they
+# must catch: one rebuilt sub-step predictor costs 71 536 bytes per step for the 10 sub-steps
+# of the shallow networks and 200 464 for the 100 of VISE, and one rebuilt OGA dictionary
 # 172 000 to 176 000.
 const RESIDUAL_ALLOC_BUDGET = 32
 
 const INITIAL_GUESS_ALLOC_BUDGET = Dict(
-    "ShallowNet" => 9_100,
-    "ShallowNetReversible" => 7_100,
-    "ShallowNetAutodiff" => 9_500,
-    "ShallowNetAutodiffReversible" => 4_500,
-    "VISE" => 550
+    "ShallowNet" => 23_000,
+    "ShallowNetReversible" => 21_000,
+    "ShallowNetAutodiff" => 23_400,
+    "ShallowNetAutodiffReversible" => 18_400,
+    "VISE" => 14_400
 )
 
 # The measurement has to happen inside a function taking `p` as an argument, not inline in a
