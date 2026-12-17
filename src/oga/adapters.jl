@@ -20,31 +20,6 @@
 # This file is included *after* the integrator definitions, since the methods below
 # dispatch on them.
 
-"""
-    oga_seed(int, oga, symmetry, targets, modulation) -> Vector{OGAResult}
-
-Run the greedy fit once per solution component, sharing the dictionary configuration and
-quadrature taken from the integrator's method.
-
-`targets[d]` is the fit target for component `d` at the network's input nodes, and
-`modulation` is the optional per-node ansatz factor (see [`oga_fit`](@ref)).
-"""
-function oga_seed(int::GeometricIntegrator, oga::OGA, symmetry::OGASymmetry,
-        targets::AbstractVector, modulation)
-    local S = nbasis(method(int))
-    local D = length(cache(int).q̃)
-    local T = eltype(nlsolution(int))
-    local nodes = vec(T.(method(int).network_inputs))
-    local quad_weights = simpson_quadrature(extrapolation_substep(method(int)), T)
-    local σ = method(int).basis.activation
-    local bias_interval = method(int).bias_interval
-    local dict_amount = method(int).dict_amount
-
-    return [oga_fit(oga, σ, nodes, quad_weights, targets[d], S;
-                bias_interval = bias_interval, dict_amount = dict_amount,
-                modulation = modulation, symmetry = symmetry) for d in 1:D]
-end
-
 # The `t(1-t)` factor of the boundary ansatz.
 _ansatz_modulation(nodes::AbstractVector{T}) where {T} = nodes .* (one(T) .- nodes)
 
@@ -105,15 +80,14 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNet}, oga::OGA, sol)
     local T = eltype(x)
     local nl = C.network_labels
 
-    oc = _get_oga_cache(C.token, method(int), T, NoSymmetry())
-    σ = method(int).basis.activation
-    target = oc.target
+    oc = _oga_cache!(C.oga, method(int), oga, T, NoSymmetry())
+    target = oc.target::Vector{T}
     show_st = method(int).show_status
     for d in 1:D
         @inbounds for j in eachindex(target)
             target[j] = T(nl[j, d])
         end
-        r = oga_fit!(oc, oga, σ, target; symmetry = NoSymmetry())
+        r = oga_fit!(oc, target)::OGAResult{T}
         _store_params_dim!(C.ps[d], r)
         _store_full_dim!(x, r, d, D, S)
         _oga_status_dim(d, r, show_st)
@@ -133,10 +107,9 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNetAutodiff}, oga::OG
     local T = eltype(x)
     local nl = C.network_labels
 
-    oc = _get_oga_cache(C.token, method(int), T, NoSymmetry(); modulated = true)
-    σ = method(int).basis.activation
-    nodes = oc.nodes
-    target = oc.target
+    oc = _oga_cache!(C.oga, method(int), oga, T, NoSymmetry(); modulated = true)
+    nodes = oc.nodes::Vector{T}
+    target = oc.target::Vector{T}
     show_st = method(int).show_status
     for d in 1:D
         qb = T(sol.q[d])
@@ -145,7 +118,7 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNetAutodiff}, oga::OG
             t = nodes[j]
             target[j] = T(nl[j, d]) - ((one(T) - t) * qb + t * qe)
         end
-        r = oga_fit!(oc, oga, σ, target; symmetry = NoSymmetry())
+        r = oga_fit!(oc, target)::OGAResult{T}
         _store_params_dim!(C.ps[d], r)
         _store_full_dim!(x, r, d, D, S)
         x[D * S + d] = C.q̃[d]
@@ -164,15 +137,14 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNetReversible}, oga::
     local T = eltype(x)
     local nl = C.network_labels
 
-    oc = _get_oga_cache(C.token, method(int), T, MirrorPairs())
-    σ = method(int).basis.activation
-    target = oc.target
+    oc = _oga_cache!(C.oga, method(int), oga, T, MirrorPairs())
+    target = oc.target::Vector{T}
     show_st = method(int).show_status
     for d in 1:D
         @inbounds for j in eachindex(target)
             target[j] = T(nl[j, d])
         end
-        r = oga_fit!(oc, oga, σ, target; symmetry = MirrorPairs())
+        r = oga_fit!(oc, target)::OGAResult{T}
         _store_params_dim!(C.ps[d], r)
         _store_symmetric_dim!(x, r, d, D, S)
         _oga_status_dim(d, r, show_st)
@@ -191,10 +163,9 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNetAutodiffReversible
     local nl = C.network_labels
     local q̃ = C.q̃
 
-    oc = _get_oga_cache(C.token, method(int), T, SharedMirrorPairs(); modulated = true)
-    σ = method(int).basis.activation
-    nodes = oc.nodes
-    target = oc.target
+    oc = _oga_cache!(C.oga, method(int), oga, T, SharedMirrorPairs(); modulated = true)
+    nodes = oc.nodes::Vector{T}
+    target = oc.target::Vector{T}
     show_st = method(int).show_status
     for d in 1:D
         qb = T(sol.q[d])
@@ -203,7 +174,7 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNetAutodiffReversible
             t = nodes[j]
             target[j] = T(nl[j, d]) - ((one(T) - t) * qb + t * qe)
         end
-        r = oga_fit!(oc, oga, σ, target; symmetry = SharedMirrorPairs())
+        r = oga_fit!(oc, target)::OGAResult{T}
         _store_params_dim!(C.ps[d], r)
         _store_symmetric_dim!(x, r, d, D, S)
         x[D * S + d] = q̃[d]

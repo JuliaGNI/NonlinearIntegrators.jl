@@ -140,13 +140,17 @@ function oga_check_neuron_count(nneurons::Int, symmetry::OGASymmetry)
 end
 
 """
-    OGACache{T}
+    OGACache{T, O, F, Y}
 
 Precomputed dictionary matrix, row norms, scaling factors, and scratch buffers for repeated
-[`oga_fit!`](@ref) calls that share the same dictionary, activation, quadrature nodes,
-weights, modulation, neuron count, and symmetry.
+[`oga_fit!`](@ref) calls. The cache holds the `oga`, the activation `σ` and the `symmetry`
+that it was built for, together with the quadrature nodes, weights, modulation and neuron
+count, so every fit against it uses the same ones.
 """
-struct OGACache{T}
+struct OGACache{T, O <: OGA, F, Y <: OGASymmetry}
+    oga::O
+    σ::F
+    symmetry::Y
     nodes::Vector{T}
     mod::Vector{T}
     sw_unscaled::Vector{T}
@@ -272,21 +276,25 @@ function OGACache(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
     sizehint!(gains, nsteps)
     target = Vector{T}(undef, M)
 
-    return OGACache{T}(
-        nodes_vec, mod, sw_unscaled, sw, A, Ψ, rownorms, scale, nfloor, coherence_cap,
+    return OGACache{T, typeof(oga), typeof(σ), typeof(symmetry)}(
+        oga, σ, symmetry, nodes_vec, mod, sw_unscaled, sw,
+        A, Ψ, rownorms, scale, nfloor, coherence_cap,
         gainfloor, nneurons, qr, Âsel, ŷ, r̂, g, gcand, score, blocked, proj,
         W, B, c, atoms, gains, target)
 end
 
 """
-    oga_fit!(cache::OGACache{T}, oga::OGA, σ, y; symmetry = NoSymmetry()) -> OGAResult{T}
+    oga_fit!(cache::OGACache{T}, y) -> OGAResult{T}
 
-Run the orthogonal greedy fit against `y` reusing the precomputed dictionary and scratch
-buffers in `cache`. The returned `OGAResult{T}` aliases the buffers inside `cache`, so
-callers that retain multiple results across calls must copy them.
+Run the orthogonal greedy fit against `y` with the `oga`, activation and symmetry of
+`cache`, reusing its precomputed dictionary and scratch buffers. The returned `OGAResult{T}`
+aliases the buffers inside `cache`, so callers that retain multiple results across calls
+must copy them.
 """
-function oga_fit!(cache::OGACache{T}, oga::OGA, σ, y::AbstractVector{T};
-        symmetry::OGASymmetry = NoSymmetry()) where {T}
+function oga_fit!(cache::OGACache{T}, y::AbstractVector{T}) where {T}
+    oga = cache.oga
+    σ = cache.σ
+    symmetry = cache.symmetry
     nodes = cache.nodes
     M = length(nodes)
     @assert length(y) == M
@@ -440,7 +448,7 @@ function oga_fit(oga::OGA, σ, nodes::AbstractVector{T}, w::AbstractVector{T},
     cache = OGACache(oga, σ, nodes, w, nneurons;
         bias_interval = bias_interval, dict_amount = dict_amount,
         modulation = modulation, symmetry = symmetry)
-    return oga_fit!(cache, oga, σ, y; symmetry = symmetry)
+    return oga_fit!(cache, y)
 end
 
 # ---- atom → columns ---------------------------------------------------------

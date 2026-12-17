@@ -147,7 +147,8 @@ struct VISECache{ST, R} <: IODEIntegratorCache{ST}
     dqdθ₁::Matrix{ST}
 
     stage_values::Matrix{ST}
-    token::CacheToken
+    # The sub-step predictor, built on first use.
+    predictor::AuxiliarySlot
 
     function VISECache{ST, R}(D::Int, S::Int, ics; record_grid_points::Int = 41) where {
             ST, R}
@@ -182,7 +183,7 @@ struct VISECache{ST, R} <: IODEIntegratorCache{ST}
         stage_values = zeros(ST, record_grid_points, D)
 
         new{ST, R}(x, int_x, q̄, p̄, q̃, p̃, ṽ, f̃, q₀, Q, P, V, F, dqdθc, dvdθc,
-            dqdθ₀, dqdθ₁, stage_values, CacheToken())
+            dqdθ₀, dqdθ₁, stage_values, AuxiliarySlot())
     end
 end
 
@@ -232,8 +233,8 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
     end
     @debug "VISE initial guess" t=sol.t x_init=view(x, 1:S)
 
-    pred = _get_substep_predictor(
-        C.token, problem, default_iguess_integrator(method(int)),
+    pred = _substep_predictor!(
+        C.predictor, problem, default_iguess_integrator(method(int)),
         extrapolation_substep(method(int)))
     run_substep_predictor!(nothing, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D

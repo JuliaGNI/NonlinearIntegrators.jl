@@ -140,6 +140,27 @@ end
         end
     end
 
+    @testset "scaled_lstsq truncates an exact rank deficiency (Float64)" begin
+        # Seven orthogonal columns of norms 1 to 2, so κ = 2, and an eighth equal to the
+        # seventh: rank 7. The target has a residual of norm 1/2 orthogonal to the columns.
+        # The unpivoted QR solves through the deficiency with coefficients of order 1e15 and
+        # no exception; the rank-truncating solve returns the minimum-norm solution, which
+        # splits the seventh coefficient equally between the equal columns. Householder QR
+        # is backward stable, so the relative error is of order
+        # m ⋅ n ⋅ eps ⋅ (κ + κ² ‖r‖ / (‖A‖ ‖x‖)) ≤ m ⋅ n ⋅ eps ⋅ 2κ² here.
+        T = Float64
+        rng = Random.Xoshiro(160)
+        Q = Matrix(qr(randn(rng, 11, 8)).Q)
+        A₇ = Q[:, 1:7] * Diagonal([1.0, 1.25, 1.5, 1.75, 2.0, 1.1, 1.6])
+        Â = hcat(A₇, A₇[:, 7])
+        x₇ = [0.3, -0.7, 1.1, 0.2, -0.4, 0.9, 0.6]
+        ŷ = A₇ * x₇ + Q[:, 8] / 2
+        x̂ = NI.scaled_lstsq(Â, ŷ)
+        @test isapprox(x̂, [x₇[1:6]; x₇[7] / 2; x₇[7] / 2]; rtol = 11 * 8 * 2 * 4 * eps(T))
+        # A full-rank design takes the unpivoted solve and recovers its solution.
+        @test isapprox(NI.scaled_lstsq(A₇, ŷ), x₇; rtol = 11 * 7 * 2 * 4 * eps(T))
+    end
+
     @testset "IncrementalQR reproduces WeightedQR ($T)" for T in OGA_TYPES
         nodes, weights, y = oga_testcase(T)
         a = oga_fit(
@@ -338,6 +359,31 @@ end
         @test_throws ArgumentError oga_fit(OGA1d(), x -> max(zero(x), x)^3, nodes, weights,
             y, 5; bias_interval = [-pi, pi],
             dict_amount = 200, symmetry = sym)
+    end
+
+    # An `OGACache` holds its `oga`, activation and symmetry, so a fit against it cannot use
+    # others. Reused for two targets, it reproduces a fresh fit each time, and its neurons
+    # keep the structure of its symmetry.
+    @testset "a reused OGACache fits with its own symmetry ($(nameof(typeof(sym))))" for sym in (
+        NoSymmetry(), MirrorPairs(), SharedMirrorPairs())
+        T = Float64
+        nodes, weights, y = oga_testcase(T)
+        σ = x -> max(zero(x), x)^3
+        oga = OGA(BiasGrid1d(), RawProjection(), WeightedQR())
+        kw = (; bias_interval = [-T(pi), T(pi)], dict_amount = 200, symmetry = sym)
+        cache = NI.OGACache(oga, σ, nodes, weights, 4; kw...)
+        for target in (y, reverse(y))
+            r = NI.oga_fit!(cache, target)
+            fresh = oga_fit(oga, σ, nodes, weights, target, 4; kw...)
+            @test isapprox(r.W, fresh.W; rtol = 8 * eps(T))
+            @test isapprox(r.b, fresh.b; rtol = 8 * eps(T))
+            @test isapprox(r.c, fresh.c; rtol = 8 * eps(T))
+            if !(sym isa NoSymmetry)
+                @test r.W[2] == -r.W[1] && r.W[4] == -r.W[3]
+                @test r.b[2] == r.W[1] + r.b[1] && r.b[4] == r.W[3] + r.b[3]
+            end
+            sym isa SharedMirrorPairs && @test r.c[2] == r.c[1] && r.c[4] == r.c[3]
+        end
     end
 
     @testset "an odd neuron count is fine without a symmetry" begin
