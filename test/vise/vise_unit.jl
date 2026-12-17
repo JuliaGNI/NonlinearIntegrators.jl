@@ -122,15 +122,20 @@ end
             @test start_cont(t) == expected
         end
 
-        # Explicit reset_threshold = 1.0 resets when Euclidean drift from `init_w` exceeds 1.
-        vise_bounded = vise_method(; reset_threshold = 1.0)
+        # An explicit `reset_threshold = 0.5` resets when the Euclidean drift from `init_w`
+        # exceeds 0.5. The drift `mid` has norm 0.57, squared norm 0.32 and max-norm 0.4, so it
+        # resets only under the Euclidean test, not under its square or the max-norm.
+        vise_bounded = vise_method(; reset_threshold = 0.5)
         int_bounded = GeometricIntegrator(prob, vise_bounded)
         x_b = GeometricIntegratorsBase.nlsolution(int_bounded)
         int_x_b = GeometricIntegratorsBase.cache(int_bounded).int_x
         start_b(t) = (
             GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int_bounded);
             x_b[1:S])
-        for (t, previous, expected) in ((0.2, near, near), (0.2, far, w₀), (0.1, near, w₀))
+        mid = w₀ .+ [0.4, 0.4, 0.0]
+        @test norm(near - w₀) < 0.5 < norm(mid - w₀)
+        for (t, previous, expected) in ((0.2, near, near), (0.2, mid, w₀), (0.2, far, w₀),
+            (0.1, near, w₀))
             int_x_b .= previous
             @test start_b(t) == expected
         end
@@ -161,17 +166,21 @@ end
             0.5, 0.5, 0.0, 0.0, HarmonicOscillator.default_parameters(Float64))
         @test abs(sol.q[end][1] - qref) < 1e-12
 
-        # `extrapolation_substep` reaches the sub-step predictor and changes the predicted `p̃`.
+        # `extrapolation_substep` reaches the sub-step predictor. On the oscillator the implicit
+        # midpoint rule is the Cayley map, which rotates `(q, p/ω)` by `2 atan(ωh/2)`, so `n`
+        # sub-steps predict `p̃ = -ω q₀ sin(2n atan(ωh/(2n)))` exactly. Each sub-step is one
+        # linear solve of a norm-preserving map, exact up to a few `eps` of `q₀ = 0.5`, so the
+        # error stays below `10n eps`. The predictions for `n = 1` and `10` differ by 1.2e-3.
         prob_big = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
         st_big = (t = 0.5, q = [0.5], p = [0.0])
-        int_sub1 = GeometricIntegrator(prob_big, vise_method(; extrapolation_substep = 1))
-        int_sub10 = GeometricIntegrator(prob_big, vise_method(; extrapolation_substep = 10))
-        GeometricIntegratorsBase.initial_guess!(st_big, nothing, params, int_sub1)
-        GeometricIntegratorsBase.initial_guess!(st_big, nothing, params, int_sub10)
-        p̃_sub1 = GeometricIntegratorsBase.nlsolution(int_sub1)[end]
-        p̃_sub10 = GeometricIntegratorsBase.nlsolution(int_sub10)[end]
-        @test abs(p̃_sub1 - p̃_sub10) > 1e-4
+        for n in (1, 10)
+            int_n = GeometricIntegrator(prob_big, vise_method(; extrapolation_substep = n))
+            GeometricIntegratorsBase.initial_guess!(st_big, nothing, params, int_n)
+            p̃_exact = -params.ω * 0.5 * sin(2n * atan(params.ω * 0.5 / (2n)))
+            @test abs(GeometricIntegratorsBase.nlsolution(int_n)[end] - p̃_exact) ≤
+                  10n * eps()
+        end
 
         # `extrapolation_integrator` is stored, returned by `default_iguess_integrator`, and
         # used by the sub-step predictor (distinct from `ImplicitMidpoint()` on a nonlinear LODE).
@@ -190,14 +199,22 @@ end
         pend = LODEProblem(ϑ, f, ω, l, (0.0, 0.5), 0.5, [1.0], [0.2];
             v̄ = v̄, parameters = (k = k,))
         st_pend = (t = 0.5, q = [1.0], p = [0.2])
-        int_im = GeometricIntegrator(pend,
-            vise_method(;
-                extrapolation_substep = 1, extrapolation_integrator = ImplicitMidpoint()))
-        int_cn = GeometricIntegrator(pend, vise_cn)
-        GeometricIntegratorsBase.initial_guess!(st_pend, nothing, (k = k,), int_im)
-        GeometricIntegratorsBase.initial_guess!(st_pend, nothing, (k = k,), int_cn)
-        @test abs(GeometricIntegratorsBase.nlsolution(int_im)[end] -
-                  GeometricIntegratorsBase.nlsolution(int_cn)[end]) > 1e-5
+        # With one sub-step, the predicted `p̃` is one step of the integrator itself, so the
+        # reference is `integrate` with that integrator. Both solve the same step equations with
+        # GeometricSolvers' `Newton`, from different starting guesses, and a converged solve stops
+        # at the latest once its relative step falls below `x_reltol = sqrt(eps)`. So the two
+        # agree to `sqrt(eps) |p|`. The two integrators differ by 5.7e-5 here, far above that.
+        p_im = integrate(pend, ImplicitMidpoint()).p[end][1]
+        p_cn = integrate(pend, CrankNicolson()).p[end][1]
+        atol = sqrt(eps()) * abs(p_im)
+        @test abs(p_im - p_cn) > atol
+        vise_im = vise_method(;
+            extrapolation_substep = 1, extrapolation_integrator = ImplicitMidpoint())
+        for (vise_meth, p_ref) in ((vise_im, p_im), (vise_cn, p_cn))
+            int_meth = GeometricIntegrator(pend, vise_meth)
+            GeometricIntegratorsBase.initial_guess!(st_pend, nothing, (k = k,), int_meth)
+            @test abs(GeometricIntegratorsBase.nlsolution(int_meth)[end] - p_ref) ≤ atol
+        end
 
         @test_throws r"^ArgumentError: VISE: extrapolation_substep must be at least 1, got 0$" vise_method(;
             extrapolation_substep = 0)

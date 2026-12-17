@@ -40,12 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **`VISE` parameter continuation and predictor configuration.** `VISE` now accepts
-  `reset_threshold = T(Inf)` (continuing smoothly from the previous step's converged parameters
-  and resetting to `init_w` only on step 1, non-finite parameters, or when Euclidean drift exceeds
-  `reset_threshold`), honors `extrapolation_substep` (default `10`, previously hardcoded to `100`),
-  accepts `extrapolation_integrator` (default `ImplicitMidpoint()`), and detects the first step
-  for both positive and negative timesteps.
+- **`VISE` parameter continuation and predictor configuration; the default restart behaviour and
+  the default predictor change.** `VISE` accepts `reset_threshold`, whose default `T(Inf)`
+  continues each step from the previous step's converged parameters and resets them to `init_w`
+  only on step 1 or when a parameter is non-finite. Before, `initial_guess!` also reset them to
+  `init_w` whenever they had drifted more than 1 from `init_w` in the Euclidean norm; the default
+  never resets on drift. A finite `reset_threshold` resets on a drift above it, so
+  `reset_threshold = 1` restores the old restart rule. `VISE` honors `extrapolation_substep`, whose
+  default is `10` where the predictor used a fixed `100`, and accepts `extrapolation_integrator`
+  (default `ImplicitMidpoint()`); `extrapolation_substep = 100` restores the old predictor. The
+  results of a default-configured `VISE` run can therefore differ from earlier releases, in
+  the initial guess of each step and so in which solution a Newton solve reaches. `VISE` also
+  detects the first step for both positive and negative timesteps.
 - **Zero-allocation `residual!` hot paths and cached per-step predictors and OGA dictionaries.**
   `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
   in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read

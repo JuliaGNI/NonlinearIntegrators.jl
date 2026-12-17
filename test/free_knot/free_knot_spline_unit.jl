@@ -194,6 +194,11 @@ end
         @test live(τ, c)
     end
 
+    # The step is symmetric, so a step of `h` and then `-h` returns to the start up to the two
+    # stage-4 solves, each stopped at `|F|∞ ≤ tol = 16 eps (1 + |q̄|∞ + |p̄|∞)`, about 8e-15
+    # here. The bound 1e-12 leaves a factor above 50 for the conditioning of those solves; the
+    # round-trip errors measure below 1.5e-15. On a negative step without the sign of `h` in the
+    # stage-3 objective, the knots collapse and the step raises an error.
     @testset "negative step and time reversibility, S = 4" begin
         params = HarmonicOscillator.default_parameters()
         h = 0.5

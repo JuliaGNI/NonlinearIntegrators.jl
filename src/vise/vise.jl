@@ -223,15 +223,8 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
     # Identify the first step for both positive and negative `h` within a relative tolerance.
     local isfirststep = abs(sol.t - initialtime(problem) - h) ≤
                         abs(h) * sqrt(eps(typeof(h)))
-    local reset_to_init = isfirststep || !all(isfinite, C.int_x)
-    if !reset_to_init && isfinite(thresh)
-        dist² = zero(eltype(C.int_x))
-        @inbounds for i in 1:S
-            d = C.int_x[i] - w₀[i]
-            dist² += d * d
-        end
-        reset_to_init = dist² > thresh * thresh
-    end
+    local reset_to_init = isfirststep || !all(isfinite, C.int_x) ||
+                          sum(i -> abs2(C.int_x[i] - w₀[i]), 1:S) > thresh^2
     if reset_to_init
         copyto!(view(x, 1:S), w₀)
     else
