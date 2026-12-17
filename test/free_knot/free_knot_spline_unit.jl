@@ -15,10 +15,27 @@ using GeometricSolutions: ReturnCode
 using GeometricProblems.HarmonicOscillator
 using GeometricProblems: MorseOscillator, PerturbedPendulum
 using LinearAlgebra: Diagonal
+using Logging
+using QuadratureRules
+
+# `test/helpers/testsetup.jl`, which the files before this one in a run include, disables every
+# log level up to `Warn` for the whole process. The warnings that this file asserts, and their
+# absence, need `Warn` enabled; each file that wants them silenced includes that helper again.
+Logging.disable_logging(Logging.BelowMinLevel)
 
 # The knots and the truncated-cubic coefficients of the last step, from `x = (a, c, τ, p̃)`.
 function knots_and_weights(x, S, D)
     NonlinearIntegrators.spline_τ(x, S, D), NonlinearIntegrators.spline_c(x, S, D)
+end
+
+# The cubic (S = 0) step of one degree of freedom from (q̄, p̄) on [t̄, t̄ + h], stage 1 of the
+# step, from the velocity guess v̄ = p̄.
+function cubic_step(l, q̄, p̄, t̄, h, params, quadrature)
+    ξ, β = QuadratureRules.nodes(quadrature), QuadratureRules.weights(quadrature)
+    F(x) = NonlinearIntegrators.spline_residual(x, 0, 1, ξ, β, l, t̄, h, params, q̄, p̄)
+    tol = 16 * eps() * (1 + abs(q̄[1]) + abs(p̄[1]))
+    x = NonlinearIntegrators.dense_newton(F, [q̄[1], h * p̄[1], 0.0, 0.0, p̄[1]], tol, 50)
+    NonlinearIntegrators.spline_q(x[1:4], 0, 1, 1.0), x[5:5]
 end
 
 # RK4 with `n` steps on q̇ = ∂H/∂p, ṗ = -∂H/∂q of a one-dimensional problem, from (q, p) over T.
@@ -148,6 +165,45 @@ end
         @test !singular([2.0 1.0; 1.0 2.0])
     end
 
+    @testset "degenerate" begin
+        degenerate = NonlinearIntegrators.degenerate
+        # x = (a, c, τ, p̃) with D = 1, S = 2 and max|a| = 2; every value below is exact in binary
+        x(τ, c) = vcat([2.0, 1.0, 0.5, 0.25], c, τ, 0.0)
+        gap = 2.0^-8
+        @test !degenerate(x([0.25, 0.5], [1.0, 1.0]), 2, 1)
+        # a gap of at most 2⁻⁸ to t = 0, to t = 1 or to the neighbour, and a knot outside the step
+        @test degenerate(x([gap, 0.5], [1.0, 1.0]), 2, 1)
+        @test !degenerate(x([nextfloat(gap), 0.5], [1.0, 1.0]), 2, 1)
+        @test degenerate(x([0.25, 1 - gap], [1.0, 1.0]), 2, 1)
+        @test !degenerate(x([0.25, prevfloat(1 - gap)], [1.0, 1.0]), 2, 1)
+        @test degenerate(x([0.5 + gap, 0.5], [1.0, 1.0]), 2, 1)
+        @test !degenerate(x([nextfloat(0.5 + gap), 0.5], [1.0, 1.0]), 2, 1)
+        @test degenerate(x([0.25, 1.25], [1.0, 1.0]), 2, 1)
+        @test degenerate(x([-0.25, 0.5], [1.0, 1.0]), 2, 1)
+        # a truncated cubic of at most ε max|a| = 2ε on the step: |c| (1 - 0.5)³ = 16ε / 8
+        @test degenerate(x([0.25, 0.5], [1.0, 16eps()]), 2, 1)
+        @test degenerate(x([0.25, 0.5], [1.0, -16eps()]), 2, 1)
+        @test !degenerate(x([0.25, 0.5], [1.0, nextfloat(16eps())]), 2, 1)
+        # with D = 2, the truncated cubic must be that small in every degree of freedom
+        a₂ = [2.0, 1.0, 0.5, 0.25, 1.0, 1.0, 1.0, 1.0]
+        x₂(c) = vcat(a₂, vec(c), [0.25, 0.5], [0.0, 0.0])
+        @test degenerate(x₂([1.0 1.0; 16eps() 16eps()]), 2, 2)
+        @test !degenerate(x₂([1.0 1.0; 16eps() 1.0]), 2, 2)
+    end
+
+    @testset "undetermined" begin
+        undetermined = NonlinearIntegrators.undetermined
+        # x = (a, c, τ, p̃) with D = 1, S = 2: 9 unknowns. `regular` has the Jacobian I, `rank8`
+        # a singular one.
+        x(τ) = vcat([2.0, 1.0, 0.5, 0.25], [1.0, 1.0], τ, 0.0)
+        regular(y) = y
+        rank8(y) = vcat(y[1:8], 0.0)
+        # both conditions together, and each one alone
+        @test undetermined(rank8, x([2.0^-8, 0.5]), 2, 1)
+        @test !undetermined(regular, x([2.0^-8, 0.5]), 2, 1)
+        @test !undetermined(rank8, x([0.25, 0.5]), 2, 1)
+    end
+
     # Without the descent, stage 4 starts from uniform knots and the full Newton solve carries a
     # knot out of the step, where the full system is singular. The step must not return the
     # collapsed point: it drops a knot, and the three-knot step from uniform knots, without the
@@ -248,7 +304,7 @@ end
     # Perturbed pendulum, h = 1: steps 1 to 9 keep both knots, and the descent of step 10, from
     # t = 9, ends at τ = (4e-4, 0.701), where the truncated cubic of the first knot is the cubic
     # t³ of the step. Step 10 is the one-knot step from the state at t = 9, whose endpoint errors
-    # against RK4 are 6.7e-12 in q and 1.1e-11 in p; the bounds are twice the larger.
+    # against RK4 are 6.7e-12 in q and 1.1e-11 in p; the bound, 2e-11, is about twice the larger.
     @testset "a knot at an end of the step is dropped: perturbed pendulum, h = 1" begin
         params = PerturbedPendulum.default_parameters()
         two(T) = PerturbedPendulum.lodeproblem([0.5], [0.0];
@@ -271,6 +327,38 @@ end
             (q, p) -> p - q * A, (q, p) -> -params.ω^2 * sin(q) + p * A, q9, p9, 1.0)
         @test abs(sol.q[end][1] - qref) < 2e-11
         @test abs(sol.p[end][1] - pref) < 2e-11
+    end
+
+    # At h = 0.0625 the full system of a converged step is singular to working precision with live
+    # knots, because its smallest singular value falls like h⁸, but no knot is degenerate: the step
+    # keeps every knot and does not warn. The rounding of each step, at most 8 ulp of
+    # |q|, |p| ≤ 0.5, summed over the 64 steps gives the bound 64 · 8 eps(0.5) = 5.7e-14. The
+    # truncation error of the four-knot spline lies below round-off here: the errors are 6.1e-15
+    # in q and 1.5e-14 in p. The cubic step, which a step that drops every knot is, has errors of
+    # 4.5e-13 and 5.4e-13 on the same run, above the bound.
+    @testset "live knots at small h are kept: oscillator, h = 0.0625" begin
+        ϑ(p, t, q, v, params) = (p .= v)
+        f(f, t, q, v, params) = (f .= -q)
+        ω(ω, t, q, v, params) = (ω .= 0)
+        l(t, q, v, params) = v[1]^2 / 2 - q[1]^2 / 2
+        v̄(v, t, q, p, params) = (v .= p)
+        h, n = 0.0625, 64
+        prob = LODEProblem(ϑ, f, ω, l, (0.0, n * h), h, [0.5], [0.0]; v̄ = v̄)
+        int = GeometricIntegrator(prob, FreeKnotSpline(4))
+        sol = @test_logs min_level=Logging.Warn integrate(int)
+        τ, c = knots_and_weights(nlsolution(int), 4, 1)
+        @test all(<(1), τ) && all(!iszero, c)
+        t = h .* (0:n)
+        bound = n * 8 * eps(0.5)
+        @test maximum(abs, collect(sol.q[:, 1]) .- 0.5 .* cos.(t)) < bound
+        @test maximum(abs, collect(sol.p[:, 1]) .+ 0.5 .* sin.(t)) < bound
+        q, p, eq, ep = [0.5], [0.0], 0.0, 0.0
+        for k in 1:n
+            q, p = cubic_step(l, q, p, t[k], h, nothing, FreeKnotSpline(4).quadrature)
+            eq = max(eq, abs(q[1] - 0.5 * cos(t[k + 1])))
+            ep = max(ep, abs(p[1] + 0.5 * sin(t[k + 1])))
+        end
+        @test eq > bound && ep > bound
     end
 
     @testset "pendulum, S = 4" begin

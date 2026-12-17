@@ -60,9 +60,11 @@ spline with knots ``\tau``. So stage 3 descends towards the best free-knot splin
 point is no better than the cubic, so the descent does not settle there. Where the reduced
 action is flat, its minimum lies on the boundary of the knot simplex, and the descent drives a
 knot towards an end of the step or towards its neighbour. The full system at the solution of
-stage 4 is then singular to working precision. The step warns, drops a knot and solves stages 2
-to 4 again with one knot fewer, down to the cubic step. The docstring of
-[`FreeKnotSpline`](@ref) states when the system counts as singular.
+stage 4 is then singular to working precision, and the knot lies within ``2^{-8}`` of an end of
+the step or of its neighbour. The step warns, drops a knot and solves stages 2 to 4 again with one
+knot fewer, down to the cubic step. Singularity alone does not mark such a knot: for a short step
+the full system is singular to working precision with live knots too, and the step keeps those.
+The docstring of [`FreeKnotSpline`](@ref) states both conditions and the margins between them.
 
 **Why the second test is needed.** The gain of the knots over the cubic is of the order of the
 squared error, about ``10^{-20}`` against ``|f| \approx 3 \cdot 10^{-2}`` on the oscillator below.

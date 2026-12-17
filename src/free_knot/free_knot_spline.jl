@@ -63,14 +63,31 @@ from ``q = -0.65``, ``p = 0`` does so at ``h = 2``.
 
 # Dropped knots
 
-A knot has reached an end of the step or merged with its neighbour when the Jacobian of the full
-system at the solution of stage 4 is singular to working precision: its smallest singular value
-is at most ``n \varepsilon \sigma_1``, the size of the rounding of ``J``, with ``n`` its order,
-``\varepsilon`` the machine epsilon and ``\sigma_1`` its largest singular value. The truncated cubic
-of such a knot is then not determined by the step: near the end ``t = 1`` it vanishes on all but
-a sliver of the step, and near ``t = 0`` or its neighbour it coincides with the cubic or with the
-neighbour's truncated cubic. A knot that has left the step, or a step that the cubic solves
-exactly, so that no knot carries a truncated cubic, gives the same.
+The step drops a knot that it does not determine. At the solution of stage 4, two conditions
+together mark such a knot:
+
+1. The Jacobian of the full system is singular to working precision: its smallest singular
+   value is at most ``n \varepsilon \sigma_1``, the size of the rounding of ``J``, with ``n`` its
+   order, ``\varepsilon`` the machine epsilon and ``\sigma_1`` its largest singular value.
+2. A knot is degenerate: it lies within ``2^{-8}`` of an end of the step or of its neighbour, or
+   outside the step, or its truncated cubic, whose largest value on the step is
+   ``|c_{id}| (1 - \tau_i)^3``, is at most ``\varepsilon \max |a|`` in every degree of freedom,
+   below the rounding of ``q``.
+
+Near the end ``t = 1`` a truncated cubic vanishes on all but a sliver of the step, and near
+``t = 0`` or its neighbour it coincides with the cubic or with the neighbour's truncated cubic. In
+a step that the cubic solves exactly, such as that of a free particle, no knot carries a truncated
+cubic.
+
+The first condition alone does not mark such a knot. For a short step the Jacobian is singular to
+working precision with live knots too: its smallest singular value falls like ``h^8``, from
+``3 \cdot 10^{-11} \sigma_1`` at ``h = 0.5`` to ``2 \cdot 10^{-18} \sigma_1`` at ``h = 0.0625`` on
+the harmonic oscillator with `S = 2`. The step keeps such knots. The gap
+``2^{-8} \approx 3.9 \cdot 10^{-3}`` separates the two cases in the measured steps, with `S = 2`,
+4 and 6 on the harmonic oscillator, the pendulum, the perturbed pendulum and the Morse
+oscillator: a knot at an end of the step or merged with its neighbour had a gap of at most
+``7.6 \cdot 10^{-4}``, and a live knot at ``h \ge 0.0625`` a gap of at least
+``4 \cdot 10^{-2}``.
 
 The step then warns and solves stages 2 to 4 again with one knot fewer, from uniform knots,
 down to the cubic step of stage 1, which has no knot. The result stored in the cache,
@@ -350,13 +367,44 @@ function singular(J)
     σ[end] ≤ length(σ) * eps(eltype(σ)) * σ[1]
 end
 
+# The gap below which a knot counts as at an end of the step or merged with its neighbour. A
+# degenerate knot had a gap of at most 7.6e-4 in the measured steps, a live knot at h ≥ 0.0625 a
+# gap of at least 4e-2; the docstring of `FreeKnotSpline` names the steps.
+const KNOT_GAP = 2.0^-8
+
+"""
+    degenerate(x, S, D)
+
+Whether a knot of the unknowns `x` of a step with `S` knots is degenerate: within `KNOT_GAP` of
+an end of the step or of its neighbour, outside the step, or with a truncated cubic whose largest
+value on the step, `|c| (1 - τ)³`, is at most `ε max|a|` in every degree of freedom, below the
+rounding of `q`.
+"""
+function degenerate(x, S, D)
+    T = eltype(x)
+    τ, c, a = spline_τ(x, S, D), spline_c(x, S, D), spline_a(x, D)
+    minimum(diff(vcat(zero(T), sort(τ), one(T)))) ≤ T(KNOT_GAP) && return true
+    any(1:S) do i
+        maximum(abs, view(c, i, :)) * max(zero(T), 1 - τ[i])^3 ≤ eps(T) * maximum(abs, a)
+    end
+end
+
+"""
+    undetermined(F, x, S, D)
+
+Whether the system `F = 0` does not determine a knot of its solution `x` with `S` knots: a knot
+of `x` is [`degenerate`](@ref) and the Jacobian of `F` at `x` is [`singular`](@ref). The
+Jacobian is formed only where a knot is degenerate.
+"""
+undetermined(F, x, S, D) = degenerate(x, S, D) && singular(ForwardDiff.jacobian(F, x))
+
 """
     knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
 
 Stages 2 to 4 of a step with `S` knots, from the cubic step `cubic`. Returns the unknowns
-`x = (vec(a), vec(c), τ, p̃)` of the full system, or `nothing` where the Jacobian of the full
-system at `x` is [`singular`](@ref): the step does not determine a knot that has reached an end
-of the step, merged with its neighbour or left the step, or that carries no truncated cubic.
+`x = (vec(a), vec(c), τ, p̃)` of the full system, or `nothing` where the full system does not
+determine a knot of `x` ([`undetermined`](@ref)): a knot that has reached an end of the step,
+merged with its neighbour or left the step, or that carries no truncated cubic.
 """
 function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
     T = eltype(q̄)
@@ -377,7 +425,7 @@ function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
     x = dense_newton(F, vcat(spline_theta(z, φ, S, D, q̄, Q), p̃), tol, m.newton_iterations)
     x === nothing &&
         error("FreeKnotSpline: the full Newton solve did not converge at t = $t̄.")
-    singular(ForwardDiff.jacobian(F, x)) ? nothing : x
+    undetermined(F, x, S, D) ? nothing : x
 end
 
 # The unknowns of a step with `s` knots in the layout of `S ≥ s` knots: each missing knot at
@@ -415,8 +463,8 @@ function GeometricIntegratorsBase.integrate_step!(
         m.newton_iterations)
     cubic === nothing && error("FreeKnotSpline: the cubic step did not converge at t = $t̄.")
 
-    # 2. to 4. with S knots, and with one knot fewer each time the full system is singular,
-    # down to the cubic step
+    # 2. to 4. with S knots, and with one knot fewer each time the step does not determine a
+    # knot, down to the cubic step
     s = S
     x = knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
     while x === nothing
