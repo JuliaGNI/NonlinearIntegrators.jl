@@ -132,7 +132,7 @@ The solver that GeometricIntegratorsBase builds for a GeometricSolvers `Newton`,
 parameters `p` of a step, with two changes to the method. `VISE` has the same method.
 
 - A `GeometricSolvers.SVDFactorization` with no cut (`rtol === nothing`) gets the cut
-  `rtol = √eps(T)`, `T` the real type of the solver's iterate, and keeps its factorisation
+  `rtol = eps(T)^(2/3)`, `T` the real type of the solver's iterate, and keeps its factorisation
   precision, except at `Float16` (below). A cut that the caller sets, `0` included, and any other
   linear solver are kept.
 - A `regularization_factor = μ` becomes the method's diagonal shift `regularization`, because
@@ -147,8 +147,9 @@ methods is
 the default step is a truncated SVD solve with a backtracking line search, and their
 `default_options` cap the solve at `max_iterations = 1000`. The four ShallowNet families also
 set a default `f_abstol` for `Float64` and `Float32` (`default_f_abstol`), except
-`ShallowNetAutodiff` in `Float64`; it, `DenseNet`, `VISE` and every other element type keep
-GeometricIntegratorsBase's default `f_abstol`.
+`ShallowNetAutodiff` in `Float64`; it, `DenseNet` and every other element type keep
+GeometricIntegratorsBase's default `f_abstol`. `VISE` sets `f_abstol = 1e-13` in `Float64` and
+keeps that default at every other element type.
 
 **The Newton Jacobian of a network integrator is exactly rank deficient, and no amount of
 conditioning care changes that.** Two mechanisms stack. The activation `relu_k(k)` is
@@ -169,13 +170,13 @@ failed on Linux (issue
 converges to `3e-12` whenever it does not throw. That is exactly the situation a minimum-norm
 solve is defined for, so the deficient directions are dropped instead of divided by.
 
-The truncated SVD gives the minimum-norm step, cut at `√eps(T)`. A caller's cut wins, and a
+The truncated SVD gives the minimum-norm step, cut at `eps(T)^(2/3)`. A caller's cut wins, and a
 caller who wants a singular Jacobian reported rather than solved passes
 `GeometricSolvers.Newton()`, whose linear solver is an LU.
 
 The dense SVD of GeometricSolvers factorises a LAPACK element type only, so at `Float16` an
 `SVDFactorization` with no factor type and no cut, the default's or a caller's, factorises in
-`Float32` with the cut `√eps(Float16)`. One with no factor type and a numeric cut is kept, and
+`Float32` with the cut `eps(Float16)^(2/3)`. One with no factor type and a numeric cut is kept, and
 fails at `Float16`.
 """
 function initsolver(
@@ -210,13 +211,23 @@ function with_cut(m::GeometricSolvers.Newton, ::Type{T}) where {T}
 end
 with_cut(linsolve, ::Type) = linsolve
 function with_cut(::GeometricSolvers.SVDFactorization{TF, Nothing}, ::Type{T}) where {TF, T}
-    GeometricSolvers.SVDFactorization{TF}(; rtol = sqrt(eps(T)))
+    GeometricSolvers.SVDFactorization{TF}(; rtol = svd_cut(T))
 end
 # the dense SVD factorises a LAPACK element type only, so the default factorises a `Float16`
 # Jacobian in `Float32`; the cut stays the one of the `Float16` iterate
 function with_cut(::GeometricSolvers.SVDFactorization{Nothing, Nothing}, ::Type{Float16})
-    GeometricSolvers.SVDFactorization(Float32; rtol = sqrt(eps(Float16)))
+    GeometricSolvers.SVDFactorization(Float32; rtol = svd_cut(Float16))
 end
+
+# The relative cut `eps(T)^(2/3)`, 3.7e-11 in `Float64`. The SVD moves each singular value by
+# about `eps(T)` times the largest one, so the cut stays far above `eps(T)` and drops the exactly
+# null directions of the ansatz, and it lies below `√eps(T)` at every type. `√eps` drops directions
+# that the root needs, with no shift: `ShallowNet` with ReLU³ and `S = 6` on the oscillator ends
+# `LINESEARCH_FAILED` at a residual norm of 2e-7 to 2e-6 at rank 7 to 8 of 19, and `VISE` with the
+# single cosine on the perturbed pendulum ends `STALLED` at 1e-9 to 5.5e-9 at rank 3 of 4. The
+# cuts 1e-12, 1e-11, 3.7e-11 and 1e-10 converge the first run, the cuts 1e-13 to 3.7e-11 the
+# second down to its residual floor, and `S = 4` keeps its rank 5 of 13.
+svd_cut(::Type{T}) where {T} = cbrt(eps(T))^2
 
 function with_shift(m::GeometricSolvers.Newton, μ)
     iszero(μ) && return m
