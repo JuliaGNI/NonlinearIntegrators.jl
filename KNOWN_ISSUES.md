@@ -467,21 +467,25 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #155, review
 
-### K59 · `ShallowNetAutodiffReversible` with the ReLU³ basis fails the step solve on every step of the long runs on the perturbed pendulum and on Hénon–Heiles, at a residual norm of 8e-12 to 1.6e-7.
+### K59 · `ShallowNetAutodiffReversible` with the ReLU³ basis fails the step solve of the long run on Hénon–Heiles, and on Gauss-4 also on the perturbed pendulum.
 
 - location: `src/nvi/shallownet_autodiff_reversible.jl` `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
 - evidence: the row `lt-<problem>-snadrev-relu3` of `scripts/ode_benchmark.jl`
-  `function run_study_structure(`:
+  `function run_study_structure(`, which builds the method on `GaussLegendreQuadrature(8)` with
+  `regularization_factor = 1e-5, max_iterations = 150`, at the step 0.5: on `PerturbedPendulum`
+  over `T = 250` the run ends `Success`, final error 8.9e-15; on `:henon_heiles_qp` over
+  `T = 150` it ends `Stalled`, final error 2.4e3. The benchmark marks the Hénon–Heiles row
+  `expected_status = :unconverged` with this ID. An SVD cut of `rtol = 1e-11` does not converge
+  the core row of the same method on Hénon–Heiles. On Gauss-4,
   `ShallowNetAutodiffReversible(get_shallownet_basis(:relu3, 4; symbolic = false), GaussLegendreQuadrature(4); dict_amount = 400)`
-  with `regularization_factor = 1e-5, max_iterations = 150`, at the step 0.5, the status of each
-  step read by `integrate`'s `callback`. On `PerturbedPendulum` over `T = 250`, all 500 steps end
+  with the same options, the status of each
+  step read by `integrate`'s `callback`: on `PerturbedPendulum` over `T = 250`, all 500 steps end
   `STALLED` or `LINESEARCH_FAILED` with a step norm of 0, at a residual norm of 8e-12 to 8e-9 and
   a numerical rank of 4; `regularization_factor = 0` gives the same, and the trajectory error
   against the reference is 5.2e-11. On `HenonHeilesPotential` (the catalogue entry
   `:henon_heiles_qp` of `scripts/ode_benchmark_problems.jl`) over `T = 150`, all 300 steps fail at 1.2e-8 to 1.6e-7, rank 8, and the trajectory
   error is 4.4e-8. `ShallowNetReversible` with the symbolic ReLU³ basis converges on the same
-  rows of the structure study. The benchmark marks both rows `expected_status = :unconverged`
-  with this ID. Julia 1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9,
+  rows of the structure study. Julia 1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9,
   GeometricProblems 0.10.4.
 - kind: defect
 - found: #163, review; K55

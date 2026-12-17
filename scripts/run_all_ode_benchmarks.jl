@@ -2,8 +2,8 @@
 # audits, Markdown summary tables, and CairoMakie figures into
 # `runs/ode-benchmark/` and `results/ode-benchmark/` (override via keyword arguments).
 #
-# From the shell, the exit status is 0 only when every run ends with status `:ok` or with
-# its `expected_status`, and the diagnostic self-checks pass:
+# From the shell, the exit status is 0 only when every run ends with its `expected_status`,
+# `:ok` included, and the diagnostic self-checks pass:
 #   julia --project=scripts scripts/run_all_ode_benchmarks.jl
 #
 # From a session started with `--project=scripts`, `run_all_ode()` returns the number of

@@ -155,11 +155,13 @@ function build_vise_basis_and_init(problem_id::Symbol, variant::Symbol)
             end
         elseif problem_id == :pendulum
             if variant == :paper_single
-                @variables W[1:4]
-                # Oscillates around q = π: q(t) = π + A cos(ω t + φ)
-                q = [W[1] * cos(W[2] * t + W[3]) + W[4]]
+                @variables W[1:3]
+                # Oscillates around q = π: q(t) = π + A cos(ω t + φ). The centre is fixed, as in
+                # the oscillator and perturbed-pendulum variants: with a free offset the ansatz is
+                # not identifiable on one step, and the iterate drifts to A → 0, ω → 0.
+                q = [W[1] * cos(W[2] * t + W[3]) + π]
                 return NestedSymbolicBasis{Float64}(q, [W], t, 1),
-                [acos(0.4) - π, 0.82, 0.0, π]
+                [acos(0.4) - π, 0.82, 0.0]
             elseif variant == :multi_tone_2
                 @variables W[1:6]
                 # Odd harmonics around π: c0 + A1 cos(ωt + φ) + A3 cos(3(ωt + φ))
@@ -972,10 +974,12 @@ function run_study_core(;
                 () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
                 expected_status = :unconverged, expected_reason = "K53 precision-independent residual floor"))
+        # ADRev ReLU³ on Gauss-8, here and in every study: on Gauss-4 the step equations keep a
+        # discretisation residual that scales with h and stays above the solver tolerance
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-relu3-s4",
                 :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
-                () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
+                () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing))
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-silu-s6",
@@ -1158,7 +1162,8 @@ function run_study_structure(;
             () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400), h; sk = reg)
         audit_one(pid, "struct-$(pid)-snadrev-relu3",
             :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
-            () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400), h; sk = reg)
+            # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
+            () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400), h; sk = reg)
         audit_one(pid, "struct-$(pid)-snadrev-tanh",
             :shallownet_ad_rev, "ShallowNetADRev tanh (S=4)",
             () -> ShallowNetAutodiffReversible(b_th_ad, GaussLegendreQuadrature(4); dict_amount = 400), h; sk = reg)
@@ -1224,9 +1229,12 @@ function run_study_structure(;
         push!(longtime_recs,
             run_ode_case(sp, "lt-$(pid)-snadrev-relu3", :shallownet_ad_rev,
                 "ShallowNetADRev ReLU³ (S=4)",
-                () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
+                # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
+                () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
+                # on Gauss-8 the perturbed pendulum converges every step; Hénon–Heiles does not
                 T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir,
-                expected_status = :unconverged, expected_reason = "K59"))
+                expected_status = pid == :henon_heiles_qp ? :unconverged : :ok,
+                expected_reason = pid == :henon_heiles_qp ? "K59" : ""))
         if pid == :perturbed_pendulum
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
             push!(longtime_recs,
@@ -1336,7 +1344,9 @@ function run_study_convergence(;
                 run_ode_case(sp, "conv-$(pid)-sn-relu3-s6-h$(hs_tag)",
                     :shallownet, "ShallowNet ReLU³ (S=6)",
                     () -> ShallowNet(b_r3_6, GaussLegendreQuadrature(6); dict_amount = 400);
-                    T = T_c, h = h, solver_kwargs = reg, ref_cache, runs_dir))
+                    # no shift: with an SVD cut of rtol ≈ 1e-11, λ = 0 converges the rows at
+                    # h = 0.25 to 1, and λ = 1e-5 ends every row at the iteration cap
+                    T = T_c, h = h, solver_kwargs = (max_iterations = 120,), ref_cache, runs_dir))
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-sn-tanh-s6-h$(hs_tag)",
                     :shallownet, "ShallowNet tanh (S=6)",
@@ -1352,7 +1362,8 @@ function run_study_convergence(;
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-snadrev-relu3-h$(hs_tag)",
                     :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
-                    () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
+                    # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
+                    () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                     T = T_c, h = h, solver_kwargs = reg, ref_cache, runs_dir))
             if pid in (:harmonic_oscillator, :perturbed_pendulum, :morse_oscillator)
                 nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
@@ -1366,7 +1377,10 @@ function run_study_convergence(;
                     run_ode_case(sp, "conv-$(pid)-hybrid-h$(hs_tag)",
                         :hybrid_vise_nn, "Hybrid VISE+SiLU",
                         () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h);
-                        T = T_c, h = h, ref_cache, runs_dir, expected_status = :unconverged))
+                        # the hybrid converges every step on the oscillator at h = 1 and h = 2
+                        T = T_c, h = h, ref_cache, runs_dir,
+                        expected_status = pid == :harmonic_oscillator && h in (1.0, 2.0) ?
+                                          :ok : :unconverged))
                 if h >= 0.125
                     push!(recs,
                         run_ode_case(sp, "conv-$(pid)-freeknot-h$(hs_tag)",
@@ -1407,13 +1421,18 @@ function run_study_activations(;
     for (pid, T_a, h_a) in shootout_problems
         sp = catalog[pid]
         for (akey, aname, _, bint) in ACTIVATION_CATALOG
+            # ReLU³ converges every step on the oscillator (both variants) and on the perturbed
+            # pendulum (ADRev); every other row ends at least one step unconverged
+            relu3_ok = akey == :relu3 && pid == :harmonic_oscillator
+            relu3_ok_ad = akey == :relu3 &&
+                          pid in (:harmonic_oscillator, :perturbed_pendulum)
             b = get_shallownet_basis(akey, 6)
             push!(recs,
                 run_ode_case(
                     sp, "act-$(pid)-sn-$(akey)-s6", :act_shootout, "SN $(aname) (S=6)",
                     () -> ShallowNet(b, GaussLegendreQuadrature(6); dict_amount = 400, bias_interval = bint);
                     T = T_a, h = h_a, solver_kwargs = reg, ref_cache, runs_dir,
-                    expected_status = :unconverged, meta = (;
+                    expected_status = relu3_ok ? :ok : :unconverged, meta = (;
                         activation = akey, S = 6, variant = :shallownet)))
 
             b_ad = get_shallownet_basis(akey, 6; symbolic = false)
@@ -1423,7 +1442,7 @@ function run_study_activations(;
                     () -> ShallowNetAutodiffReversible(b_ad, GaussLegendreQuadrature(6);
                         dict_amount = 400, bias_interval = bint);
                     T = T_a, h = h_a, solver_kwargs = reg, ref_cache, runs_dir,
-                    expected_status = :unconverged, meta = (;
+                    expected_status = relu3_ok_ad ? :ok : :unconverged, meta = (;
                         activation = akey, S = 6, variant = :snadrev)))
         end
     end
@@ -1444,8 +1463,11 @@ function run_study_activations(;
                 sp_pp, "ablate-seed-relu3-$(skey)", :ablation_seed, "ReLU³ + $(sname)",
                 () -> ShallowNet(b_r3, GaussLegendreQuadrature(4);
                     initial_guess_method = sobj, dict_amount = 400);
-                T = 20.0, h = 0.5, solver_kwargs = reg, ref_cache, runs_dir,
-                expected_status = :unconverged, meta = (; seed = skey, activation = :relu3)))
+                # no shift: the λ ablation below converges at λ = 0. The default seed OGA1d
+                # converges every step; the other seeds do not.
+                T = 20.0, h = 0.5, solver_kwargs = (max_iterations = 120,), ref_cache, runs_dir,
+                expected_status = skey == :oga1d ? :ok : :unconverged,
+                meta = (; seed = skey, activation = :relu3)))
         push!(recs,
             run_ode_case(
                 sp_pp, "ablate-seed-silu-$(skey)", :ablation_seed, "SiLU + $(sname)",
@@ -1462,8 +1484,8 @@ function run_study_activations(;
                 () -> ShallowNet(b_r3, GaussLegendreQuadrature(4); dict_amount = 400);
                 T = 20.0, h = 0.5, solver_kwargs = (
                     regularization_factor = λ, max_iterations = 200),
-                ref_cache, runs_dir,
-                expected_status = :unconverged, meta = (; lambda = λ, activation = :relu3)))
+                # every λ of the ablation, 0 included, converges every step
+                ref_cache, runs_dir, meta = (; lambda = λ, activation = :relu3)))
         push!(recs,
             run_ode_case(
                 sp_pp, "ablate-lam-silu-$(ltag)", :ablation_lambda, "SiLU λ=$(ltag)",
@@ -1708,9 +1730,11 @@ end
 """
     ode_unexpected(rows)
 
-Return the rows whose `status` is neither `:ok` nor their `expected_status`.
+Return the rows whose `status` differs from their `expected_status`, in both directions: a row
+expected `:ok` that does not converge, and a row expected `:unconverged` or `:failed` that ends
+`:ok`, whose marking is then stale.
 """
-ode_unexpected(rows) = [r for r in rows if r.status != :ok && r.status != r.expected_status]
+ode_unexpected(rows) = [r for r in rows if r.status != r.expected_status]
 
 function run_tag(tag::Symbol; kwargs...)
     if tag == :selfcheck
