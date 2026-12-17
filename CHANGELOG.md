@@ -102,7 +102,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`. It is symplectic by construction
   (`issymplectic == true`), solves its discrete Euler–Lagrange equations with
   `LUFactorization()`, and runs `initial_guess!`, `residual!` and `record_finer_solution!` at
-  `0 B` heap allocations.
+  `0 B` heap allocations. Its default `f_abstol` is `7500 eps(T)`, 1.7e-12 in `Float64` and 8.9e-4
+  in `Float32`, with `min_iterations = 1` and `f_reltol = 0` from `GeometricIntegratorsBase`: the
+  residual floor of the step solve scales with `eps(T)` and is at most 744 `eps` in `Float64` and
+  565 `eps` in `Float32` on the problems of the ODE benchmark, so the default is ten times the
+  largest floor, and with `GeometricIntegratorsBase`'s `8 eps(T)` 66 to 68 of the 400 step solves
+  of the double pendulum end unconverged in `Float64` and 105 in `Float32`, where every step ends
+  `SUCCESS` with the default. A caller's `f_abstol` wins.
 
 ### Changed
 
