@@ -89,7 +89,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bringing `residual!` to `0 B`. `IntegratorExtrapolation` and `VISE` now reuse a lazily cached
   sub-step `GeometricIntegrator` and `SolutionStep`, held per integrator cache and rebuilt
   whenever the problem of the integrator is not the one it was built from, so each member of an
-  `EnsembleProblem`, which shares one cache between members, uses its own parameters.
+  `EnsembleProblem`, which shares one cache between members, uses its own parameters. The cached
+  predictor otherwise gives the results of 0.6.1, which called `integrate` on a sub-problem: the
+  default initial guess of the method and a history seeded at the start of the step. It differs for
+  a failing sub-step only. When a sub-step ends `NONFINITE` or `SINGULAR`, the predictor stops with
+  a warning naming the sub-step and holds the last finite state for the remaining labels and the
+  end point; in 0.6.1 the entries after the failed step stayed at the zeros of the freshly
+  allocated solution, so the labels, `q̃` and `p̃` were zero from there on.
   Shallow-network `initial_params!` reuses a lazily cached `OGACache` (precomputed dictionary
   matrix, row norms, and scratch buffers). For a full-rank design, `scaled_lstsq` uses
   `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations; full rank is read from the diagonal
