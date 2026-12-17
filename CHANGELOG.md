@@ -224,6 +224,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   residual now matches the `ForwardDiff` gradient of the discrete action to machine precision, for
   every activation; `test/nvi/reversible_variational_gradient.jl` checks it with `tanh` and `silu`,
   in one and two dimensions.
+- **A `FreeKnotSpline` step whose knot reaches an end of the step drops it, in place of raising
+  "the knots merged or left the step".** On a flat reduced action the descent drives a knot
+  towards an end of the step: with `S = 2`, the Morse oscillator at `h = 0.5` ends at
+  `τ = (0.302, 0.99929)`, and the perturbed pendulum at `h = 1` from `t = 9` at
+  `τ = (4e-4, 0.701)`. Stage 4 converges there, and the step raised its error on the fixed gap
+  `1e-3`. The test is now that the Jacobian of the full system at the solution of stage 4 is
+  singular to working precision, smallest singular value at most `n ε σ₁`: the step does not
+  determine that knot. It is `4e-18 σ₁` and `8e-18 σ₁` on these two steps, against `3.3e-11 σ₁` on
+  the two-knot step of the harmonic oscillator at `h = 0.5`. The step then warns, solves stages 2 to 4 again
+  with one knot fewer, down to the cubic step of stage 1, and stores each dropped knot in
+  `nlsolution` as `τ = 1` with `c = 0`, the same spline. The two steps above are the one-knot
+  steps, whose endpoint errors against RK4 are `4.3e-8` and `6.7e-12` in `q`, the errors that
+  the two-knot point with the knot at the end had too. A step that keeps its knots gives the
+  same result as before. A step that the cubic solves exactly, such as that of a free particle,
+  drops every knot and is the cubic step.
 
 ### Tests
 

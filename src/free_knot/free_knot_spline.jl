@@ -52,8 +52,25 @@ of at most ``10^4`` times the tolerance.
 
 For a short step the action with fixed endpoints is a minimum in the trajectory, so stage 3 is
 a descent towards the best spline and cannot settle on a collapsed point, which lies level with
-the cubic. The step raises an error if stage 4 does not converge, or if it ends with a knot
-closer than ``10^{-3}`` to a neighbour or to an end of the step.
+the cubic. Where the reduced action is flat, the minimum lies on the boundary of the knot simplex
+instead, and the descent drives a knot towards an end of the step or towards its neighbour.
+
+# Dropped knots
+
+A knot has reached an end of the step or merged with its neighbour when the Jacobian of the full
+system at the solution of stage 4 is singular to working precision: its smallest singular value
+is at most ``n \varepsilon \sigma_1``, with ``n`` its order, ``\varepsilon`` the machine epsilon
+and ``\sigma_1`` its largest singular value, the size of the rounding of ``J``. The truncated cubic
+of such a knot is then not determined by the step: near the end ``t = 1`` it vanishes on all but
+a sliver of the step, and near ``t = 0`` or its neighbour it coincides with the cubic or with the
+neighbour's truncated cubic. A knot that has left the step, or a step that the cubic solves
+exactly, so that no knot carries a truncated cubic, gives the same.
+
+The step then warns and solves stages 2 to 4 again with one knot fewer, from uniform knots,
+down to the cubic step of stage 1, which has no knot. The result stored in the cache,
+`nlsolution`, keeps the layout of `S` knots: each dropped knot is at ``\tau = 1`` with ``c = 0``,
+whose truncated cubic vanishes on the step, so it is the same spline. The step raises an error if
+a solve of stage 1, 2 or 4 does not converge.
 
 # Requirements
 
@@ -314,6 +331,59 @@ function descend_knots(A, z, φ, iterations, newton_iterations, tol)
     z, φ
 end
 
+"""
+    singular(J)
+
+Whether the square matrix `J` is singular to working precision: its smallest singular value is
+at most `n ε σ₁`, with `n` its order, `ε` the machine epsilon and `σ₁` its largest singular value.
+The rounding of the `n`-term sums that form `J` perturbs it by about `n ε ‖J‖₂`, which moves each
+singular value by as much (Weyl), so a smaller singular value is not resolved.
+"""
+function singular(J)
+    σ = svdvals(J)
+    σ[end] ≤ length(σ) * eps(eltype(σ)) * σ[1]
+end
+
+"""
+    knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+
+Stages 2 to 4 of a step with `S` knots, from the cubic step `cubic`. Returns the unknowns
+`x = (vec(a), vec(c), τ, p̃)` of the full system, or `nothing` where the Jacobian of the full
+system at `x` is [`singular`](@ref): the step does not determine a knot that has reached an end
+of the step, merged with its neighbour or left the step, or that carries no truncated cubic.
+"""
+function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+    T = eltype(q̄)
+    Q = spline_q(cubic[1:(4D)], 0, D, one(T))
+    p̃ = cubic[(4D + 1):end]
+
+    # 2. and 3. descent on the reduced action with q(1) = Q, from uniform knots
+    A(z, φ) = spline_action(spline_theta(z, φ, S, D, q̄, Q), S, D, ξ, β, l, t̄, h, params)
+    z₀ = vcat(cubic[2:4:(4D)], cubic[3:4:(4D)], zeros(T, S * D))
+    descent = descend_knots(
+        A, z₀, zeros(T, S), m.descent_iterations, m.newton_iterations, tol)
+    descent === nothing &&
+        error("FreeKnotSpline: the reduced action has no minimum in z at t = $t̄.")
+    z, φ = descent
+
+    # 4. Newton on the full system
+    F(x) = spline_residual(x, S, D, ξ, β, l, t̄, h, params, q̄, p̄)
+    x = dense_newton(F, vcat(spline_theta(z, φ, S, D, q̄, Q), p̃), tol, m.newton_iterations)
+    x === nothing &&
+        error("FreeKnotSpline: the full Newton solve did not converge at t = $t̄.")
+    singular(ForwardDiff.jacobian(F, x)) ? nothing : x
+end
+
+# The unknowns of a step with `s` knots in the layout of `S ≥ s` knots: each missing knot at
+# τ = 1 with c = 0, whose truncated cubic vanishes on the step, so the spline is the same.
+function pad_knots(x, s, S, D)
+    s == S && return x
+    T = eltype(x)
+    c = zeros(T, S, D)
+    c[1:s, :] .= spline_c(x, s, D)
+    vcat(x[1:(4D)], vec(c), spline_τ(x, s, D), ones(T, S - s), x[(end - D + 1):end])
+end
+
 # ---- one step -------------------------------------------------------------------------------
 
 function GeometricIntegratorsBase.integrate_step!(
@@ -338,28 +408,21 @@ function GeometricIntegratorsBase.integrate_step!(
         vcat(vec(permutedims(hcat(q̄, h .* v̄, zeros(T, D, 2)))), p̄), tol,
         m.newton_iterations)
     cubic === nothing && error("FreeKnotSpline: the cubic step did not converge at t = $t̄.")
-    Q = spline_q(cubic[1:(4D)], 0, D, one(T))
-    p̃ = cubic[(4D + 1):end]
 
-    # 2. and 3. descent on the reduced action with q(1) = Q, from uniform knots
-    A(z, φ) = spline_action(spline_theta(z, φ, S, D, q̄, Q), S, D, ξ, β, l, t̄, h, params)
-    z₀ = vcat(cubic[2:4:(4D)], cubic[3:4:(4D)], zeros(T, S * D))
-    descent = descend_knots(
-        A, z₀, zeros(T, S), m.descent_iterations, m.newton_iterations, tol)
-    descent === nothing &&
-        error("FreeKnotSpline: the reduced action has no minimum in z at t = $t̄.")
-    z, φ = descent
+    # 2. to 4. with S knots, and with one knot fewer each time the full system is singular,
+    # down to the cubic step
+    s = S
+    x = knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+    while x === nothing
+        @warn "FreeKnotSpline: at t = $t̄ the $s-knot step is singular to working " *
+              "precision, so the step does not determine a knot; it is solved again with " *
+              "$(s - 1) knots."
+        s -= 1
+        x = s == 0 ? cubic : knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+    end
 
-    # 4. Newton on the full system
-    x = dense_newton(x -> spline_residual(x, S, D, ξ, β, l, t̄, h, params, q̄, p̄),
-        vcat(spline_theta(z, φ, S, D, q̄, Q), p̃), tol, m.newton_iterations)
-    x === nothing &&
-        error("FreeKnotSpline: the full Newton solve did not converge at t = $t̄.")
-    minimum(diff(vcat(zero(T), sort(spline_τ(x, S, D)), one(T)))) > T(1e-3) ||
-        error("FreeKnotSpline: the knots merged or left the step at t = $t̄.")
-
-    copyto!(nlsolution(int), x)
-    sol.q .= reshape(spline_q(x[1:(end - D)], S, D, one(T)), size(sol.q))
+    copyto!(nlsolution(int), pad_knots(x, s, S, D))
+    sol.q .= reshape(spline_q(x[1:(end - D)], s, D, one(T)), size(sol.q))
     sol.p .= reshape(x[(end - D + 1):end], size(sol.p))
     # no solver, so no status: GeometricIntegratorsBase reads `nothing` as none
     return nothing

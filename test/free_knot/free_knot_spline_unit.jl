@@ -13,10 +13,28 @@ using GeometricEquations: LODEProblem
 using GeometricIntegratorsBase: nlsolution
 using GeometricSolutions: ReturnCode
 using GeometricProblems.HarmonicOscillator
+using GeometricProblems: MorseOscillator, PerturbedPendulum
+using LinearAlgebra: Diagonal
 
 # The knots and the truncated-cubic coefficients of the last step, from `x = (a, c, τ, p̃)`.
 function knots_and_weights(x, S, D)
     NonlinearIntegrators.spline_τ(x, S, D), NonlinearIntegrators.spline_c(x, S, D)
+end
+
+# RK4 with `n` steps on q̇ = ∂H/∂p, ṗ = -∂H/∂q of a one-dimensional problem, from (q, p) over T.
+function rk4(dq, dp, q, p, T; n = 40000)
+    dt = T / n
+    for _ in 1:n
+        k1q, k1p = dq(q, p), dp(q, p)
+        k2q, k2p = dq(q + dt / 2 * k1q, p + dt / 2 * k1p),
+        dp(q + dt / 2 * k1q, p + dt / 2 * k1p)
+        k3q, k3p = dq(q + dt / 2 * k2q, p + dt / 2 * k2p),
+        dp(q + dt / 2 * k2q, p + dt / 2 * k2p)
+        k4q, k4p = dq(q + dt * k3q, p + dt * k3p), dp(q + dt * k3q, p + dt * k3p)
+        q += dt / 6 * (k1q + 2k2q + 2k3q + k4q)
+        p += dt / 6 * (k1p + 2k2p + 2k3p + k4p)
+    end
+    q, p
 end
 
 # A live step: every knot inside (0, 1) and away from its neighbours, every truncated cubic used.
@@ -118,13 +136,57 @@ end
         @test live(τ, c)
     end
 
-    # Without the descent, stage 4 starts from uniform knots and the full Newton solve carries
-    # knots out of the step. The step must raise an error rather than return the collapsed point.
-    @testset "a collapsed step raises an error" begin
+    @testset "singular" begin
+        singular = NonlinearIntegrators.singular
+        # σ = (1, s): singular exactly when s ≤ 2 eps, the order 2 times eps times σ₁ = 1
+        @test singular([1.0 0.0; 0.0 2eps()])
+        @test !singular([1.0 0.0; 0.0 nextfloat(2eps())])
+        # the bound scales with σ₁ and the order: σ = (4, 1, 12 eps) is singular, 13 eps not
+        @test singular(Matrix(Diagonal([4.0, 1.0, 12eps()])))
+        @test !singular(Matrix(Diagonal([4.0, 1.0, 13eps()])))
+        @test singular([1.0 2.0; 2.0 4.0])
+        @test !singular([2.0 1.0; 1.0 2.0])
+    end
+
+    # Without the descent, stage 4 starts from uniform knots and the full Newton solve carries a
+    # knot out of the step, where the full system is singular. The step must not return the
+    # collapsed point: it drops a knot, and the three-knot step from uniform knots, without the
+    # descent, is the three-knot step with it, at an error of 3.4e-13.
+    @testset "a collapsed step drops a knot" begin
+        params = HarmonicOscillator.default_parameters()
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
-            timespan = (0.0, 0.5), timestep = 0.5,
-            parameters = HarmonicOscillator.default_parameters())
-        @test_throws ErrorException integrate(prob, FreeKnotSpline(4; descent_iterations = 0))
+            timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
+        int = GeometricIntegrator(prob, FreeKnotSpline(4; descent_iterations = 0))
+        sol = @test_logs (
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 4-knot step is singular") integrate(int)
+        three = integrate(prob, FreeKnotSpline(3; descent_iterations = 0))
+        @test isapprox(sol.q[end][1], three.q[end][1]; rtol = 8eps())
+        @test isapprox(sol.p[end][1], three.p[end][1]; rtol = 8eps())
+        τ, c = knots_and_weights(nlsolution(int), 4, 1)
+        @test τ[4] == 1 && c[4] == 0
+        @test live(τ[1:3], c[1:3])
+        qref = HarmonicOscillator.exact_solution_q(0.5, 0.5, 0.0, 0.0, params)
+        @test abs(sol.q[end][1] - qref) < 1e-12
+    end
+
+    # On a free particle the cubic step is exact, no knot carries a truncated cubic, and the full
+    # system is singular for every number of knots: each step drops the knots one by one and is
+    # the cubic step, q(t) = q₀ + p₀ t to round-off.
+    @testset "a step that the cubic solves drops every knot" begin
+        ϑ(p, t, q, v, params) = (p .= v)
+        f(f, t, q, v, params) = (f .= 0)
+        ω(ω, t, q, v, params) = (ω .= 0)
+        l(t, q, v, params) = v[1]^2 / 2
+        v̄(v, t, q, p, params) = (v .= p)
+        prob = LODEProblem(ϑ, f, ω, l, (0.0, 0.5), 0.5, [1.0], [0.3]; v̄ = v̄)
+        int = GeometricIntegrator(prob, FreeKnotSpline(2))
+        sol = @test_logs (
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step is singular") (
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 1-knot step is singular") integrate(int)
+        @test isapprox(sol.q[end][1], 1.15; rtol = 8eps())
+        @test isapprox(sol.p[end][1], 0.3; rtol = 8eps())
+        τ, c = knots_and_weights(nlsolution(int), 2, 1)
+        @test τ == [1.0, 1.0] && c == zeros(2, 1)
     end
 
     # Near a zero of q, the truncated cubics are about 1e-5 and change sign, and the gain of the
@@ -142,6 +204,64 @@ end
         qref = [HarmonicOscillator.exact_solution_q(0.5n, 0.5, 0.0, 0.0, params)
                 for n in 0:16]
         @test maximum(abs, q .- qref) < 5e-12
+    end
+
+    # On a flat reduced action the descent drives a knot towards an end of the step, and the full
+    # system at its solution is singular to working precision: the truncated cubic of the knot is
+    # no longer determined. The step then drops a knot, solves again with S - 1 knots, warns,
+    # and stores the dropped knot as τ = 1 with c = 0, which is the same spline. Before, it raised
+    # "the knots merged or left the step".
+    #
+    # Morse, h = 0.5, from (-0.65, 0): the two-knot descent ends at τ = (0.302, 0.99929). The step
+    # is the one-knot step, whose endpoint errors against RK4 are 4.3e-8 in q and 5.6e-7 in p, the
+    # truncation error of the one-knot spline; the bounds are twice that. The RK4 reference has
+    # 40000 steps, an error far below 1e-12.
+    @testset "a knot at an end of the step is dropped: Morse, h = 0.5" begin
+        params = (m = 1.0, D = 1.0, a = 1.0, r₀ = 0.0)
+        prob = MorseOscillator.lodeproblem([-0.65], [0.0];
+            timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
+        int = GeometricIntegrator(prob, FreeKnotSpline(2))
+        sol = @test_logs (
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step is singular") integrate(int)
+        @test sol.retcode == ReturnCode.Success
+        one = integrate(prob, FreeKnotSpline(1))
+        @test isapprox(sol.q[end][1], one.q[end][1]; rtol = 8eps())
+        @test isapprox(sol.p[end][1], one.p[end][1]; rtol = 8eps())
+        τ, c = knots_and_weights(nlsolution(int), 2, 1)
+        @test τ[2] == 1 && c[2] == 0
+        @test live(τ[1:1], c[1:1])
+        dH(q) = 2 * exp(-q) * (1 - exp(-q))
+        qref, pref = rk4((q, p) -> p, (q, p) -> -dH(q), -0.65, 0.0, 0.5)
+        @test abs(sol.q[end][1] - qref) < 1e-7
+        @test abs(sol.p[end][1] - pref) < 1e-6
+    end
+
+    # Perturbed pendulum, h = 1: steps 1 to 9 keep both knots, and the descent of step 10, from
+    # t = 9, ends at τ = (4e-4, 0.701), where the truncated cubic of the first knot is the cubic
+    # t³ of the step. Step 10 is the one-knot step from the state at t = 9, whose endpoint errors
+    # against RK4 are 6.7e-12 in q and 1.1e-11 in p; the bounds are twice the larger.
+    @testset "a knot at an end of the step is dropped: perturbed pendulum, h = 1" begin
+        params = PerturbedPendulum.default_parameters()
+        two(T) = PerturbedPendulum.lodeproblem([0.5], [0.0];
+            timespan = (0.0, T), timestep = 1.0, parameters = params)
+        sol = @test_logs (
+            :warn, r"^FreeKnotSpline: at t = 9\.0 the 2-knot step is singular") integrate(
+            two(10.0), FreeKnotSpline(2))
+        @test sol.retcode == ReturnCode.Success
+        sol9 = integrate(two(9.0), FreeKnotSpline(2))
+        @test collect(sol.q[0:9]) == collect(sol9.q[0:9])
+        q9, p9 = sol9.q[end][1], sol9.p[end][1]
+        one = integrate(
+            PerturbedPendulum.lodeproblem([q9], [p9];
+                timespan = (9.0, 10.0), timestep = 1.0, parameters = params),
+            FreeKnotSpline(1))
+        @test isapprox(sol.q[end][1], one.q[end][1]; rtol = 8eps())
+        @test isapprox(sol.p[end][1], one.p[end][1]; rtol = 8eps())
+        A = PerturbedPendulum.perturbation(params)
+        qref, pref = rk4(
+            (q, p) -> p - q * A, (q, p) -> -params.ω^2 * sin(q) + p * A, q9, p9, 1.0)
+        @test abs(sol.q[end][1] - qref) < 2e-11
+        @test abs(sol.p[end][1] - pref) < 2e-11
     end
 
     @testset "pendulum, S = 4" begin
