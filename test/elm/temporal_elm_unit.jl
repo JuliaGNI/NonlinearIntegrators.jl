@@ -21,7 +21,8 @@ using GeometricProblems.CoupledHarmonicOscillator
                 val, deriv = NonlinearIntegrators._elm_activation_val_deriv(fam, z)
                 fd = ForwardDiff.derivative(
                     x -> NonlinearIntegrators._elm_activation_val_deriv(fam, x)[1], z)
-                @test isapprox(deriv, fd; rtol = 1e-12, atol = 1e-12)
+                # Two closed forms of one derivative: a few ULPs apart.
+                @test isapprox(deriv, fd; rtol = 8 * eps(), atol = 8 * eps())
                 @test isfinite(val)
             end
         end
@@ -30,16 +31,40 @@ using GeometricProblems.CoupledHarmonicOscillator
     @testset "two-pass weighted SVD+QR orthonormality ($T)" for T in (Float64, Float32)
         quad = GaussLegendreQuadrature(T, 8)
         w = collect(QuadratureRules.weights(quad))
-        tol = T === Float64 ? 1e-14 : 1.0f-5
         for fam in TEMPORAL_ELM_FEATURES
             b = TemporalELMBasis{T}(fam, 6, quad)
             @test nbasis(b) == b.r
             @test b.r ≥ 1
+            # Householder QR of the `R × r` weighted block leaves a Gram defect of order
+            # `R r eps(T)`; the measured defect is at most `3.5 eps(T)` for every family.
+            tol = T(length(w) * b.r) * eps(T)
             G = b.Φ' * Diagonal(w) * b.Φ
             @test maximum(abs, G - I) < tol
             # Bubble endpoints vanish identically at τ = 0 and τ = 1
             ends = NonlinearIntegrators.evaluate_elm_basis(b, T[0, 1])
             @test maximum(abs, ends) == zero(T)
+        end
+    end
+
+    @testset "Φτ is the τ-derivative of Φ" begin
+        # The central difference of `evaluate_elm_basis` differs from `Φτ` by `C δ²`, so the
+        # defect falls by `100` from `δ = 1e-4` to `δ = 1e-5`. Round-off adds `1e-4` of the
+        # defect at `δ = 1e-5`. A wrong `Φτ` leaves a defect that does not fall with `δ`.
+        quad = GaussLegendreQuadrature(Float64, 8)
+        c = collect(QuadratureRules.nodes(quad))
+        function defect_decades(b, Φτ)
+            d = map((1e-4, 1e-5)) do δ
+                fd = (NonlinearIntegrators.evaluate_elm_basis(b, c .+ δ) .-
+                      NonlinearIntegrators.evaluate_elm_basis(b, c .- δ)) ./ (2δ)
+                maximum(abs, fd .- Φτ)
+            end
+            return log10(d[1] / d[2])
+        end
+        for fam in TEMPORAL_ELM_FEATURES
+            b = TemporalELMBasis{Float64}(fam, 6, quad)
+            @test abs(defect_decades(b, b.Φτ) - 2) < 0.05
+            # Must fail: a relative error of `1e-6` in `Φτ`.
+            @test abs(defect_decades(b, b.Φτ .* (1 + 1e-6)) - 2) ≥ 0.05
         end
     end
 
@@ -111,9 +136,12 @@ end
                 end
                 return acc
             end
+            # Both sides sum the same 8 quadrature terms in another order, so they agree to
+            # `8 eps()` of the largest term, which the largest bubble gradient bounds.
             # Interior bubble residual `b[2:end] = ∂S_d / ∂a`
             g_a = ForwardDiff.gradient(action_obj, x)[2:end]
-            @test isapprox(b[2:end], g_a; rtol = 1e-12, atol = 1e-12)
+            tol = 8 * eps() * maximum(abs, g_a)
+            @test maximum(abs, b[2:end] .- g_a) < tol
             # Left discrete Legendre transform `b[1] = p̄ + ∂S_d / ∂q̄`
             dSd_dq0 = ForwardDiff.derivative(
                 q0 -> begin
@@ -127,7 +155,7 @@ end
                     end
                     acc
                 end, q̄[1])
-            @test isapprox(b[1], p̄[1] + dSd_dq0; rtol = 1e-12, atol = 1e-12)
+            @test abs(b[1] - (p̄[1] + dSd_dq0)) < tol
         end
     end
 
@@ -145,7 +173,10 @@ end
         @test size(ivs[1]) == (41, 1)
         qref = HarmonicOscillator.exact_solution_q(
             2.0, 0.5, 0.0, 0.0, HarmonicOscillator.default_parameters(Float64))
-        @test abs(Float64(sol.q[end][1]) - qref) < (T === Float64 ? 1e-13 : 1e-5)
+        # The degree-7 trial space with 8 Gauss nodes leaves a truncation error below
+        # `eps(Float64)` at `h = 1/2`, so round-off bounds the error: each of the 4 Newton solves
+        # stops at a residual of at most `32 eps(T)`, and `‖J⁻¹‖ ≈ h` maps it to `q`.
+        @test abs(Float64(sol.q[end][1]) - qref) < 4 * 32 * T(0.5) * eps(T)
 
         # 2-DOF CoupledHarmonicOscillator
         cprob = CoupledHarmonicOscillator.lodeproblem(T[0.5, 0.2], T[0.0, 0.1];
@@ -156,36 +187,117 @@ end
         @test size(civs[1]) == (41, 2)
     end
 
+    @testset "two degrees of freedom against RK4 on CoupledHarmonicOscillator" begin
+        # Reference: classical RK4 on Hamilton's equations of the same problem, an independent
+        # method. Its error is bounded by the difference between 1000 and 2000 steps. The
+        # integrator's error is round-off, as in the one-dimensional case: 4 Newton solves to a
+        # residual of at most `32 eps()`, mapped to the state by `‖J⁻¹‖ ≈ h`.
+        params = CoupledHarmonicOscillator.default_parameters(Float64)
+        H(z) = CoupledHarmonicOscillator.hamiltonian(0.0, z[1:2], z[3:4], params)
+        function rk4(z, n)
+            dt = 1 / n
+            rhs(z) = (g = ForwardDiff.gradient(H, z); [g[3], g[4], -g[1], -g[2]])
+            for _ in 1:n
+                k1 = rhs(z)
+                k2 = rhs(z .+ dt / 2 .* k1)
+                k3 = rhs(z .+ dt / 2 .* k2)
+                k4 = rhs(z .+ dt .* k3)
+                z = z .+ dt / 6 .* (k1 .+ 2k2 .+ 2k3 .+ k4)
+            end
+            return z
+        end
+        z0 = [0.5, 0.2, 0.0, 0.1]
+        zref = rk4(z0, 2000)
+        h = 0.25
+        tol = 4 * 32 * h * eps() + maximum(abs, rk4(z0, 1000) .- zref)
+
+        prob = CoupledHarmonicOscillator.lodeproblem(z0[1:2], z0[3:4];
+            timespan = (0.0, 1.0), timestep = h, parameters = params)
+        sol, _ = integrate(prob,
+            TemporalELM(GaussLegendreQuadrature(Float64, 8); features = :chebykan, nfeatures = 6))
+        @test sol.retcode == ReturnCode.Success
+        @test maximum(abs, [sol.q[end]; sol.p[end]] .- zref) < tol
+    end
+
     @testset "symplecticity and time-reversibility on non-separable PerturbedPendulum" begin
         params = (ω = 0.7, ϵ = 0.6, ϕ = 0.9)
         h = 0.4
         z0 = [0.43, 0.27]
         J = [0.0 1.0; -1.0 0.0]
-        ε = 1e-6
+        ε = 1e-5
         quad = GaussLegendreQuadrature(Float64, 8)
 
-        for fam in (:chebykan, :silu, :mish, :tanh)
-            m = TemporalELM(quad; features = fam, nfeatures = 6)
-            function step_map(z, dt)
-                pr = PerturbedPendulum.lodeproblem([z[1]], [z[2]];
-                    timespan = (0.0, dt), timestep = dt, parameters = params)
-                s, _ = integrate(pr, m)
-                return [s.q[end][1], s.p[end][1]]
-            end
-            # Canonical symplecticity: ‖DΦᵀ J DΦ - J‖∞
+        # Each step's Newton solve stops at a residual of at most `32 eps()`, and `‖J⁻¹‖ ≈ h`
+        # maps it to an error `η` of the step map. The central difference adds `O(ε²)` to `DΦ`
+        # and `η / ε` from round-off; the reversibility defect is the error of two steps.
+        η = 32 * h * eps()
+        tol_symplectic = 10 * (ε^2 + η / ε)
+        tol_reversible = 2η
+
+        function step_map(m, z, dt)
+            pr = PerturbedPendulum.lodeproblem([z[1]], [z[2]];
+                timespan = (0.0, dt), timestep = dt, parameters = params)
+            s, _ = integrate(pr, m)
+            return [s.q[end][1], s.p[end][1]]
+        end
+        # Canonical symplecticity defect `‖DΦᵀ J DΦ - J‖∞` of a map `Φ` at `z0`.
+        function symplecticity_defect(Φ)
             DΦ = zeros(2, 2)
             for j in 1:2
                 e = zeros(2)
                 e[j] = ε
-                DΦ[:, j] = (step_map(z0 .+ e, h) .- step_map(z0 .- e, h)) ./ (2ε)
+                DΦ[:, j] = (Φ(z0 .+ e) .- Φ(z0 .- e)) ./ (2ε)
             end
-            @test maximum(abs, DΦ' * J * DΦ - J) < 1e-8
+            return maximum(abs, DΦ' * J * DΦ - J)
+        end
+
+        for fam in (:chebykan, :silu, :mish, :tanh)
+            m = TemporalELM(quad; features = fam, nfeatures = 6)
+            @test symplecticity_defect(z -> step_map(m, z, h)) < tol_symplectic
+
+            # Must fail: damping `p` by `1 - δ` scales `det DΦ`, so the defect is `δ`.
+            δ = 10 * tol_symplectic
+            damped(z) = step_map(m, z, h) .* [1, 1 - δ]
+            @test symplecticity_defect(damped) > tol_symplectic
 
             # Forward + backward time-reversibility: Φ_{-h}(Φ_h(z0)) == z0
-            z1 = step_map(z0, h)
-            zback = step_map(z1, -h)
-            @test maximum(abs, zback .- z0) < 1e-13
+            zback = step_map(m, step_map(m, z0, h), -h)
+            @test maximum(abs, zback .- z0) < tol_reversible
         end
+
+        # Must fail: the right Radau rule is not symmetric, and its reversibility defect is
+        # `1.6e-3` with 3 nodes.
+        radau = TemporalELM(RadauLegendreQuadrature(Float64, 3, Val(:right));
+            features = :chebykan, nfeatures = 3)
+        zback = step_map(radau, step_map(radau, z0, h), -h)
+        @test maximum(abs, zback .- z0) > tol_reversible
+    end
+
+    @testset "observed order on HarmonicOscillator" begin
+        # With `:chebykan`, the trial space is the polynomials of degree `s = nfeatures + 1`.
+        # For `s = 3` and 4 Gauss nodes the quadrature integrates the harmonic oscillator's
+        # action exactly, and the order is `2s = 6`. On a Gauss rule the method is symmetric, so
+        # the observed order deviates by `O(h²)`: `0.005` between `h = 1/2` and `h = 1/4`. Round-off is
+        # `1e-15` against an error of `1.7e-12` at `h = 1/8`.
+        params = HarmonicOscillator.default_parameters(Float64)
+        qref = HarmonicOscillator.exact_solution_q(2.0, 0.5, 0.0, 0.0, params)
+        function observed_orders(m)
+            errs = map((0.5, 0.25, 0.125)) do h
+                prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+                    timespan = (0.0, 2.0), timestep = h, parameters = params)
+                sol, _ = integrate(prob, m)
+                abs(sol.q[end][1] - qref)
+            end
+            return [log2(errs[i] / errs[i + 1]) for i in 1:2]
+        end
+        orders = observed_orders(
+            TemporalELM(GaussLegendreQuadrature(Float64, 4); features = :chebykan, nfeatures = 2))
+        @test all(p -> abs(p - 6) < 0.05, orders)
+
+        # Must fail: 2 Gauss nodes do not integrate the degree-6 action, and the order drops to 2.
+        orders_2 = observed_orders(
+            TemporalELM(GaussLegendreQuadrature(Float64, 2); features = :chebykan, nfeatures = 2))
+        @test all(p -> abs(p - 6) ≥ 0.05, orders_2)
     end
 
     @testset "record_finer_solution! reads nlsolution and residual! accepts SubArray" begin

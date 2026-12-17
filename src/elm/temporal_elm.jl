@@ -23,8 +23,8 @@ system
 
 and the discrete Legendre transform `pₙ₊₁ = ∂_{qₙ₊₁} S_d` updates the momentum after the solve.
 Because the trial space is linear in its coefficients and independent of the state, the step
-map is symplectic by construction (`issymplectic == true`), with a well-conditioned full-rank
-Newton Jacobian solved by `LUFactorization()`.
+map is symplectic by construction (`issymplectic == true`). Newton's method solves the step with
+`LUFactorization()`.
 """
 struct TemporalELM{T, NNODES, BT <: TemporalELMBasis{T, NNODES}} <: LODEMethod
     basis::BT

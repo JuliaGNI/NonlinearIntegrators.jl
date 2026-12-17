@@ -40,14 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** Transposes the
-  orthonormalised bubble ELM feature construction (`:chebykan`, `:silu`, `:mish`, `:gelu`,
-  `:tanh`, `:sin`, `:swish`, `:snake`, `:rational`, with palindromic activation pairs and
-  two-pass weighted SVD+QR re-orthonormalisation on `[0, 1]`) to a single ODE time slab with
-  strong chord-plus-bubble lifting `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`.
-  `TemporalELM` is symplectic by construction (`issymplectic == true`), solves its well-conditioned
-  discrete Euler–Lagrange equations with `LUFactorization()`, and runs `initial_guess!`,
-  `residual!`, and `record_finer_solution!` at `0 B` heap allocations.
+- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
+  builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
+  multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
+  and orthonormalises them in the quadrature inner product by a two-pass weighted SVD and QR.
+  The built-in feature families are listed in the exported constant `TEMPORAL_ELM_FEATURES`:
+  `:chebykan`, `:silu`, `:mish`, `:gelu`, `:tanh`, `:sin`, `:swish`, `:snake` and `:rational`;
+  the activation families use palindromic pairs of weights. `TemporalELM` integrates one ODE
+  time slab per step with the strong chord-plus-bubble lift
+  `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`. It is symplectic by construction
+  (`issymplectic == true`), solves its discrete Euler–Lagrange equations with
+  `LUFactorization()`, and runs `initial_guess!`, `residual!` and `record_finer_solution!` at
+  `0 B` heap allocations.
 
 ### Changed
 
