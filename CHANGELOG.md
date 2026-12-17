@@ -72,16 +72,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a status other than `:ok`, an unconverged solve in a structure row's symplecticity or
   reversibility audit, a performance row whose timed runs did not end `Success`, or no run at
   all is drawn with hollow markers or unfilled bars, and the legend label of its time series
-  ends in `[not ok]`. Three long-time rows of the `:structure` study end `:unconverged` on
+  ends in `[not ok]`. Two long-time rows of the `:structure` study end `:unconverged` on
   solver floors of this package, and the harness expects that, so the exit status stays 0 for
-  them: `ShallowNetAutodiffReversible` with the ReLU³ basis on Hénon–Heiles only (K59; on the
-  perturbed pendulum it converges because the harness builds every ADRev ReLU³ row on Gauss-8),
-  `VISE` with the single-cosine ansatz on the perturbed pendulum (K60), and `ShallowNet` with
-  the ReLU³ basis on Hénon–Heiles (K61), each recorded in `KNOWN_ISSUES.md`. Every `ShallowNetAutodiffReversible` ReLU³ row of the core,
-  structure, long-time and convergence studies uses `GaussLegendreQuadrature(8)` (Gauss-4 leaves
-  a residual of the step equations that scales with h); the `VISE` single-cosine ansatz for the
-  pendulum fixes its centre at π; and the `ShallowNet` ReLU³ S=6 convergence rows and the ReLU³
-  seed-ablation rows run without the `regularization_factor` shift.
+  them: `VISE` with the single-cosine ansatz on the perturbed pendulum (K60) and `ShallowNet`
+  with the ReLU³ basis on Hénon–Heiles (K61), each recorded in `KNOWN_ISSUES.md`. Every
+  `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
+  studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
+  pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step
+  equations that scales with h, and fails every step of both long runs, K59); the `VISE`
+  single-cosine ansatz for the pendulum fixes its centre at π; and the `ShallowNet` ReLU³ S=6
+  convergence rows and the ReLU³ seed-ablation rows run without the `regularization_factor`
+  shift.
 - **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
   builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
   multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,

@@ -1229,12 +1229,9 @@ function run_study_structure(;
         push!(longtime_recs,
             run_ode_case(sp, "lt-$(pid)-snadrev-relu3", :shallownet_ad_rev,
                 "ShallowNetADRev ReLU³ (S=4)",
-                # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
+                # Gauss-8: on Gauss-4 every step solve of both long runs fails (K59)
                 () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
-                # on Gauss-8 the perturbed pendulum converges every step; Hénon–Heiles does not
-                T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir,
-                expected_status = pid == :henon_heiles_qp ? :unconverged : :ok,
-                expected_reason = pid == :henon_heiles_qp ? "K59" : ""))
+                T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir))
         if pid == :perturbed_pendulum
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
             push!(longtime_recs,

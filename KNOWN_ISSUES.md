@@ -519,61 +519,63 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #159, review
 
-### K59 · `ShallowNetAutodiffReversible` with the ReLU³ basis fails the step solve of the long run on Hénon–Heiles, and on Gauss-4 also on the perturbed pendulum.
+### K59 · `ShallowNetAutodiffReversible` with the ReLU³ basis on Gauss–Legendre of 4 nodes fails every step solve of the long runs on the perturbed pendulum and on Hénon–Heiles.
 
-- location: `src/nvi/shallownet_autodiff_reversible.jl` `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
-- evidence: the row `lt-<problem>-snadrev-relu3` of `scripts/ode_benchmark.jl`
-  `function run_study_structure(`, which builds the method on `GaussLegendreQuadrature(8)` with
-  `regularization_factor = 1e-5, max_iterations = 150`, at the step 0.5: on `PerturbedPendulum`
-  over `T = 250` the run ends `Success`, final error 8.9e-15; on `:henon_heiles_qp` over
-  `T = 150` it ends `Stalled`, final error 2.4e3. The benchmark marks the Hénon–Heiles row
-  `expected_status = :unconverged` with this ID. An SVD cut of `rtol = 1e-11` does not converge
-  the core row of the same method on Hénon–Heiles. On Gauss-4,
+- location: `src/nvi/shallownet_autodiff_reversible.jl` `of at least 8 Gauss–Legendre nodes`
+- evidence:
   `ShallowNetAutodiffReversible(get_shallownet_basis(:relu3, 4; symbolic = false), GaussLegendreQuadrature(4); dict_amount = 400)`
-  with the same options, the status of each
-  step read by `integrate`'s `callback`: on `PerturbedPendulum` over `T = 250`, all 500 steps end
-  `STALLED` or `LINESEARCH_FAILED` with a step norm of 0, at a residual norm of 8e-12 to 8e-9 and
-  a numerical rank of 4; `regularization_factor = 0` gives the same, and the trajectory error
-  against the reference is 5.2e-11. On `HenonHeilesPotential` (the catalogue entry
-  `:henon_heiles_qp` of `scripts/ode_benchmark_problems.jl`) over `T = 150`, all 300 steps fail at 1.2e-8 to 1.6e-7, rank 8, and the trajectory
-  error is 4.4e-8. `ShallowNetReversible` with the symbolic ReLU³ basis converges on the same
-  rows of the structure study. Julia 1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9,
-  GeometricProblems 0.10.4.
+  with `regularization_factor = 1e-5, max_iterations = 150`, at the step 0.5, on the problems of
+  the long runs of `scripts/ode_benchmark.jl` `function run_study_structure(`, with the status of
+  each step read by `integrate`'s `callback`. On `PerturbedPendulum` over `T = 250`, all 500
+  steps fail: 299 end `LINESEARCH_FAILED`, 193 `MAXITERS` and 8 `STALLED`, at a residual norm of
+  9e-12 to 1.9e-8 (median 3.8e-9); the trajectory error against the reference is 4.8e-9. On
+  `:henon_heiles_qp` over `T = 150`, all 300 steps fail: 298 end `MAXITERS` and 2
+  `LINESEARCH_FAILED`, at 1.3e-8 to 5.9e-5 (median 8.8e-7); the trajectory error is 4.7e-6. The
+  cause is the quadrature, which is too coarse at 4 nodes: the docstring of
+  `ShallowNetAutodiffReversible` states 8 nodes as the minimum with ReLU³, and on Gauss-8, which
+  every ADRev ReLU³ row of the benchmark uses, the rows `lt-perturbed_pendulum-snadrev-relu3` and
+  `lt-henon_heiles_qp-snadrev-relu3` end every step `SUCCESS`, at a residual norm of at most
+  1.2e-14 and a final error of 9.8e-15 and 1.3e-11; both rows expect `:ok`. The constructor does
+  not check the number of nodes. Measured on `75078cb`: Julia 1.13.5, GeometricIntegratorsBase
+  0.8.4, GeometricSolvers 0.1.10, GeometricProblems 0.10.4, the SVD cut `eps(T)^(2/3)`.
 - kind: defect
 - found: #163, review; K55
 
-### K60 · On the perturbed pendulum, `VISE` with the single-cosine ansatz fails the step solve on most steps from step 32 of a long run, at a residual norm of 2e-10 to 1.5e-7.
+### K60 · On the perturbed pendulum, `VISE` with the single-cosine ansatz fails 117 of the 500 step solves of a long run, from step 112, at a residual norm of 1.8e-13 to 1.7e-8.
 
 - location: `src/vise/vise.jl`
 - evidence: the row `lt-perturbed_pendulum-vise` of `scripts/ode_benchmark.jl`
   `function run_study_structure(`: `VISE(nb, GaussLegendreQuadrature(8), init)` with the basis and
   start of `build_vise_basis_and_init(:perturbed_pendulum, :paper_single)`, the one-term ansatz
-  `W₁ cos(W₂ t + W₃)`, over `T = 250` at the step 0.5 with the default solver options. Steps 1 to
-  31 end `SUCCESS`; from step 32 on, 420 of the 500 steps end `STALLED` or `LINESEARCH_FAILED`
-  with a step norm of about 0, at a residual norm of 2e-10 to 1.5e-7 and a numerical rank of 3.
-  The trajectory error against the reference is 8.1e-5. `extrapolation_substep = 100,
-  reset_threshold = 1.0` gives the same statuses, so the defaults of the sub-step predictor are
-  not the cause. Whether the floor is a limit of the one-term ansatz on a non-harmonic problem or
-  of the solve is not determined. The benchmark marks the row `expected_status = :unconverged`
-  with this ID. Versions of K59.
+  `W₁ cos(W₂ t + W₃)`, over `T = 250` at the step 0.5 with the default solver options, whose
+  `f_abstol` is 1e-13 in `Float64`. Steps 1 to 111 end `SUCCESS`; from step 112 on, 117 of the
+  389 steps end `STALLED`, at a residual norm of 1.8e-13 to 1.7e-8 (median 1.5e-9; 12 of them
+  below 1e-10), and the converged steps end at a residual norm of at most 9.9e-14. The run ends
+  `Stalled`, and the trajectory error against the reference is 7.8e-7. Two runs give the same
+  statuses. Whether the floor is a limit of the one-term ansatz on a non-harmonic problem or of
+  the solve is not determined. The benchmark marks the row `expected_status = :unconverged` with
+  this ID. Measured with the versions of K59. With the SVD cut `√eps` and GeometricIntegratorsBase
+  0.8.2, 420 of the 500 steps failed from step 32, at 2e-10 to 1.5e-7, and
+  `extrapolation_substep = 100, reset_threshold = 1.0` gave the same statuses there.
 - kind: defect
 - found: #163, review
 
-### K61 · `ShallowNet` with the ReLU³ basis fails one step solve of the long run on Hénon–Heiles, near `t = 144`, at a residual norm of 2.5e-7.
+### K61 · `ShallowNet` with the ReLU³ basis fails one step solve of the long run on Hénon–Heiles, near `t = 144`, at a residual norm of 2.4e-4.
 
 - location: `src/nvi/shallownet.jl` `default_f_abstol(::ShallowNet, ::Type{Float64}) = 6e-13`
 - evidence: the row `lt-henon_heiles_qp-sn-relu3` of `scripts/ode_benchmark.jl`
   `function run_study_structure(`:
   `ShallowNet(get_shallownet_basis(:relu3, 4), GaussLegendreQuadrature(4); dict_amount = 400)`
   with `regularization_factor = 1e-5, max_iterations = 150`, over `T = 150` at the step 0.5. Step
-  288 ends `LINESEARCH_FAILED` with a step norm of 0, at a residual norm of 2.5e-7 and a numerical
-  rank of 11; the other 299 steps end `SUCCESS`, at a median residual norm of 5e-15. The same step
-  fails with `regularization_factor = 0` (1.3e-7) and with `dict_amount = 1000` (2.1e-8). At the
-  step 0.25, step 572 ends `STALLED` at 2.6e-6, at the same time. The seeds `OGA1dStable()` and
-  `OGA2d()` fail most steps, and an SVD cut of `rtol = 1e-13` ends step 288 `MAXITERS` at 2.4e-4.
-  The step is a stationary point of the residual norm that is not a zero, in the rank-deficient
-  Jacobian of K35. The benchmark marks the row `expected_status = :unconverged` with this ID.
-  Versions of K59.
+  288 ends `MAXITERS`, at a residual norm of 2.4e-4; the other 299 steps end `SUCCESS`, at a
+  median residual norm of 4.2e-15 and at most 5.9e-13. The run ends `MaxIters`, and the
+  trajectory error against the reference is at most 1.8e-5. The benchmark marks the row
+  `expected_status = :unconverged` with this ID. Measured with the versions of K59. With the SVD
+  cut `√eps` and GeometricIntegratorsBase 0.8.2, the same step ended `LINESEARCH_FAILED` with a
+  step norm of 0, at 2.5e-7 and a numerical rank of 11, a stationary point of the residual norm
+  that is not a zero, in the rank-deficient Jacobian of K35; there it also failed with
+  `regularization_factor = 0` (1.3e-7) and with `dict_amount = 1000` (2.1e-8), and at the step
+  0.25 step 572 ended `STALLED` at 2.6e-6, at the same time.
 - kind: defect
 - found: #163, review
 
