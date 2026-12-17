@@ -1,6 +1,7 @@
 """
     VISE(basis::NestedSymbolicBasis{T}, quadrature, init_w::AbstractVector{T};
-         extrapolation_substep = 10, record_grid_points = 41)
+         extrapolation_substep = 10, extrapolation_integrator = ImplicitMidpoint(),
+         reset_threshold = T(Inf), record_grid_points = 41)
 
 Variational integrator on a **symbolic** ansatz `q(θ, t) ∈ ℝ^D` with one flat parameter vector
 `θ ∈ ℝ^S`, which is solved for at every step.
@@ -17,13 +18,19 @@ floor rather than to a discretisation order.
 
   - `basis`: a [`NestedSymbolicBasis`](@ref) carrying the compiled ansatz and its derivatives.
   - `quadrature`: the quadrature rule for the action integral.
-  - `init_w`: the initial parameter vector, of length `S`. Also the fallback restart point:
-    `initial_guess!` reuses the previous step's parameters unless they have drifted from
-    `init_w` by more than 1 in norm. `VISE` throws an `ArgumentError` for another length.
+  - `init_w`: the initial parameter vector, of length `S`. Used on the first step and as the
+    fallback restart point when the previous step's parameters are non-finite or drift from
+    `init_w` by more than `reset_threshold` in Euclidean norm. `VISE` throws an
+    `ArgumentError` for another length.
 
 # Keywords
 
-  - `extrapolation_substep = 10`: sub-steps of the warm-start extrapolation.
+  - `extrapolation_substep = 10`: number of sub-steps taken by `extrapolation_integrator`
+    to predict the endpoint momentum `p̃`.
+  - `extrapolation_integrator = ImplicitMidpoint()`: sub-step method used to predict `p̃`.
+  - `reset_threshold = T(Inf)`: Euclidean distance from `init_w` beyond which `initial_guess!`
+    resets `θ` back to `init_w`. The default `Inf` continues smoothly from the previous step's
+    converged parameters and resets only on the first step or on non-finite parameters.
   - `record_grid_points = 41`: rows of the per-step `stage_values` record — the continuous
     solution *between* two discrete steps, returned as the second element of `integrate`'s
     tuple. Same keyword as on the network integrators.
@@ -37,7 +44,8 @@ every step.
 `quadrature` is a type parameter rather than an untyped field, so that `nnodes(method)`, which
 reads it and gives the `R` of `VISECache{ST, R}`, infers concretely.
 """
-struct VISE{T, NNODES, basisType <: Basis{T}, quadType} <: LODEMethod
+struct VISE{T, NNODES, basisType <: Basis{T}, quadType, EIT <: GeometricMethod} <:
+       LODEMethod
     basis::basisType
     quadrature::quadType
 
@@ -46,22 +54,32 @@ struct VISE{T, NNODES, basisType <: Basis{T}, quadType} <: LODEMethod
 
     init_w::Vector{T}
     extrapolation_substep::Int
-    # Rows of the `stage_values` recording grid, as on the five network integrators. It was a
-    # hard-coded 41 in two places that had to agree — the buffer in `VISECache` and the loop in
-    # `record_finer_solution!` — with no way to change either.
+    extrapolation_integrator::EIT
+    reset_threshold::T
     record_grid_points::Int
 
     function VISE(basis::NestedSymbolicBasis{T}, quadrature, init_w::AbstractVector{T};
-            extrapolation_substep::Int = 10, record_grid_points::Int = 41) where {T}
+            extrapolation_substep::Int = 10,
+            extrapolation_integrator::EIT = GeometricIntegratorsBase.ImplicitMidpoint(),
+            reset_threshold::Real = T(Inf),
+            record_grid_points::Int = 41) where {T, EIT <: GeometricMethod}
         length(init_w) == basis.S ||
             throw(ArgumentError("VISE: init_w has $(length(init_w)) entries; the basis has " *
                                 "S = $(basis.S) parameters"))
+        extrapolation_substep ≥ 1 ||
+            throw(ArgumentError("VISE: extrapolation_substep must be at least 1, got " *
+                                "$extrapolation_substep"))
+        rt = T(reset_threshold)
+        (rt ≥ zero(T) && !isnan(rt)) ||
+            throw(ArgumentError("VISE: reset_threshold must be non-negative (or Inf), got " *
+                                "$reset_threshold"))
         quad_weights = quadrature.weights
         quad_nodes = quadrature.nodes
         NNODES = nnodes(quadrature)
-        new{T, NNODES, typeof(basis), typeof(quadrature)}(
+        new{T, NNODES, typeof(basis), typeof(quadrature), EIT}(
             basis, quadrature, quad_weights, quad_nodes,
-            Vector{T}(init_w), extrapolation_substep, record_grid_points)
+            Vector{T}(init_w), extrapolation_substep, extrapolation_integrator,
+            rt, record_grid_points)
     end
 end
 
@@ -109,7 +127,7 @@ function GeometricIntegratorsBase.default_options(method::VISE, problem::Geometr
     datatype(problem) === Float64 ? merge(options, (; f_abstol = 1e-13)) : options
 end
 extrapolation_substep(method::VISE) = method.extrapolation_substep
-default_iguess_integrator(::VISE) = GeometricIntegratorsBase.ImplicitMidpoint()
+default_iguess_integrator(method::VISE) = method.extrapolation_integrator
 
 struct VISECache{ST, R} <: IODEIntegratorCache{ST}
     x::Vector{ST}
@@ -211,10 +229,18 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
     local h = timestep(int)
     local problem = int.problem
     local w₀ = method(int).init_w
-    # `sol.t == h` was exact floating-point equality against accumulated time, standing in for
-    # "this is the first step". Compare against the problem's own initial time with a tolerance.
-    local isfirststep = sol.t ≤ initialtime(problem) + h * (1 + sqrt(eps(typeof(h))))
-    if isfirststep || LinearAlgebra.norm(C.int_x .- w₀) > 1.0
+    local thresh = method(int).reset_threshold
+    # The first step ends at `t₁ = t₀ + h`, for either sign of `h`. The solution's time grid, a
+    # `range`, adds the decimal values that `t₀` and `h` round from, each within a half ulp of
+    # its operand, and rounds the sum once; this `t₁` rounds the binary sum once. The two differ
+    # by at most 3 ulp of the larger operand, and the bound adds one for the grid's
+    # twice-precision sum. Step 2 lies `|h|` away.
+    local t₀ = initialtime(problem)
+    local t₁ = t₀ + h
+    local isfirststep = abs(sol.t - t₁) ≤ 4 * eps(max(abs(t₀), abs(h)))
+    local reset_to_init = isfirststep || !all(isfinite, C.int_x) ||
+                          sum(i -> abs2(C.int_x[i] - w₀[i]), 1:S) > thresh^2
+    if reset_to_init
         copyto!(view(x, 1:S), w₀)
     else
         copyto!(view(x, 1:S), C.int_x)
@@ -222,7 +248,8 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
     @debug "VISE initial guess" t=sol.t x_init=view(x, 1:S)
 
     pred = _substep_predictor!(
-        C.predictor, problem, default_iguess_integrator(method(int)), 100)
+        C.predictor, problem, default_iguess_integrator(method(int)),
+        extrapolation_substep(method(int)))
     run_substep_predictor!(nothing, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D
         x[S + k] = C.p̃[k]
