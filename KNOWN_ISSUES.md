@@ -597,6 +597,14 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   point of `A` in `z` lies within reach of the start, and no globalisation of the inner solve
   makes the step converge. The step is outside the method's range, as its docstring states.
   Measured on `7b6b0e5` (Julia 1.13.5, GeometricSolvers 0.1.9, GeometricProblems 0.10.4).
+  The same step is the first step of the benchmark row `conv-morse_oscillator-freeknot-h2` of
+  `scripts/ode_benchmark.jl` `function run_study_convergence(`,
+  `FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))` with default solver options over
+  `T = 10` at `h = 2` (5 steps): the row ends `status = :failed` with `retcode` `ErrorException`,
+  "FreeKnotSpline: the reduced action has no minimum in z at t = 0.0.", and computes no step. The
+  benchmark marks the row `expected_status = :failed` with this ID. Measured on `607663b` with
+  Julia 1.13.5, `NonlinearIntegrators` 0.6.1, `GeometricIntegrators` 0.21.1,
+  `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and `GeometricProblems` 0.10.4.
 - kind: defect
 - found: #163, diagnosis
 
