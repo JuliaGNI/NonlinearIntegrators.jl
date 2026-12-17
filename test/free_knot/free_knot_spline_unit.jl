@@ -214,7 +214,7 @@ end
             timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
         int = GeometricIntegrator(prob, FreeKnotSpline(4; descent_iterations = 0))
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 0\.0 the 4-knot step is singular") integrate(int)
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 4-knot step does not determine a knot") integrate(int)
         three = integrate(prob, FreeKnotSpline(3; descent_iterations = 0))
         @test isapprox(sol.q[end][1], three.q[end][1]; rtol = 8eps())
         @test isapprox(sol.p[end][1], three.p[end][1]; rtol = 8eps())
@@ -237,8 +237,8 @@ end
         prob = LODEProblem(ϑ, f, ω, l, (0.0, 0.5), 0.5, [1.0], [0.3]; v̄ = v̄)
         int = GeometricIntegrator(prob, FreeKnotSpline(2))
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step is singular") (
-            :warn, r"^FreeKnotSpline: at t = 0\.0 the 1-knot step is singular") integrate(int)
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step does not determine a knot") (
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 1-knot step does not determine a knot") integrate(int)
         @test isapprox(sol.q[end][1], 1.15; rtol = 8eps())
         @test isapprox(sol.p[end][1], 0.3; rtol = 8eps())
         τ, c = knots_and_weights(nlsolution(int), 2, 1)
@@ -277,7 +277,7 @@ end
             timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
         int = GeometricIntegrator(prob, FreeKnotSpline(2))
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step is singular") integrate(int)
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step does not determine a knot") integrate(int)
         @test sol.retcode == ReturnCode.Success
         one_knot = integrate(prob, FreeKnotSpline(1))
         @test isapprox(sol.q[end][1], one_knot.q[end][1]; rtol = 8eps())
@@ -310,7 +310,7 @@ end
         two(T) = PerturbedPendulum.lodeproblem([0.5], [0.0];
             timespan = (0.0, T), timestep = 1.0, parameters = params)
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 9\.0 the 2-knot step is singular") integrate(
+            :warn, r"^FreeKnotSpline: at t = 9\.0 the 2-knot step does not determine a knot") integrate(
             two(10.0), FreeKnotSpline(2))
         @test sol.retcode == ReturnCode.Success
         sol9 = integrate(two(9.0), FreeKnotSpline(2))

@@ -89,8 +89,8 @@ oscillator: a knot at an end of the step or merged with its neighbour had a gap 
 ``7.6 \cdot 10^{-4}``, and a live knot at ``h \ge 0.0625`` a gap of at least
 ``4 \cdot 10^{-2}``.
 
-The step then warns and solves stages 2 to 4 again with one knot fewer, from uniform knots,
-down to the cubic step of stage 1, which has no knot. The result stored in the cache,
+A step that drops a knot warns and solves stages 2 to 4 again with one knot fewer, from uniform
+knots, down to the cubic step of stage 1, which has no knot. The result stored in the cache,
 `nlsolution`, keeps the layout of `S` knots: each dropped knot is at ``\tau = 1`` with ``c = 0``,
 whose truncated cubic vanishes on the step, so it is the same spline. The step raises an error if
 a solve of stage 1, 2 or 4 does not converge.
@@ -468,9 +468,9 @@ function GeometricIntegratorsBase.integrate_step!(
     s = S
     x = knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
     while x === nothing
-        @warn "FreeKnotSpline: at t = $t̄ the $s-knot step is singular to working " *
-              "precision, so the step does not determine a knot; it is solved again with " *
-              "$(s - 1) knots."
+        @warn "FreeKnotSpline: at t = $t̄ the $s-knot step does not determine a knot: a " *
+              "knot is degenerate and the full system singular to working precision; it is " *
+              "solved again with $(s - 1) knots."
         s -= 1
         x = s == 0 ? cubic : knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
     end
