@@ -43,6 +43,11 @@ using GeometricProblems.CoupledHarmonicOscillator
             # Bubble endpoints vanish identically at τ = 0 and τ = 1
             ends = NonlinearIntegrators.evaluate_elm_basis(b, T[0, 1])
             @test maximum(abs, ends) == zero(T)
+            # Consistency `Σⱼ bⱼ Φτ[j, m] = Φₘ(1) - Φₘ(0) = 0`, to the rank cut of the basis
+            # relative to the weighted norm of `Φτ`; a constant offset of `Φτ` must fail.
+            cut = max(b.rtol, T(min(length(w), 6)) * eps(T)) * norm(sqrt.(w) .* b.Φτ)
+            @test norm(b.Φτ' * w) ≤ cut
+            @test norm((b.Φτ .+ T(0.1))' * w) > cut
         end
     end
 
@@ -251,7 +256,7 @@ end
             return maximum(abs, DΦ' * J * DΦ - J)
         end
 
-        for fam in (:chebykan, :silu, :mish, :tanh)
+        for fam in TEMPORAL_ELM_FEATURES
             m = TemporalELM(quad; features = fam, nfeatures = 6)
             @test symplecticity_defect(z -> step_map(m, z, h)) < tol_symplectic
 
@@ -298,6 +303,31 @@ end
         orders_2 = observed_orders(
             TemporalELM(GaussLegendreQuadrature(Float64, 2); features = :chebykan, nfeatures = 2))
         @test all(p -> abs(p - 6) ≥ 0.05, orders_2)
+
+        # The other families span no polynomial bubble, so they do not hold the quadratic
+        # bubble `4τ(1 - τ)` of the exact solution, and the order is 2, as for the chord alone.
+        # The deviation is `O(h²)`: at most `0.035` between `h = 1/4` and `h = 1/8`. Round-off
+        # is `1e-15` against an error of at least `1.3e-10` at `h = 1/16`.
+        function observed_orders_fine(m)
+            errs = map((0.25, 0.125, 0.0625)) do h
+                prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+                    timespan = (0.0, 2.0), timestep = h, parameters = params)
+                sol, _ = integrate(prob, m)
+                abs(sol.q[end][1] - qref)
+            end
+            return [log2(errs[i] / errs[i + 1]) for i in 1:2]
+        end
+        for fam in TEMPORAL_ELM_FEATURES
+            fam === :chebykan && continue
+            m = TemporalELM(GaussLegendreQuadrature(Float64, 8); features = fam, nfeatures = 6)
+            @test all(p -> abs(p - 2) < 0.1, observed_orders_fine(m))
+
+            # Must fail: a constant offset of `Φτ` breaks `Σⱼ bⱼ Φτ[j, m] = 0`, and the error
+            # no longer falls with `h`.
+            inconsistent = deepcopy(m.basis)
+            inconsistent.Φτ .+= 0.1
+            @test all(p -> abs(p - 2) ≥ 0.1, observed_orders_fine(TemporalELM(inconsistent)))
+        end
     end
 
     @testset "record_finer_solution! reads nlsolution and residual! accepts SubArray" begin

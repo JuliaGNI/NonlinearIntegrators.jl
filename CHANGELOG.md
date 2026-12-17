@@ -44,7 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
   multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
   and orthonormalises them in the quadrature inner product by a two-pass weighted SVD and QR.
-  The built-in feature families are listed in the exported constant `TEMPORAL_ELM_FEATURES`:
+  Exactly, `∫₀¹ Φₘ'(τ) dτ = Φₘ(1) - Φₘ(0) = 0`, but a quadrature rule that does not integrate
+  `Φτ` exactly leaves `s = Φτᵀ b ≠ 0`, with `b` the quadrature weights. That couples the bubbles
+  to the chord velocity and makes the step inconsistent: its error does not fall with the step
+  size `h`. When `‖s‖` exceeds the rank cut relative to the weighted norm of `Φτ`, a third pass
+  removes the direction `s` from the bubble coefficients, so that `Φτᵀ b = 0` and the rank `r`
+  falls by one. The basis stays a fixed, state-independent linear trial space, so the step map
+  stays symplectic. On the harmonic oscillator in `Float64`, `:chebykan` spans the polynomials of
+  degree `nfeatures + 1`, and `nfeatures = 2` on 4 Gauss nodes has observed order 6; the other
+  eight families with `nfeatures = 6` on 8 Gauss nodes converge at observed order 2. The
+  built-in feature families are listed in the exported constant `TEMPORAL_ELM_FEATURES`:
   `:chebykan`, `:silu`, `:mish`, `:gelu`, `:tanh`, `:sin`, `:swish`, `:snake` and `:rational`;
   the activation families use palindromic pairs of weights. `TemporalELM` integrates one ODE
   time slab per step with the strong chord-plus-bubble lift
