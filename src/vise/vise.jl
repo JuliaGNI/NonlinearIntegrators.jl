@@ -230,9 +230,14 @@ function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::Geom
     local problem = int.problem
     local w₀ = method(int).init_w
     local thresh = method(int).reset_threshold
-    # Identify the first step for both positive and negative `h` within a relative tolerance.
-    local isfirststep = abs(sol.t - initialtime(problem) - h) ≤
-                        abs(h) * sqrt(eps(typeof(h)))
+    # The first step ends at `t₁ = t₀ + h`, for either sign of `h`. The solution's time grid, a
+    # `range`, adds the decimal values that `t₀` and `h` round from, each within a half ulp of
+    # its operand, and rounds the sum once; this `t₁` rounds the binary sum once. The two differ
+    # by at most 3 ulp of the larger operand, and the bound adds one for the grid's
+    # twice-precision sum. Step 2 lies `|h|` away.
+    local t₀ = initialtime(problem)
+    local t₁ = t₀ + h
+    local isfirststep = abs(sol.t - t₁) ≤ 4 * eps(max(abs(t₀), abs(h)))
     local reset_to_init = isfirststep || !all(isfinite, C.int_x) ||
                           sum(i -> abs2(C.int_x[i] - w₀[i]), 1:S) > thresh^2
     if reset_to_init

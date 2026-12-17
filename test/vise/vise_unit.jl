@@ -157,6 +157,29 @@ end
             int_x_neg .= previous
             @test start_neg(t) == expected
         end
+
+        # A large initial time: at `t₀ = 1e9`, `t₁ - t₀` misses `h = ±0.1` by 2.4e-8, far more
+        # than a tolerance relative to `h` alone. Step 1 still starts from `init_w`, not from the
+        # zeros of a fresh cache; step 2 continues from `int_x`. The times are those of the
+        # solution's own time grid, which the run hands to `initial_guess!`.
+        @testset "first step at t₀ = 1e9, h = $h" for h in (0.1, -0.1)
+            t₀ = 1e9
+            prob_big = HarmonicOscillator.lodeproblem([0.5], [0.0];
+                timespan = (t₀, t₀ + 3h), timestep = h, parameters = params)
+            ts = GeometricIntegratorsBase.timesteps(
+                GeometricIntegratorsBase.GeometricSolution(prob_big))
+            int_big = GeometricIntegrator(prob_big, vise_method())
+            x_big = GeometricIntegratorsBase.nlsolution(int_big)
+            int_x_big = GeometricIntegratorsBase.cache(int_big).int_x
+            start_big(t) = (
+                GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int_big);
+                x_big[1:S])
+            @test all(iszero, int_x_big)
+            @test start_big(ts[1]) == w₀
+            int_x_big .= near
+            @test start_big(ts[1]) == w₀
+            @test start_big(ts[2]) == near
+        end
     end
 
     @testset "extrapolation_substep, extrapolation_integrator and validation" begin
