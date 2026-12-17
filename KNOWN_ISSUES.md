@@ -579,6 +579,27 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, review
 
+### K62 · On the Morse oscillator with `h = 2`, the first `FreeKnotSpline(2)` step raises "the reduced action has no minimum in z", because the action with fixed endpoints is unbounded below there.
+
+- location: `src/free_knot/free_knot_spline.jl` `function descend_knots(`
+- evidence: `MorseOscillator.lodeproblem([-0.65], [0.0]; timespan = (0.0, 2.0), timestep = 2.0,
+  parameters = (m = 1.0, D = 1.0, a = 1.0, r₀ = 0.0))` of GeometricProblems, integrated with
+  `FreeKnotSpline(2)`. The inner solve of stage 2, at uniform knots from the cubic step, starts at
+  `|∇A|∞ = 2.9e-3` with a positive definite Hessian of `A` in `z`, eigenvalues 1.1e-4 to 0.29.
+  Plain Newton ends `MAXITERS` after 50 iterations with `|∇A|∞ = 2.9e-3`, and `A` does not move.
+  With `Newton(; globalization = DogLeg())` the solve ends `MAXITERS` after 2000 iterations at
+  `|∇A|∞ = 1.4e-3`, and with `LevenbergMarquardt()` it ends `STALLED` after 856 at 1.3e-3; both
+  judge a step by `‖∇A‖`. A trust region on `A` itself, with the exact subproblem by the
+  eigenvalues of the Hessian and the radius capped at 0.5, decreases `A` at every step: `|∇A|∞`
+  falls to 1.35e-3 after about 4.5 units of `z`, the Hessian then turns indefinite, and `A`
+  reaches -1.5e32 after 200 steps; uncapped, it reaches -1e176 in 9 steps. The trajectory runs
+  into the exponential wall of the potential, where `-V` is unbounded below, so no stationary
+  point of `A` in `z` lies within reach of the start, and no globalisation of the inner solve
+  makes the step converge. The step is outside the method's range, as its docstring states.
+  Measured on `7b6b0e5` (Julia 1.13.5, GeometricSolvers 0.1.9, GeometricProblems 0.10.4).
+- kind: defect
+- found: #163, diagnosis
+
 ### K63 · No single default SVD cut converges every measured step solve: at a cut of 5e-9 or below, `ShallowNetAutodiffReversible` with `tanh` and Gauss–Legendre of 2 nodes fails one step on the perturbed pendulum.
 
 - location: `src/nvi/network_integrator_core.jl` `svd_cut(::Type{T}) where {T}`

@@ -355,6 +355,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   residual now matches the `ForwardDiff` gradient of the discrete action to machine precision, for
   every activation; `test/nvi/reversible_variational_gradient.jl` checks it with `tanh` and `silu`,
   in one and two dimensions.
+- **A `FreeKnotSpline` step whose knot reaches an end of the step drops it, in place of raising
+  "the knots merged or left the step".** On a flat reduced action the descent drives a knot
+  towards an end of the step: with `S = 2`, the Morse oscillator at `h = 0.5` ends at
+  `τ = (0.302, 0.99929)`, and the perturbed pendulum at `h = 1` from `t = 9` at
+  `τ = (4e-4, 0.701)`. Stage 4 converges there, and the step raised its error on the fixed gap
+  `1e-3`. A knot is now dropped when two conditions hold together at the solution of stage 4:
+  - the Jacobian of the full system is singular to working precision, smallest singular value at
+    most `n ε σ₁`, so the step does not determine some knot;
+  - a knot is degenerate: it lies within `2⁻⁸` (about `3.9e-3`) of an end of the step or of its
+    neighbour, or outside the step, or its truncated cubic, whose largest value on the step is
+    `|c| (1 - τ)³`, is at most `ε max|a|` in every degree of freedom, below the rounding of `q`.
+
+  The internal functions `degenerate` and `undetermined` state the two; the Jacobian is formed
+  only when a knot is degenerate.
+
+  Singularity alone is not the test, because for a short step the Jacobian is singular to working
+  precision with live knots too: its smallest singular value falls like `h⁸`. On
+  `HarmonicOscillator` with its default parameters and `S = 2`, `σ_min/σ₁` is `3.3e-11`, `1.4e-13`,
+  `5.3e-16` and `2.1e-18` at `h = 0.5`, `0.25`, `0.125` and `0.0625`. A test on singularity alone
+  dropped live knots at `h ≤ 0.25`, up to every knot at `h = 0.0625`, which raised the error to
+  that of the cubic step (`4.5e-13` against `6.1e-15` on `q̈ = -q` from `(0.5, 0)` over `[0, 4]`
+  with `S = 4`) and doubled the cost per step. With both conditions, the errors on that fixture
+  match those of `main` exactly for `S = 2` and `4` at `h = 0.25`, `0.125` and `0.0625`, with no
+  warning, and the cost per step matches that of `main` within load noise.
+
+  The gap `2⁻⁸` separates the two cases in the measured steps (`S = 2`, `4`, `6`; harmonic
+  oscillator, pendulum, perturbed pendulum and Morse; `h` from 1 down to 0.0625): a knot at an end
+  of the step or merged with its neighbour had a gap of at most `7.6e-4` (Morse at `h = 0.5`
+  `7.1e-4`, perturbed pendulum at `t = 9` `6.9e-4`, Morse at `h = 0.25` with `S = 4` `7.6e-4`), a
+  live knot a gap of at least `4e-2`. A step that the cubic solves exactly, such as that of a free
+  particle, has `c = 0` and is caught by the contribution test.
+
+  A step that drops a knot warns, solves stages 2 to 4 again with one knot fewer, down to the
+  cubic step of stage 1, and stores each dropped knot in `nlsolution` as `τ = 1` with `c = 0`, the
+  same spline. The two steps above are the one-knot steps, whose endpoint errors against RK4 are
+  `4.3e-8` and `6.7e-12` in `q`, the errors that the two-knot point with the knot at the end had
+  too. A step that keeps its knots gives the same result as before. A step that the cubic solves
+  exactly drops every knot and is the cubic step.
+- **The docstring of `FreeKnotSpline` states that a step too long for the problem lies outside
+  the method's range and raises "the reduced action has no minimum in z".** Where the potential
+  grows without bound, the action with fixed endpoints is unbounded below, and a long step finds
+  no minimum within reach of its start: the Morse oscillator with `S = 2` at `h = 2`. No
+  globalisation of the inner solve converges there, which `KNOWN_ISSUES.md` K62 records with the
+  measurements; a new test checks the error.
 - **The sub-step predictor of `IntegratorExtrapolation` and `VISE` integrates each step at its own
   time.** It integrates the step from `t₀ = t − h` to `t`, with each sub-step at its absolute time.
   In 0.6.1 it integrates every step on `[0, h]`, whatever the time of the step. For a
@@ -458,6 +502,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the absolute stop, a rank-deficient consistent system (the root is the minimum-norm one), a
   non-finite residual, a NaN, negative, zero or infinite `tol`, a negative `iterations` from the
   root and off it, and that the start is not mutated.
+- **The knot-drop rule of `FreeKnotSpline` is tested at its boundaries and at small `h`.** In
+  `test/free_knot/free_knot_spline_unit.jl`, unit tests of `degenerate` put each clause at its
+  exact boundary, and tests of `undetermined` check both conditions and each alone. The testset
+  "live knots at small h are kept: oscillator, h = 0.0625" asserts that the step logs no warning,
+  that its knots are live, and that its errors against the closed form are below
+  `64 · 8 eps(0.5) = 5.7e-14`, and that the cubic step exceeds that bound, so the test fails for a
+  rule that drops live knots. The file re-enables all log levels at its top:
+  `test/helpers/testsetup.jl` disables the levels up to `Warn` process-wide, and the earlier files
+  of the slow group include it, which made the `@test_logs` of this file capture nothing in CI.
 - **Each method type of the package keeps the contract of `AbstractMethod`.** The new file
   `test/quality/interface.jl`, in the group `core`, checks
   `isempty(GeometricBase.interface_violations(m))` on one instance of each of the seven method
