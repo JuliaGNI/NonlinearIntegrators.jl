@@ -222,14 +222,24 @@ end
 
     # The coupled problem (`k = 1`), whose exact flow moves both coordinates on every step. The
     # block of chain 2 goes to `a = b = 0`, where `∂q₂/∂a` and `∂q₂/∂b` vanish, and `q₂` stops.
+    # Each coordinate follows the flow: on each step it lies within half of that step's exact
+    # displacement of `q₂`, 1.07e-3 on step 1, from the implicit midpoint rule of the step 1e-3,
+    # whose error of about 1e-7 lies far below. A `q₂` that stops, or that moves away from the
+    # flow, is farther away.
     @testset "the coupled oscillator moves each coordinate on each step" begin
         nsteps = 2
         prob = CHO.lodeproblem(T.(Q₀), zeros(T, 2); timespan = (zero(T), T(0.1) * nsteps),
             timestep = T(0.1), parameters = CHO.default_parameters(T))
         sol, _, _ = integrate(prob, VISE(basis, gauss(T, 4), dof_start(T)))
-        moves(d) = all(n -> sol.q[n][d] != sol.q[n - 1][d], 1:nsteps)
-        @test moves(1)
-        @test_broken moves(2)  # issue #157, KNOWN_ISSUES.md K53
+        ref = integrate(
+            CHO.lodeproblem(Q₀, zeros(2); timespan = (0.0, 0.1 * nsteps), timestep = 0.001,
+                parameters = CHO.default_parameters(Float64)),
+            GeometricIntegratorsBase.ImplicitMidpoint())
+        qref(n) = ref.q[100n]
+        bound = abs(qref(1)[2] - qref(0)[2]) / 2
+        follows(d) = all(n -> abs(sol.q[n][d] - qref(n)[d]) < bound, 1:nsteps)
+        @test follows(1)
+        @test_broken follows(2)  # issue #157, KNOWN_ISSUES.md K53
     end
 
     @testset "θ is the concatenation of the chains' flat vectors" begin
