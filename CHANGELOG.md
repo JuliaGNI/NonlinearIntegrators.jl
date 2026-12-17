@@ -286,9 +286,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ShallowNetAutodiffReversible` and `DenseNet`) and the initial guess of `VISE`, so their
   starting points, and a solve that depends on them, differ from 0.6.1. An autonomous problem is
   unchanged. `test/nvi/network_integrator_core.jl` checks it.
+- **The default SVD cut of the network integrators and `VISE` is `eps(T)^(2/3)`, 3.7e-11 in
+  `Float64`, in place of `√eps(T)`.** The cut `√eps` dropped directions that the root needs.
+  `ShallowNet` with ReLU³, `S = 6` and Gauss–Legendre of 6 nodes on the oscillator (`h = 0.25`, 40
+  steps, no shift) ended 6 steps `LINESEARCH_FAILED` at a residual norm of 1.6e-7 to 1.9e-6, at
+  rank 7 to 8 of 19; `VISE` with the single cosine on the perturbed pendulum (`h = 0.5`, 50 steps)
+  ended steps 32, 33, 45 and 46 `STALLED` at 1e-9 to 5.5e-9, at rank 3 of 4. With the new cut
+  both runs converge on every step, and `S = 4` keeps its rank 5 of 13. A caller's cut wins. The
+  cut also changes runs that do not converge either way: on the perturbed pendulum
+  `ShallowNetAutodiffReversible` with `silu` now converges, and `ShallowNetReversible` with `silu`
+  stops at a higher residual (`KNOWN_ISSUES.md` K54, K55). With a shift
+  (`regularization_factor = 1e-5`) the `S = 6` run still ends steps `MAXITERS`: at
+  `max_iterations = 120`, the cap of the benchmark harness (#163), steps 1 and 36, at 5.0e-5 and
+  1.2e-6; at the default 1000, step 36, at 1.2e-7. With the cut `√eps` and the shift, 6 steps end
+  `LINESEARCH_FAILED` at either cap (`KNOWN_ISSUES.md` K64). No cut converges every measured
+  solve: the `tanh` fixture of the symplecticity test of `ShallowNetAutodiffReversible` converges
+  at the cuts `√eps` and 1e-8 and at none from 5e-9 down, so that test passes `√eps` as its
+  solver's cut (`KNOWN_ISSUES.md` K63).
+- **`VISE` sets a default `f_abstol` of 1e-13 in `Float64`.** It kept
+  `GeometricIntegratorsBase`'s `8 eps(T)`, below its residual floor of 2e-15 to 1e-14, so a
+  converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
+  new value is ten times the largest measured floor. No floor is measured at another element
+  type, which keeps `GeometricIntegratorsBase`'s value. A caller's `f_abstol` wins.
+
+### Documentation
+
+- The docstring of `ShallowNetAutodiffReversible` states that the ReLU³ activation needs a
+  quadrature of at least 8 Gauss–Legendre nodes. With 4 nodes the step solve stops at a residual
+  that falls with the step, the error of the quadrature, above the default `f_abstol` of 1.2e-14,
+  which was measured with 8 nodes.
 
 ### Tests
 
+- **The solver defaults are tested on runs that converge only with them.** In
+  `test/nvi/network_integrators_unit.jl`, one step of the `S = 6` `ShallowNet` run above ends
+  `SUCCESS` below its `f_abstol` of 6e-13 (with `√eps`: `LINESEARCH_FAILED` at 6.7e-7), and 10
+  steps of `ShallowNetAutodiffReversible` with ReLU³ and 8 nodes on the perturbed pendulum end
+  `SUCCESS`. In `test/vise/vise_unit.jl`, the 50-step `VISE` run above ends `SUCCESS` on every
+  step; it fails with the old cut and with the old `f_abstol`. The tests of the held cut and of
+  `VISE`'s default `f_abstol`, and that a caller's `f_abstol` wins, assert the new values. The
+  test "each coordinate of the coupled oscillator follows the flow on each step" of
+  `test/vise/nested_symbolic_basis.jl` compares each coordinate with the flow, within half of the
+  exact displacement of `q₂` on step 1, in place of checking only that it changes: a `q₂` that
+  moves away from the flow passed the old check while the defect of `KNOWN_ISSUES.md` K53 stays.
 - **`ShallowNetAutodiffReversible` is tested for symplecticity at fixtures where every Newton
   solve converges.** The testset `ShallowNetAutodiffReversible symplecticity` in
   `test/nvi/reversible_variational_gradient.jl` runs one step of `PerturbedPendulum` with `S = 4`

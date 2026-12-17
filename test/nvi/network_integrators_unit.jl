@@ -21,11 +21,12 @@ using NonlinearIntegrators
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
 # the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
 import NonlinearIntegrators: GeometricSolvers
+import GeometricProblems.PerturbedPendulum
 
 # ---- the linear solver every network integrator gets ------------------------
 #
 # The default solver of these methods is GeometricSolvers' `Newton` with a truncated
-# `SVDFactorization`, cut at `√eps(T)`, because their Newton Jacobian is *exactly* rank
+# `SVDFactorization`, cut at `eps(T)^(2/3)`, because their Newton Jacobian is *exactly* rank
 # deficient — see the docstring of `initsolver` in `network_integrator_core.jl` and
 # `scripts/newton_jacobian_rank.jl`, which measures rank 5 of 13 unknowns at `S = 4` with a gap
 # of nine orders in the spectrum. An LU raises `SingularException` on such a matrix, and
@@ -36,11 +37,64 @@ import NonlinearIntegrators: GeometricSolvers
 # cross product below raises nothing locally on any BLAS tested here, so "no exception was
 # thrown" is not evidence that the plumbing works. What can be checked everywhere is that the
 # solver the integrator actually holds is the rank-revealing one.
+
+# The cut of the default solver at the real type `T`.
+svd_cut(::Type{T}) where {T} = cbrt(eps(T))^2
+
+# The cut keeps the directions that the root needs. One step of `h = 0.25` of `ShallowNet` with
+# the ReLU³ basis of `S = 6` neurons and Gauss–Legendre of 6 nodes, on the oscillator `m = 1`,
+# `k = 0.5`, from `q = 0.5`, `p = 0`, with the default options: with the cut `√eps(Float64)` the
+# solve keeps rank 7 of 19 and ends `LINESEARCH_FAILED` at a residual norm of 6.7e-7, and with the
+# cut `eps^(2/3)` it ends `SUCCESS` below the default `f_abstol` of 6e-13. The bound is that
+# `f_abstol`; the failure lies 6 orders above it.
+@testset "the default cut keeps the directions of the root (ShallowNet, S = 6)" begin
+    @test 1e-12 < svd_cut(Float64) < 1e-10
+    for T in (Float64, Float32, Float16)
+        @test svd_cut(T) < sqrt(eps(T))
+    end
+
+    prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+        timespan = (0.0, 0.25), timestep = 0.25, parameters = (m = 1.0, k = 0.5))
+    m = ShallowNet(cached_shallownet_basis(Float64; S = 6), gauss(Float64, 6);
+        shallow_kw(Float64)...)
+    statuses = []
+    sol = integrate(prob, m; callback = (run, n, st) -> push!(statuses, st))[1]
+    @test length(statuses) == 1
+    @test statuses[1].code == GeometricSolvers.SUCCESS
+    @test statuses[1].fnorm ≤ 6e-13
+    @test sol.retcode == ReturnCode.Success
+    q = collect(sol.q[:, 1])
+    @test q[end] != q[1]
+    @test isfinite(q[end])
+end
+
+# The quadrature of `ShallowNetAutodiffReversible` with the ReLU³ basis has at least 8 nodes, as
+# its docstring states: 10 steps of `h = 0.5` on the perturbed pendulum end `SUCCESS` below the
+# default `f_abstol` of 1.2e-14. With 4 nodes, steps of such a run end `MAXITERS` at a residual
+# norm of up to 6e-9, which falls with `h`, so it is the error of the quadrature.
+@testset "ShallowNetAutodiffReversible, ReLU³ with Gauss–Legendre of 8 nodes" begin
+    prob = PerturbedPendulum.lodeproblem([0.5], [0.0];
+        timespan = (0.0, 5.0), timestep = 0.5,
+        parameters = PerturbedPendulum.default_parameters())
+    m = ShallowNetAutodiffReversible(
+        cached_shallownet_basis(Float64; S = 4, symbolic = false), gauss(Float64, 8);
+        shallow_kw(Float64)...)
+    statuses = []
+    sol = integrate(prob, m; callback = (run, n, st) -> push!(statuses, st))[1]
+    @test length(statuses) == 10
+    @test all(st -> st.code == GeometricSolvers.SUCCESS, statuses)
+    @test maximum(st -> st.fnorm, statuses) ≤ 1.2e-14
+    @test sol.retcode == ReturnCode.Success
+    q = collect(sol.q[:, 1])
+    @test q[2] != q[1]
+    @test all(isfinite, q)
+end
+
 @testset "the Newton solve uses a rank-revealing linear solver" begin
     gsmethod(int) = GeometricIntegratorsBase.solver(int).method
     gsoptions(int) = GeometricIntegratorsBase.solver(int).options
 
-    # the default: GeometricSolvers' `Newton`, an SVD cut at `√eps(T)` of the working type, a
+    # the default: GeometricSolvers' `Newton`, an SVD cut at `eps(T)^(2/3)` of the working type, a
     # backtracking line search, no shift and a cap of 1000 steps; a caller's cap and shift reach it
     for row in NETWORK_INTEGRATORS, T in TEST_TYPES
 
@@ -48,7 +102,7 @@ import NonlinearIntegrators: GeometricSolvers
         m = gsmethod(int)
         @test m isa GeometricSolvers.Newton
         @test m.linsolve isa GeometricSolvers.SVDFactorization{Nothing}
-        @test m.linsolve.rtol == sqrt(eps(T))
+        @test m.linsolve.rtol == svd_cut(T)
         @test m.globalization isa GeometricSolvers.Backtracking
         @test m.regularization == 0
         @test gsoptions(int).max_iterations == 1000
@@ -60,7 +114,7 @@ import NonlinearIntegrators: GeometricSolvers
             regularization_factor = T(1e-5))
         @test shifted isa GeometricIntegrator
         @test gsmethod(shifted).regularization == T(1e-5)
-        @test gsmethod(shifted).linsolve.rtol == sqrt(eps(T))
+        @test gsmethod(shifted).linsolve.rtol == svd_cut(T)
     end
 
     T = Float64
@@ -126,8 +180,8 @@ end
 # The four ShallowNet families take a default `f_abstol` about an order of magnitude above the
 # largest residual floor measured on the oscillator over 2 and 10 steps and on the coupled
 # oscillator over 3 steps (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`;
-# `nothing` marks `ShallowNetAutodiff` in `Float64` (K53). It, every other element type,
-# `DenseNet` and `VISE` keep GeometricIntegratorsBase's `max(8, solversize) * eps(T)`.
+# `nothing` marks `ShallowNetAutodiff` in `Float64` (K53). It, every other element type and
+# `DenseNet` keep GeometricIntegratorsBase's `max(8, solversize) * eps(T)`.
 @testset "the default f_abstol" begin
     gsoptions(int) = GeometricIntegratorsBase.solver(int).options
     shallownet_f_abstol = Dict(
@@ -163,11 +217,15 @@ end
         end
     end
 
+    # `VISE` takes 1e-13 in `Float64`: ten times the largest residual floor measured, 1e-14 on
+    # the Morse oscillator; `Float32` keeps the framework's value; a caller's tolerance wins
     @testset "VISE ($T)" for T in TEST_TYPES
         m = VISE(build_vise_basis(T), gauss(T, 4), T[0.5, sqrt(T(0.5)), 0])
         prob = ho_problem(T)
         @test framework_f_abstol(m, prob) === 8 * eps(T)
-        check_defaults(m, prob, framework_f_abstol(m, prob))
+        check_defaults(m, prob, T == Float64 ? 1e-13 : framework_f_abstol(m, prob))
+        @test gsoptions(GeometricIntegrator(prob, m; f_abstol = T(1e-10))).f_abstol ===
+              T(1e-10)
     end
 
     @testset "ShallowNet (Float16)" begin
@@ -213,7 +271,7 @@ end
             solver = GeometricSolvers.Newton(;
                 linsolve = GeometricSolvers.SVDFactorization(Float64)))
         @test gsmethod(int).linsolve isa GeometricSolvers.SVDFactorization{Float64}
-        @test gsmethod(int).linsolve.rtol == sqrt(eps(T))
+        @test gsmethod(int).linsolve.rtol == svd_cut(T)
 
         # every other field of the caller's `Newton` survives the rebuild: the fields that the
         # caller sets here, and a caller's `jacobian` and `update` below
@@ -223,7 +281,7 @@ end
                 refinement = true, reuse = 3, best = true, keep_factor = true),
             regularization_factor = T(1e-5))
         g = gsmethod(int)
-        @test g.linsolve.rtol == sqrt(eps(T))
+        @test g.linsolve.rtol == svd_cut(T)
         @test g.regularization == T(1e-5)
         @test g.refinement isa GeometricSolvers.Refinement
         @test g.reuse === Int32(3)
@@ -239,14 +297,14 @@ end
                 update = GeometricSolvers.BroydenUpdate(2)),
             regularization_factor = T(1e-5))
         g = gsmethod(int)
-        @test g.linsolve.rtol == sqrt(eps(T))
+        @test g.linsolve.rtol == svd_cut(T)
         @test g.regularization == T(1e-5)
         @test g.jacobian === caller_jacobian!
         @test g.update == GeometricSolvers.BroydenUpdate(2)
     end
 
     # At `Float16` the default factorises in `Float32`, because the dense SVD of GeometricSolvers
-    # factorises a LAPACK element type only; the cut stays `√eps(Float16)` of the iterate. A
+    # factorises a LAPACK element type only; the cut stays `eps(Float16)^(2/3)` of the iterate. A
     # caller's SVD with no factor type and a numeric cut is kept as it is. The solver holds each
     # cut in the real type of the iterate, `Float16`, as GeometricSolvers' `init` converts it.
     prob16 = HarmonicOscillator.lodeproblem([Float16(0.5)], [Float16(0.0)];
@@ -254,7 +312,7 @@ end
     g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
         regularization_factor = Float16(1e-3)))
     @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float32}
-    @test g16.linsolve.rtol === sqrt(eps(Float16))
+    @test g16.linsolve.rtol === svd_cut(Float16)
     @test g16.globalization isa GeometricSolvers.Backtracking
     @test g16.regularization == Float16(1e-3)
     g16 = gsmethod(GeometricIntegrator(prob16, NETWORK_INTEGRATORS[1].make(Float16);
@@ -267,7 +325,7 @@ end
         solver = GeometricSolvers.Newton(;
             linsolve = GeometricSolvers.SVDFactorization(Float64))))
     @test g16.linsolve isa GeometricSolvers.SVDFactorization{Float64}
-    @test g16.linsolve.rtol == sqrt(eps(Float16))
+    @test g16.linsolve.rtol == svd_cut(Float16)
 
     # The exported `PivotedQR` is the OGA fit. Pinned so that a second exporting module cannot
     # change what the unqualified name means: Julia makes such a name ambiguous, so every
