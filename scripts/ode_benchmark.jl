@@ -988,7 +988,9 @@ function run_study_structure(;
         push!(longtime_recs,
             run_ode_case(sp, "lt-$(pid)-sn-relu3", :shallownet, "ShallowNet ReLU³ (S=4)",
                 () -> ShallowNet(b_r3, GaussLegendreQuadrature(4); dict_amount = 400);
-                T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir))
+                T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir,
+                expected_status = pid == :henon_heiles_qp ? :unconverged : :ok,
+                expected_reason = pid == :henon_heiles_qp ? "K61" : ""))
         push!(longtime_recs,
             run_ode_case(sp, "lt-$(pid)-sn-silu", :shallownet, "ShallowNet SiLU (S=4)",
                 () -> ShallowNet(b_si, GaussLegendreQuadrature(4); dict_amount = 400);
@@ -1004,13 +1006,15 @@ function run_study_structure(;
             run_ode_case(sp, "lt-$(pid)-snadrev-relu3", :shallownet_ad_rev,
                 "ShallowNetADRev ReLU³ (S=4)",
                 () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
-                T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir))
+                T = T_lt, h = h_lt, solver_kwargs = reg, ref_cache, runs_dir,
+                expected_status = :unconverged, expected_reason = "K59"))
         if pid == :perturbed_pendulum
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
             push!(longtime_recs,
                 run_ode_case(sp, "lt-$(pid)-vise", :vise, "VISE (single-term)",
                     () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v);
-                    T = T_lt, h = h_lt, ref_cache, runs_dir))
+                    T = T_lt, h = h_lt, ref_cache, runs_dir,
+                    expected_status = :unconverged, expected_reason = "K60"))
             nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
             push!(longtime_recs,
                 run_ode_case(sp, "lt-$(pid)-hybrid", :hybrid_vise_nn, "Hybrid VISE+SiLU",

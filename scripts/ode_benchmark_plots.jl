@@ -48,6 +48,45 @@ const _FAM_COLORS = Dict{Symbol, Any}(
     :rk4 => :black
 )
 
+# A run is ok when its status is `:ok` and, for a structure row, every solve of its
+# symplecticity and reversibility audits converged. The figures draw a run that is not ok,
+# and a missing run, with a hollow marker or an unfilled bar; the legend label of its time
+# series ends in "[not ok]", and the overview time series are dotted.
+_is_ok(r) = r.status == :ok && get(r, :n_unconverged, 0) == 0
+
+# A performance row is ok when its timed runs also ended `Success`.
+_perf_ok(r) = _is_ok(r) && r.retcode == "Success"
+
+_ok_of(m) = !isempty(m) && _is_ok(m[1])
+
+# Scatter `(xs, ys)` in the colour `c` (one colour or one per point): filled where `oks`
+# holds, hollow elsewhere. The label goes to one of the two calls only.
+function _scatter_ok!(ax, xs, ys, oks, c; label = nothing, kwargs...)
+    i, j = findall(oks), findall(!, oks)
+    pick(v, k) = v isa AbstractVector ? v[k] : v
+    isempty(i) || scatter!(ax, xs[i], ys[i]; color = pick(c, i), label, kwargs...)
+    isempty(j) || scatter!(ax, xs[j], ys[j]; color = :transparent,
+        strokecolor = pick(c, j), strokewidth = 1.5,
+        label = isempty(i) ? label : nothing, kwargs...)
+    return nothing
+end
+
+# A line through `(xs, ys)` with the markers of `_scatter_ok!`.
+function _scatterlines_ok!(ax, xs, ys, oks, c; label = nothing, linestyle = :solid,
+        linewidth = 2.0, markersize = 7)
+    lines!(ax, xs, ys; color = c, linestyle, linewidth, label)
+    _scatter_ok!(ax, xs, ys, oks, c; markersize)
+    return nothing
+end
+
+# Bars filled in their colour where `oks` holds, outlined only elsewhere.
+function _barplot_ok!(ax, xs, ys, oks, c; kwargs...)
+    barplot!(ax, xs, ys; color = [ok ? c : :transparent for ok in oks],
+        strokecolor = c, strokewidth = 1.2, kwargs...)
+end
+
+_status_label(lbl, ok::Bool) = ok ? lbl : lbl * " [not ok]"
+
 # ---- 1. Overview: Canonical Symplecticity & Time-Reversibility ---------------
 
 function plot_overview_symplecticity_and_reversibility(;
@@ -75,7 +114,7 @@ function plot_overview_symplecticity_and_reversibility(;
         yreversed = true,
         limits = ((1e-16, 1e1), nothing)
     )
-    scatter!(ax1, vals_pp, y_idx; color = cols_a, markersize = 12)
+    _scatter_ok!(ax1, vals_pp, y_idx, _is_ok.(pp_rows), cols_a; markersize = 12)
     for (i, v) in enumerate(vals_pp)
         lines!(ax1, [1e-16, v], [i, i]; color = (cols_a[i], 0.45), linewidth = 3)
         txt = isfinite(pp_rows[i].symp_defect) ? @sprintf("%.1e", pp_rows[i].symp_defect) :
@@ -100,12 +139,12 @@ function plot_overview_symplecticity_and_reversibility(;
     )
     ok4 = [i for (i, r) in enumerate(rev_rows) if isfinite(r.rev4) && r.rev4 >= 0]
     ok20 = [i for (i, r) in enumerate(rev_rows) if isfinite(r.rev20) && r.rev20 >= 0]
-    scatter!(
-        ax2, [_safe_pos(rev_rows[i].rev4; floor_val = 1e-17) for i in ok4], yb[ok4] .- 0.14;
-        color = Makie.wong_colors()[1], markersize = 10, label = "4 steps")
-    scatter!(ax2, [_safe_pos(rev_rows[i].rev20; floor_val = 1e-17) for i in ok20],
-        yb[ok20] .+ 0.14;
-        color = Makie.wong_colors()[2], marker = :rect, markersize = 10, label = "20 steps")
+    _scatter_ok!(
+        ax2, [_safe_pos(rev_rows[i].rev4; floor_val = 1e-17) for i in ok4], yb[ok4] .- 0.14,
+        _is_ok.(rev_rows[ok4]), Makie.wong_colors()[1]; markersize = 10, label = "4 steps")
+    _scatter_ok!(ax2, [_safe_pos(rev_rows[i].rev20; floor_val = 1e-17) for i in ok20],
+        yb[ok20] .+ 0.14, _is_ok.(rev_rows[ok20]), Makie.wong_colors()[2];
+        marker = :rect, markersize = 10, label = "20 steps")
     for (i, r) in enumerate(rev_rows)
         if !isfinite(r.rev4) || r.rev4 < 0
             text!(ax2, 3e-17, i; text = "n/a (−h diverges)",
@@ -146,9 +185,9 @@ function plot_overview_longtime_and_rank(;
         any(!isfinite, hrel) && continue
         lines!(ax1, ts, max.(hrel, 1e-16);
             color = Makie.wong_colors()[mod1(idx, 7)],
-            linestyle = r.family == :rk4 ? :dash : :solid,
+            linestyle = !_is_ok(r) ? :dot : r.family == :rk4 ? :dash : :solid,
             linewidth = r.family == :rk4 ? 2.2 : 1.6,
-            label = r.label)
+            label = _status_label(r.label, _is_ok(r)))
     end
     axislegend(ax1; position = :rb, nbanks = 2, labelsize = 9)
 
@@ -168,9 +207,9 @@ function plot_overview_longtime_and_rank(;
         any(!isfinite, hrel) && continue
         lines!(ax2, ts, max.(hrel, 1e-16);
             color = Makie.wong_colors()[mod1(idx, 7)],
-            linestyle = r.family == :rk4 ? :dash : :solid,
+            linestyle = !_is_ok(r) ? :dot : r.family == :rk4 ? :dash : :solid,
             linewidth = r.family == :rk4 ? 2.2 : 1.6,
-            label = r.label)
+            label = _status_label(r.label, _is_ok(r)))
     end
     axislegend(ax2; position = :rb, nbanks = 2, labelsize = 9)
 
@@ -186,8 +225,8 @@ function plot_overview_longtime_and_rank(;
     )
     barplot!(ax3, xl .- 0.18, [r.n_unknowns for r in rk_rows]; width = 0.34,
         color = (:gray70, 0.9), label = "Total unknowns N")
-    barplot!(ax3, xl .+ 0.18, [r.rank for r in rk_rows]; width = 0.34,
-        color = Makie.wong_colors()[1], label = "Numerical rank (√ε)")
+    _barplot_ok!(ax3, xl .+ 0.18, [r.rank for r in rk_rows], _is_ok.(rk_rows),
+        Makie.wong_colors()[1]; width = 0.34, label = "Numerical rank (√ε)")
     axislegend(ax3; position = :lt)
 
     # Panel (d): Cross-problem DOF vs Error Pareto (from index_core.jld2)
@@ -215,9 +254,9 @@ function plot_overview_longtime_and_rank(;
                      r.max_abs_err > 0,
                 crecs)
             isempty(sub) && continue
-            scatter!(ax4, [Float64(r.dofs) for r in sub],
-                [max(r.max_abs_err, 1e-15) for r in sub];
-                color = get(_FAM_COLORS, fam, :gray), markersize = 9, label = flabels[fam])
+            _scatter_ok!(ax4, [Float64(r.dofs) for r in sub],
+                [max(r.max_abs_err, 1e-15) for r in sub], _is_ok.(sub),
+                get(_FAM_COLORS, fam, :gray); markersize = 9, label = flabels[fam])
         end
         axislegend(ax4; position = :rb, nbanks = 2, labelsize = 9)
     end
@@ -246,8 +285,8 @@ function plot_overview_convergence_and_activations(;
             isempty(sub) && continue
             hs = [r.h for r in sub]
             ys = [max(r.H_max_rel_err, 1e-16) for r in sub]
-            scatterlines!(ax, hs, ys; color = Makie.wong_colors()[mod1(idx, 7)],
-                linestyle = ls, linewidth = 2.0, markersize = 7, label = disp_lbl)
+            _scatterlines_ok!(ax, hs, ys, _is_ok.(sub), Makie.wong_colors()[mod1(idx, 7)];
+                linestyle = ls, label = disp_lbl)
         end
     end
 
@@ -296,14 +335,16 @@ function plot_overview_convergence_and_activations(;
         (:henon_heiles_qp, "Hénon–Heiles (h=0.5)")
     ])
         ys = Float64[]
+        oks = Bool[]
         for ak in act_keys
             m = filter(
                 r -> r.family == :act_shootout && r.problem == pid &&
                      r.meta.activation == ak, act_recs)
             v = isempty(m) ? NaN : m[1].H_max_rel_err
             push!(ys, isfinite(v) ? clamp(v, 1e-12, 1e2) : 1e2)
+            push!(oks, _ok_of(m))
         end
-        scatterlines!(ax3, xa, ys; color = Makie.wong_colors()[pidx],
+        _scatterlines_ok!(ax3, xa, ys, oks, Makie.wong_colors()[pidx];
             markersize = 8, linewidth = 1.8, label = plbl)
     end
     axislegend(ax3; position = :rt, labelsize = 9)
@@ -326,13 +367,15 @@ function plot_overview_convergence_and_activations(;
             "ablate-lam-$(ak)-1e-5", "ablate-lam-$(ak)-1e-3"
         ]
         vals = Float64[]
+        oks = Bool[]
         for st in stems
             m = filter(r -> r.stem == st, act_recs)
             v = isempty(m) ? NaN : m[1].H_max_rel_err
             push!(vals, isfinite(v) ? clamp(v, 1e-12, 1e2) : 1e2)
+            push!(oks, _ok_of(m))
         end
-        barplot!(ax4, collect(1:8) .+ off, vals; width = 0.34, fillto = 1e-12,
-            color = Makie.wong_colors()[aidx], label = albl)
+        _barplot_ok!(ax4, collect(1:8) .+ off, vals, oks, Makie.wong_colors()[aidx];
+            width = 0.34, fillto = 1e-12, label = albl)
     end
     axislegend(ax4; position = :lt, labelsize = 9)
 
@@ -363,14 +406,16 @@ function plot_overview_hybrid(;
     for (hidx, (htag, hlbl, off)) in enumerate([
         ("h1", "h = 1.0", -0.18), ("h2", "h = 2.0", 0.18)])
         ys = Float64[]
+        oks = Bool[]
         for suf in stems_suffix
             st = "hyb-perturbed_pendulum-$(htag)-$(suf)"
             m = filter(r -> r.stem == st, hrecs)
             v = isempty(m) ? NaN : m[1].H_max_rel_err
             push!(ys, isfinite(v) ? clamp(v, 1e-15, 1e2) : 1e2)
+            push!(oks, _ok_of(m))
         end
-        barplot!(ax1, collect(1:7) .+ off, ys; width = 0.34, fillto = 1e-15,
-            color = Makie.wong_colors()[hidx], label = hlbl)
+        _barplot_ok!(ax1, collect(1:7) .+ off, ys, oks, Makie.wong_colors()[hidx];
+            width = 0.34, fillto = 1e-15, label = hlbl)
     end
     axislegend(ax1; position = :lt)
 
@@ -392,8 +437,10 @@ function plot_overview_hybrid(;
         hr = abs.(a["H_rel"])
         isempty(hr) && continue
         any(!isfinite, hr) && continue
+        ok = _ok_of(filter(r -> r.stem == st, hrecs))
         lines!(ax2, a["ts"], max.(hr, 1e-15);
-            color = Makie.wong_colors()[idx], linewidth = 2.0, label = lbl)
+            color = Makie.wong_colors()[idx], linewidth = 2.0,
+            linestyle = ok ? :solid : :dot, label = _status_label(lbl, ok))
     end
     axislegend(ax2; position = :rb, labelsize = 9)
 
@@ -433,8 +480,8 @@ function plot_overview_perf(;
         sub = filter(r -> r.label == lbl && isfinite(r.median_ms) && r.median_ms > 0, prows)
         sort!(sub; by = r -> r.D)
         isempty(sub) && continue
-        scatterlines!(ax1, [Float64(r.D) for r in sub], [r.median_ms for r in sub];
-            color = Makie.wong_colors()[mod1(idx, 7)], linestyle = ls, linewidth = 2.0, markersize = 7, label = lbl)
+        _scatterlines_ok!(ax1, [Float64(r.D) for r in sub], [r.median_ms for r in sub],
+            _perf_ok.(sub), Makie.wong_colors()[mod1(idx, 7)]; linestyle = ls, label = lbl)
     end
     axislegend(ax1; position = :lt, nbanks = 2, labelsize = 8)
 
@@ -452,8 +499,9 @@ function plot_overview_perf(;
                  r.bytes_per_step > 0, prows)
         sort!(sub; by = r -> r.D)
         isempty(sub) && continue
-        scatterlines!(ax2, [Float64(r.D) for r in sub], [r.bytes_per_step for r in sub];
-            color = Makie.wong_colors()[mod1(idx, 7)], linestyle = ls, linewidth = 2.0, markersize = 7, label = lbl)
+        _scatterlines_ok!(
+            ax2, [Float64(r.D) for r in sub], [r.bytes_per_step for r in sub],
+            _perf_ok.(sub), Makie.wong_colors()[mod1(idx, 7)]; linestyle = ls, label = lbl)
     end
     axislegend(ax2; position = :lt, nbanks = 2, labelsize = 8)
 
@@ -488,7 +536,7 @@ function plot_overview_perf(;
         limits = ((1e3, isempty(vb) ? 1e8 : max(maximum(vb) * 18.0, 1e8)), nothing)
     )
     cb = [get(_FAM_COLORS, r.family, :gray) for r in ho_all]
-    scatter!(ax4, vb, ya; color = cb, markersize = 11)
+    _scatter_ok!(ax4, vb, ya, _perf_ok.(ho_all), cb; markersize = 11)
     for (i, v) in enumerate(vb)
         lines!(ax4, [1e3, v], [i, i]; color = (cb[i], 0.45), linewidth = 3)
         lbl_b = v >= 1024^2 ? @sprintf("%.1f MB", v / 1024^2) :
@@ -520,6 +568,7 @@ function plot_chapter_figures(;
             qs, ps, ts, hr = a["qs"], a["ps"], a["ts"], abs.(a["H_rel"])
             isempty(qs) && continue
             t_max = max(t_max, ts[end])
+            lbl = _status_label(lbl, _is_ok(a["rec"]))
             if idx == 1
                 qref = [q[q_comp] for q in a["qs_ref"]]
                 pref = [p[q_comp] for p in a["ps_ref"]]
@@ -567,6 +616,7 @@ function plot_chapter_figures(;
             qs, ts, hr = a["qs"], a["ts"], abs.(a["H_rel"])
             isempty(qs) && continue
             t_max = max(t_max, ts[end])
+            lbl = _status_label(lbl, _is_ok(a["rec"]))
             if idx == 1
                 lines!(ax1, [q[1] for q in a["qs_ref"]], [q[2] for q in a["qs_ref"]];
                     color = :black, linewidth = 1.4, linestyle = :dot, label = "Exact Kepler")
@@ -605,8 +655,9 @@ function plot_chapter_figures(;
         a === nothing && continue
         q2s, p2s = a["hh_q2_sec"], a["hh_p2_sec"]
         isempty(q2s) && continue
-        scatter!(ax_qp, q2s, p2s; color = Makie.wong_colors()[idx],
-            marker = mk, markersize = 7, label = lbl)
+        ok = _is_ok(a["rec"])
+        _scatter_ok!(ax_qp, q2s, p2s, fill(ok, length(q2s)), Makie.wong_colors()[idx];
+            marker = mk, markersize = 7, label = _status_label(lbl, ok))
     end
     axislegend(ax_qp; position = :rt, labelsize = 8)
 
@@ -625,7 +676,7 @@ function plot_chapter_figures(;
         hr = abs.(a["H_rel"])
         isempty(hr) && continue
         lines!(ax_ch, a["ts"], max.(hr, 1e-16); color = Makie.wong_colors()[idx],
-            linestyle = ls, linewidth = 1.6, label = lbl)
+            linestyle = ls, linewidth = 1.6, label = _status_label(lbl, _is_ok(a["rec"])))
     end
     xlims!(ax_ch, 0.0, 20.0)
     axislegend(ax_ch; position = :rb, labelsize = 8)

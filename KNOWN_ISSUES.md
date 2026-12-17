@@ -467,6 +467,60 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #155, review
 
+### K59 · `ShallowNetAutodiffReversible` with the ReLU³ basis fails the step solve on every step of the long runs on the perturbed pendulum and on Hénon–Heiles, at a residual norm of 8e-12 to 1.6e-7.
+
+- location: `src/nvi/shallownet_autodiff_reversible.jl` `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
+- evidence: the row `lt-<problem>-snadrev-relu3` of `scripts/ode_benchmark.jl`
+  `function run_study_structure(`:
+  `ShallowNetAutodiffReversible(get_shallownet_basis(:relu3, 4; symbolic = false), GaussLegendreQuadrature(4); dict_amount = 400)`
+  with `regularization_factor = 1e-5, max_iterations = 150`, at the step 0.5, the status of each
+  step read by `integrate`'s `callback`. On `PerturbedPendulum` over `T = 250`, all 500 steps end
+  `STALLED` or `LINESEARCH_FAILED` with a step norm of 0, at a residual norm of 8e-12 to 8e-9 and
+  a numerical rank of 4; `regularization_factor = 0` gives the same, and the trajectory error
+  against the reference is 5.2e-11. On `HenonHeilesPotential` (the catalogue entry
+  `:henon_heiles_qp` of `scripts/ode_benchmark_problems.jl`) over `T = 150`, all 300 steps fail at 1.2e-8 to 1.6e-7, rank 8, and the trajectory
+  error is 4.4e-8. `ShallowNetReversible` with the symbolic ReLU³ basis converges on the same
+  rows of the structure study. The benchmark marks both rows `expected_status = :unconverged`
+  with this ID. Julia 1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9,
+  GeometricProblems 0.10.4.
+- kind: defect
+- found: #163, review; K55
+
+### K60 · On the perturbed pendulum, `VISE` with the single-cosine ansatz fails the step solve on most steps from step 32 of a long run, at a residual norm of 2e-10 to 1.5e-7.
+
+- location: `src/vise/vise.jl`
+- evidence: the row `lt-perturbed_pendulum-vise` of `scripts/ode_benchmark.jl`
+  `function run_study_structure(`: `VISE(nb, GaussLegendreQuadrature(8), init)` with the basis and
+  start of `build_vise_basis_and_init(:perturbed_pendulum, :paper_single)`, the one-term ansatz
+  `W₁ cos(W₂ t + W₃)`, over `T = 250` at the step 0.5 with the default solver options. Steps 1 to
+  31 end `SUCCESS`; from step 32 on, 420 of the 500 steps end `STALLED` or `LINESEARCH_FAILED`
+  with a step norm of about 0, at a residual norm of 2e-10 to 1.5e-7 and a numerical rank of 3.
+  The trajectory error against the reference is 8.1e-5. `extrapolation_substep = 100,
+  reset_threshold = 1.0` gives the same statuses, so the defaults of the sub-step predictor are
+  not the cause. Whether the floor is a limit of the one-term ansatz on a non-harmonic problem or
+  of the solve is not determined. The benchmark marks the row `expected_status = :unconverged`
+  with this ID. Versions of K59.
+- kind: defect
+- found: #163, review
+
+### K61 · `ShallowNet` with the ReLU³ basis fails one step solve of the long run on Hénon–Heiles, near `t = 144`, at a residual norm of 2.5e-7.
+
+- location: `src/nvi/shallownet.jl` `default_f_abstol(::ShallowNet, ::Type{Float64}) = 6e-13`
+- evidence: the row `lt-henon_heiles_qp-sn-relu3` of `scripts/ode_benchmark.jl`
+  `function run_study_structure(`:
+  `ShallowNet(get_shallownet_basis(:relu3, 4), GaussLegendreQuadrature(4); dict_amount = 400)`
+  with `regularization_factor = 1e-5, max_iterations = 150`, over `T = 150` at the step 0.5. Step
+  288 ends `LINESEARCH_FAILED` with a step norm of 0, at a residual norm of 2.5e-7 and a numerical
+  rank of 11; the other 299 steps end `SUCCESS`, at a median residual norm of 5e-15. The same step
+  fails with `regularization_factor = 0` (1.3e-7) and with `dict_amount = 1000` (2.1e-8). At the
+  step 0.25, step 572 ends `STALLED` at 2.6e-6, at the same time. The seeds `OGA1dStable()` and
+  `OGA2d()` fail most steps, and an SVD cut of `rtol = 1e-13` ends step 288 `MAXITERS` at 2.4e-4.
+  The step is a stationary point of the residual norm that is not a zero, in the rank-deficient
+  Jacobian of K35. The benchmark marks the row `expected_status = :unconverged` with this ID.
+  Versions of K59.
+- kind: defect
+- found: #163, review
+
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.
