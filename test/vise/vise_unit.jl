@@ -15,6 +15,7 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
 # the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
 import NonlinearIntegrators: GeometricSolvers
 using LinearAlgebra: norm
+using GeometricEquations: LODEProblem
 
 function vise_method(::Type{T} = Float64; kwargs...) where {T}
     VISE(build_vise_basis(T), gauss(T, 4), T[0.5, sqrt(0.5), 0.0]; kwargs...)
@@ -121,7 +122,7 @@ end
             @test start_cont(t) == expected
         end
 
-        # Explicit reset_threshold = 1.0 restores the bounded restart behaviour.
+        # Explicit reset_threshold = 1.0 resets when Euclidean drift from `init_w` exceeds 1.
         vise_bounded = vise_method(; reset_threshold = 1.0)
         int_bounded = GeometricIntegrator(prob, vise_bounded)
         x_b = GeometricIntegratorsBase.nlsolution(int_bounded)
@@ -133,15 +134,71 @@ end
             int_x_b .= previous
             @test start_b(t) == expected
         end
+
+        # Negative timestep: step 1 at `t = t₀ + h = 0.2` resets to `w₀`, step 2 at `t = 0.1`
+        # continues from `int_x`.
+        prob_neg = HarmonicOscillator.lodeproblem(
+            [0.5 * cos(sqrt(0.5) * 0.3)], [-0.5 * sqrt(0.5) * sin(sqrt(0.5) * 0.3)];
+            timespan = (0.3, 0.0), timestep = -0.1, parameters = params)
+        int_neg = GeometricIntegrator(prob_neg, vise_method())
+        x_neg = GeometricIntegratorsBase.nlsolution(int_neg)
+        int_x_neg = GeometricIntegratorsBase.cache(int_neg).int_x
+        start_neg(t) = (
+            GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int_neg);
+            x_neg[1:S])
+        for (t, previous, expected) in ((0.2, near, w₀), (0.1, near, near),
+            (0.1, far, far), (0.1, nan_x, w₀))
+            int_x_neg .= previous
+            @test start_neg(t) == expected
+        end
     end
 
-    @testset "extrapolation_substep and validation" begin
+    @testset "extrapolation_substep, extrapolation_integrator and validation" begin
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 0.5), timestep = 0.1, parameters = params)
         sol, _, _ = integrate(prob, vise_method(; extrapolation_substep = 2))
         qref = HarmonicOscillator.exact_solution_q(
             0.5, 0.5, 0.0, 0.0, HarmonicOscillator.default_parameters(Float64))
         @test abs(sol.q[end][1] - qref) < 1e-12
+
+        # `extrapolation_substep` reaches the sub-step predictor and changes the predicted `p̃`.
+        prob_big = HarmonicOscillator.lodeproblem([0.5], [0.0];
+            timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
+        st_big = (t = 0.5, q = [0.5], p = [0.0])
+        int_sub1 = GeometricIntegrator(prob_big, vise_method(; extrapolation_substep = 1))
+        int_sub10 = GeometricIntegrator(prob_big, vise_method(; extrapolation_substep = 10))
+        GeometricIntegratorsBase.initial_guess!(st_big, nothing, params, int_sub1)
+        GeometricIntegratorsBase.initial_guess!(st_big, nothing, params, int_sub10)
+        p̃_sub1 = GeometricIntegratorsBase.nlsolution(int_sub1)[end]
+        p̃_sub10 = GeometricIntegratorsBase.nlsolution(int_sub10)[end]
+        @test abs(p̃_sub1 - p̃_sub10) > 1e-4
+
+        # `extrapolation_integrator` is stored, returned by `default_iguess_integrator`, and
+        # used by the sub-step predictor (distinct from `ImplicitMidpoint()` on a nonlinear LODE).
+        vise_cn = vise_method(;
+            extrapolation_substep = 1, extrapolation_integrator = CrankNicolson())
+        @test NI.default_iguess_integrator(vise_cn) === CrankNicolson()
+        sol_cn, _, _ = integrate(prob, vise_cn)
+        @test abs(sol_cn.q[end][1] - qref) < 1e-12
+
+        k = 0.5
+        ϑ(p, t, q, v, pms) = (p .= v)
+        f(f, t, q, v, pms) = (f .= -pms.k .* sin.(q))
+        ω(ω, t, q, v, pms) = (ω .= 0)
+        l(t, q, v, pms) = v[1]^2 / 2 + pms.k * cos(q[1])
+        v̄(v, t, q, p, pms) = (v .= p)
+        pend = LODEProblem(ϑ, f, ω, l, (0.0, 0.5), 0.5, [1.0], [0.2];
+            v̄ = v̄, parameters = (k = k,))
+        st_pend = (t = 0.5, q = [1.0], p = [0.2])
+        int_im = GeometricIntegrator(pend,
+            vise_method(;
+                extrapolation_substep = 1, extrapolation_integrator = ImplicitMidpoint()))
+        int_cn = GeometricIntegrator(pend, vise_cn)
+        GeometricIntegratorsBase.initial_guess!(st_pend, nothing, (k = k,), int_im)
+        GeometricIntegratorsBase.initial_guess!(st_pend, nothing, (k = k,), int_cn)
+        @test abs(GeometricIntegratorsBase.nlsolution(int_im)[end] -
+                  GeometricIntegratorsBase.nlsolution(int_cn)[end]) > 1e-5
+
         @test_throws r"^ArgumentError: VISE: extrapolation_substep must be at least 1, got 0$" vise_method(;
             extrapolation_substep = 0)
         @test_throws r"^ArgumentError: VISE: reset_threshold must be non-negative \(or Inf\), got -1\.0$" vise_method(;
