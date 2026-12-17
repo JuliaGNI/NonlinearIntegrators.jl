@@ -467,8 +467,8 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   on every step, as in `Float64`; `Float64` is unchanged (Julia 1.13.5, GeometricIntegratorsBase
   0.8.2, GeometricSolvers 0.1.9). The base tree, with `VISEBasis` and the expression basis, gives the
   same trajectory in `Float64`, so the cause predates `NestedSymbolicBasis`. The test
-  "the coupled oscillator moves each coordinate on each step" compares each coordinate with the
-  flow and marks `q₂` `@test_broken`, with issue #157.
+  "each coordinate of the coupled oscillator follows the flow on each step" compares each
+  coordinate with the flow and marks `q₂` `@test_broken`, with issue #157.
 - kind: defect
 - found: #155, review
 
@@ -519,7 +519,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #159, review
 
-### K63 · No single default SVD cut converges every measured step solve: at a cut of 5e-9 or below, `ShallowNetAutodiffReversible` with `tanh` and Gauss–Legendre of 2 or 4 nodes fails one step on the perturbed pendulum.
+### K63 · No single default SVD cut converges every measured step solve: at a cut of 5e-9 or below, `ShallowNetAutodiffReversible` with `tanh` and Gauss–Legendre of 2 nodes fails one step on the perturbed pendulum.
 
 - location: `src/nvi/network_integrator_core.jl` `svd_cut(::Type{T}) where {T}`
 - evidence: the fixture of the testset "ShallowNetAutodiffReversible symplecticity" of
@@ -538,6 +538,19 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9).
 - kind: defect
 - found: 2026-12-17, a limit of the decided default cut `eps(T)^(2/3)`; the fixture is from #165
+
+### K64 · With the shift `regularization_factor = 1e-5`, the `S = 6` `ShallowNet` run on the oscillator ends 1 or 2 of 40 step solves `MAXITERS` at the default SVD cut.
+
+- location: `src/nvi/network_integrator_core.jl` `svd_cut(::Type{T}) where {T}`
+- evidence: `ShallowNet` with the ReLU³ basis of `S = 6` neurons and Gauss–Legendre of 6 nodes on
+  the harmonic oscillator (`m = 1`, `k = 0.5`, `q = 0.5`, `p = 0`), `h = 0.25`, 40 steps,
+  `regularization_factor = 1e-5`. With `max_iterations = 120`, the cap of the benchmark harness of
+  #163, steps 1 and 36 end `MAXITERS` at a residual norm of 5.0e-5 and 1.2e-6; with the default
+  `max_iterations = 1000`, step 36 ends `MAXITERS` at 1.2e-7. With no shift all 40 steps end
+  `SUCCESS`. With the cut `√eps` and the shift, 6 steps end `LINESEARCH_FAILED` at 1.6e-7 to
+  1.9e-6 at either cap (Julia 1.13.5, GeometricIntegratorsBase 0.8.3, GeometricSolvers 0.1.9).
+- kind: defect
+- found: #167, review; a limit of the decided default cut `eps(T)^(2/3)`
 
 ## Dead code and documentation
 

@@ -70,7 +70,7 @@ end
 
 # The quadrature of `ShallowNetAutodiffReversible` with the ReLU³ basis has at least 8 nodes, as
 # its docstring states: 10 steps of `h = 0.5` on the perturbed pendulum end `SUCCESS` below the
-# default `f_abstol` of 1.2e-14. With 4 nodes, 10 of 20 such steps end `MAXITERS` at a residual
+# default `f_abstol` of 1.2e-14. With 4 nodes, steps of such a run end `MAXITERS` at a residual
 # norm of up to 6e-9, which falls with `h`, so it is the error of the quadrature.
 @testset "ShallowNetAutodiffReversible, ReLU³ with Gauss–Legendre of 8 nodes" begin
     prob = PerturbedPendulum.lodeproblem([0.5], [0.0];
@@ -85,6 +85,9 @@ end
     @test all(st -> st.code == GeometricSolvers.SUCCESS, statuses)
     @test maximum(st -> st.fnorm, statuses) ≤ 1.2e-14
     @test sol.retcode == ReturnCode.Success
+    q = collect(sol.q[:, 1])
+    @test q[2] != q[1]
+    @test all(isfinite, q)
 end
 
 @testset "the Newton solve uses a rank-revealing linear solver" begin

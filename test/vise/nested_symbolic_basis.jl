@@ -224,9 +224,9 @@ end
     # block of chain 2 goes to `a = b = 0`, where `∂q₂/∂a` and `∂q₂/∂b` vanish, and `q₂` stops.
     # Each coordinate follows the flow: on each step it lies within half of the exact
     # displacement of `q₂` on step 1, 1.07e-3, from the implicit midpoint rule of the step 1e-3,
-    # whose error of about 1e-7 lies far below. A `q₂` that stops, or that moves away from the
+    # whose error of at most 5e-9 lies far below. A `q₂` that stops, or that moves away from the
     # flow, is farther away.
-    @testset "the coupled oscillator moves each coordinate on each step" begin
+    @testset "each coordinate of the coupled oscillator follows the flow on each step" begin
         nsteps = 2
         prob = CHO.lodeproblem(T.(Q₀), zeros(T, 2); timespan = (zero(T), T(0.1) * nsteps),
             timestep = T(0.1), parameters = CHO.default_parameters(T))

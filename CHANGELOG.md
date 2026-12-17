@@ -234,10 +234,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cut also changes runs that do not converge either way: on the perturbed pendulum
   `ShallowNetAutodiffReversible` with `silu` now converges, and `ShallowNetReversible` with `silu`
   stops at a higher residual (`KNOWN_ISSUES.md` K54, K55). With a shift
-  (`regularization_factor = 1e-5`) the `S = 6` run still fails on 2 of 40 steps, at `MAXITERS`
-  with 120 iterations. No cut converges every measured solve: the `tanh` fixture of the
-  symplecticity test of `ShallowNetAutodiffReversible` converges at the cuts `√eps` and 1e-8 and at
-  none from 5e-9 down, so that test passes `√eps` as its solver's cut (`KNOWN_ISSUES.md` K63).
+  (`regularization_factor = 1e-5`) the `S = 6` run still ends steps `MAXITERS`: at
+  `max_iterations = 120`, the cap of the benchmark harness (#163), steps 1 and 36, at 5.0e-5 and
+  1.2e-6; at the default 1000, step 36, at 1.2e-7. With the cut `√eps` and the shift, 6 steps end
+  `LINESEARCH_FAILED` at either cap (`KNOWN_ISSUES.md` K64). No cut converges every measured
+  solve: the `tanh` fixture of the symplecticity test of `ShallowNetAutodiffReversible` converges
+  at the cuts `√eps` and 1e-8 and at none from 5e-9 down, so that test passes `√eps` as its
+  solver's cut (`KNOWN_ISSUES.md` K63).
 - **`VISE` sets a default `f_abstol` of 1e-13 in `Float64`.** It kept
   `GeometricIntegratorsBase`'s `8 eps(T)`, below its residual floor of 2e-15 to 1e-14, so a
   converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
@@ -260,7 +263,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SUCCESS`. In `test/vise/vise_unit.jl`, the 50-step `VISE` run above ends `SUCCESS` on every
   step; it fails with the old cut and with the old `f_abstol`. The tests of the held cut and of
   `VISE`'s default `f_abstol`, and that a caller's `f_abstol` wins, assert the new values. The
-  test "the coupled oscillator moves each coordinate on each step" of
+  test "each coordinate of the coupled oscillator follows the flow on each step" of
   `test/vise/nested_symbolic_basis.jl` compares each coordinate with the flow, within half of the
   exact displacement of `q₂` on step 1, in place of checking only that it changes: a `q₂` that
   moves away from the flow passed the old check while the defect of `KNOWN_ISSUES.md` K53 stays.

@@ -18,9 +18,9 @@ they come in mirrored pairs sharing one output weight.
 With the ReLU³ activation, use a `quadrature` of at least 8 Gauss–Legendre nodes; the default
 `f_abstol` of 1.2e-14 in `Float64` was measured with 8 nodes. With 4 nodes the step solve stops
 at a residual that falls with the step `h`, the error of the quadrature: over 20 steps on the
-perturbed pendulum, 10, 14 and 20 steps fail at up to 6e-9, 7e-10 and 3e-11 for
-`h = 0.5, 0.25, 0.125`. With 8 nodes every step of the first two runs converges. The constructor
-does not check the number of nodes.
+perturbed pendulum, the failing steps stop at up to 6e-9, 2e-10 and 3e-11 for
+`h = 0.5, 0.25, 0.125`. With 8 nodes every step of these runs converges. The constructor does not
+check the number of nodes.
 """
 struct ShallowNetAutodiffReversible{T, NNODES, basisType <: Basis{T},
     ET <: Extrapolation,
