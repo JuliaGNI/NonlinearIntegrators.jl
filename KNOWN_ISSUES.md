@@ -467,36 +467,37 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #155, review
 
-### K54 · On the perturbed pendulum, the step solves of `ShallowNetReversible` end `MAXITERS` at a residual norm of order 1e-5.
+### K54 · On the perturbed pendulum, the step solves of `ShallowNetReversible` stop at a residual norm of 3e-10 to 3e-5, most of them at `MAXITERS`, far above its default `f_abstol` of 5e-13.
 
 - location: `src/nvi/shallownet_reversible.jl`
 - evidence: `ShallowNetReversible(ShallowNetBasis{Float64}(act, 4), GaussLegendreQuadrature(Float64, 4); show_status = false, bias_interval = [-π, π], dict_amount = 400)`
   with `act` = `tanh` or `silu(x) = x / (1 + exp(-x))`, integrated on
   `PerturbedPendulum.lodeproblem(timespan = (0.0, 4.0), timestep = 0.4)` of GeometricProblems with
   `max_iterations = 200` and the other options at their defaults, the status of each step read by
-  `integrate`'s `callback`. With `tanh`, all 10 steps end `MAXITERS` at a residual norm of 5.9e-6
-  to 2.8e-5. With `silu`, 9 steps end `MAXITERS` at 2.6e-6 to 8.0e-6, and step 7 ends
-  `LINESEARCH_FAILED` after 102 iterations at 1.9e-9. Both runs end with `retcode = MaxIters`. The
-  default `f_abstol` of the method in `Float64` is 5e-13, and the levels are 7 to 8 orders above
-  it. Measured on `5ebea7f` (Julia 1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9,
-  GeometricProblems 0.10.4). The review of #159, which changes the residual of this integrator,
-  reports the same status on that branch; it is not measured here. The default `f_abstol` was set
-  from runs on the oscillators only (`scripts/default_tolerance_floor.jl`).
+  `integrate`'s `callback`. With `tanh`, all 10 steps end `MAXITERS` at a residual norm of 5.0e-6
+  to 3.2e-5. With `silu`, steps 1 to 4 end `MAXITERS` at 3.8e-7 to 6.3e-7, step 5 ends
+  `LINESEARCH_FAILED` after 49 iterations at 1.8e-9, and steps 6 to 10 end `STALLED` (step 6) or
+  `LINESEARCH_FAILED`, after 4 to 7 iterations, at 3.1e-10 to 2.2e-9. Both runs end with
+  `retcode = MaxIters`. The default `f_abstol` of the method in `Float64` is 5e-13, and the levels
+  are 3 to 8 orders above it. Measured on `1f7cf7b`, which holds the residual fix of #159 (Julia
+  1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9, GeometricProblems 0.10.4). The
+  default `f_abstol` comes from runs on the oscillators only (`scripts/default_tolerance_floor.jl`).
 - kind: defect
 - found: #159, review
 
-### K55 · On the perturbed pendulum, the step solves of `ShallowNetAutodiffReversible` stop at a residual norm of 1e-10 to 5e-9, far above its default `f_abstol` of 1.2e-14.
+### K55 · On the perturbed pendulum, the step solves of `ShallowNetAutodiffReversible` stop at a residual norm of 1e-10 to 4e-8, far above its default `f_abstol` of 1.2e-14.
 
 - location: `src/nvi/shallownet_autodiff_reversible.jl` `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
 - evidence: the run of K54 with
   `ShallowNetAutodiffReversible(ShallowNetBasis{Float64}(act, 4; symbolic = false), GaussLegendreQuadrature(Float64, 4); …)`
-  and all options at their defaults. With `tanh`, no step ends `SUCCESS`: 3 steps end `STALLED`
-  and 7 end `LINESEARCH_FAILED`, after 3 to 9 iterations, at a residual norm of 6.2e-10 to
-  5.2e-9. With `silu`, 9 steps end `STALLED` and step 5 ends `LINESEARCH_FAILED`, after 3 or 4
-  iterations, at 1.2e-10 to 1.5e-9. Both runs end with `retcode = Stalled`. The default
-  `f_abstol` of 1.2e-14 was measured on the harmonic and the coupled oscillator only
-  (`scripts/default_tolerance_floor.jl`, K53), where the same method reaches 3.7e-17 to 1.2e-15.
-  Measured on `5ebea7f`, with the versions of K54.
+  and all options at their defaults. With `tanh`, no step ends `SUCCESS`: step 1 ends `STALLED`
+  and steps 2 to 10 end `LINESEARCH_FAILED`, after 3 to 48 iterations, at a residual norm of
+  5.5e-10 to 3.2e-8. With `silu`, 8 steps end `STALLED` and steps 8 and 10 end
+  `LINESEARCH_FAILED`, after 3 or 4 iterations, at 1.2e-10 to 1.5e-9. Both runs end with
+  `retcode = Stalled`. The default `f_abstol` of 1.2e-14 was measured on the harmonic and the
+  coupled oscillator only (`scripts/default_tolerance_floor.jl`), where K53, the entry on
+  `ShallowNetAutodiff`, records 3.7e-17 to 1.2e-15 for the same method, on a tree without the
+  residual fix of #159. Measured on `1f7cf7b`, with the versions of K54.
 - kind: defect
 - found: #159, review
 
@@ -615,8 +616,8 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 ### K57 · The `VISE` and `VISEpert` families of `scripts/default_tolerance_floor.jl` cannot run.
 
 - location: `scripts/default_tolerance_floor.jl` `function vise_basis(`
-- evidence: `vise_basis` builds a `VISEBasis`, which the package no longer defines (it is
-  `NestedSymbolicBasis`, see the first entry of `[Unreleased]` in `CHANGELOG.md`), and
+- evidence: `vise_basis` builds a `VISEBasis`, a name that the package does not define (the type
+  is `NestedSymbolicBasis`, see the first entry of `[Unreleased]` in `CHANGELOG.md`), and
   `make` passes `VISE` the initial weights as `[T[...]]`, a `Vector{Vector{T}}`, where the
   constructor takes the flat `init_w::AbstractVector{T}`. Each case of the two families
   therefore prints `ERROR` in the script's `try`. The other families of the script are not
