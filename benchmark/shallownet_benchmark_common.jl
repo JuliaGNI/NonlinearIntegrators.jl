@@ -64,7 +64,7 @@ end
 
 # A GeometricSolvers `Newton` with the truncated SVD solve and the globalization `G`, each with
 # its GeometricSolvers defaults. The network integrators' `initsolver` gives the SVD its cut
-# `√eps(T)` and maps `regularization_factor` onto the method's shift.
+# `eps(T)^(2/3)` and maps `regularization_factor` onto the method's shift.
 function svd_newton(G)
     () -> GeometricSolvers.Newton(;
         linsolve = GeometricSolvers.SVDFactorization(), globalization = G())
