@@ -519,7 +519,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #159, review
 
-### K63 · No single default SVD cut converges every measured step solve: below `√eps`, `ShallowNetAutodiffReversible` with `tanh` and Gauss–Legendre of 2 or 4 nodes fails one step on the perturbed pendulum.
+### K63 · No single default SVD cut converges every measured step solve: at a cut of 5e-9 or below, `ShallowNetAutodiffReversible` with `tanh` and Gauss–Legendre of 2 or 4 nodes fails one step on the perturbed pendulum.
 
 - location: `src/nvi/network_integrator_core.jl` `svd_cut(::Type{T}) where {T}`
 - evidence: the fixture of the testset "ShallowNetAutodiffReversible symplecticity" of
@@ -528,13 +528,16 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `tanh` at `h = 0.2` and Gauss–Legendre of 2 nodes: the cut `√eps` ends `SUCCESS` at 1e-16 with
   rank 6 of 9, and each of the cuts 1e-9, 1e-10, 1e-11, 3.7e-11 (the default) and 1e-12 keeps
   rank 8 and ends `LINESEARCH_FAILED` or `STALLED` at 6.5e-11, 8.1e-12, 1.4e-12, 3.3e-12 and
-  6.2e-14. With 4 nodes no cut from `√eps` to 1e-12 converges it. The `silu` fixture (`h = 0.4`,
-  2 nodes) converges at every one of these cuts. The `S = 6` `ShallowNet` run of
-  `test/nvi/network_integrators_unit.jl` needs a cut of 1e-10 or below, so no value of the cut
-  converges both; the symplecticity testset passes the cut `√eps` as the caller's solver (Julia
+  6.2e-14. Over the 8 solves of the testset's central differences, the cuts `√eps` and 1e-8 end
+  all 8 `SUCCESS` at rank 6, and the cuts 5e-9 and 2e-9 end none (at most 6.5e-9 and 7.5e-11).
+  With 4 nodes no cut from `√eps` to 1e-12 converges it. The `silu` fixture (`h = 0.4`,
+  2 nodes) converges at every one of these cuts. The one-step `S = 6` `ShallowNet` run of
+  `test/nvi/network_integrators_unit.jl` ends `SUCCESS` at the cuts 1e-10 and 3.7e-11 and fails
+  at each of 1e-9, 2e-9, 5e-9, 1e-8 and `√eps`, so no value of the cut converges both; the
+  symplecticity testset passes the cut `√eps` as the caller's solver (Julia
   1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9).
 - kind: defect
-- found: 2026-12-17, the change of the default cut to `eps(T)^(2/3)`; the fixture is from #165
+- found: 2026-12-17, a limit of the decided default cut `eps(T)^(2/3)`; the fixture is from #165
 
 ## Dead code and documentation
 

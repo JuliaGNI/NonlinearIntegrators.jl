@@ -236,8 +236,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stops at a higher residual (`KNOWN_ISSUES.md` K54, K55). With a shift
   (`regularization_factor = 1e-5`) the `S = 6` run still fails on 2 of 40 steps, at `MAXITERS`
   with 120 iterations. No cut converges every measured solve: the `tanh` fixture of the
-  symplecticity test of `ShallowNetAutodiffReversible` converges only at `√eps`, so that test
-  passes `√eps` as its solver's cut (`KNOWN_ISSUES.md` K63).
+  symplecticity test of `ShallowNetAutodiffReversible` converges at the cuts `√eps` and 1e-8 and at
+  none from 5e-9 down, so that test passes `√eps` as its solver's cut (`KNOWN_ISSUES.md` K63).
 - **`VISE` sets a default `f_abstol` of 1e-13 in `Float64`.** It kept
   `GeometricIntegratorsBase`'s `8 eps(T)`, below its residual floor of 2e-15 to 1e-14, so a
   converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
