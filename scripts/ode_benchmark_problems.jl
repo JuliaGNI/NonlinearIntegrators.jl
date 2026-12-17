@@ -1,7 +1,7 @@
 # Benchmark problem registry, analytic/high-order symplectic reference oracles,
 # and Hamiltonian/invariant evaluators for the NonlinearIntegrators.jl ODE benchmark.
 #
-# Covers all five problems from the NVI and VISE papers plus four harder stress-test
+# Covers all five problems from the NVI and VISE papers plus five harder stress-test
 # regimes (chaotic Hénon–Heiles, high-eccentricity Kepler e=0.7 & e=0.9, Double Pendulum,
 # strongly anharmonic Morse oscillator) and a 16-DOF Toda lattice scaling benchmark.
 

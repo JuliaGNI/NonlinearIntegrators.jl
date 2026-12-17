@@ -2,16 +2,17 @@
 #
 # Separates per-step heap allocations into:
 #   1. `residual!` kernel (one evaluation on warm cache),
-#   2. `components!` / `initial_guess!` (warm-start `ImplicitMidpoint` + OGA seed),
-#   3. Full single `integrate_step!` vs full `integrate`,
-#   4. Top allocating `file:line` call sites inside `NonlinearIntegrators` via `Profile.Allocs`.
+#   2. `initial_guess!` (one call on warm cache),
+#   3. a warm one-step `integrate`,
+#   4. the top allocating `file:line` call sites of the one-step `integrate` via
+#      `Profile.Allocs`, sampled at `ALLOC_SAMPLE_RATE` (counts and bytes are of the sample).
 #
 # Run in the warm benchmark session after `ode_benchmark.jl` is loaded:
 #   res_alloc = run_allocation_hotspot_audit()
 
 using GeometricIntegrators
 using GeometricIntegratorsBase
-using GeometricIntegratorsBase: GeometricIntegrator, current, initial_guess!,
+using GeometricIntegratorsBase: GeometricIntegrator, current, history, initial_guess!,
                                 nlsolution, reset!, solutionstep
 using GeometricSolutions
 using GeometricSolutions: timesteps
@@ -22,7 +23,9 @@ using Printf
 using Profile
 using QuadratureRules
 
-function _top_alloc_sites(fn; top_k::Int = 8, sample_rate::Float64 = 0.05)
+const ALLOC_SAMPLE_RATE = 0.05
+
+function _top_alloc_sites(fn; top_k::Int = 8, sample_rate::Float64 = ALLOC_SAMPLE_RATE)
     Profile.Allocs.clear()
     Profile.Allocs.@profile sample_rate = sample_rate fn()
     prof = Profile.Allocs.fetch()
@@ -119,6 +122,8 @@ function run_allocation_hotspot_audit(;
         ig_bytes = -1
         step_bytes = -1
         sites = Any[]
+        status = :ok
+        err_msg = ""
         try
             int = GeometricIntegrator(pr1, meth; sk...)
             integrate(int)  # warm up internal state
@@ -128,8 +133,9 @@ function run_allocation_hotspot_audit(;
                 reset!(solstep, timesteps(sol)[1])
                 s = current(solstep)
                 params = GeometricIntegratorsBase.parameters(pr1)
-                initial_guess!(s, nothing, params, int)
-                ig_bytes = minimum(@allocated(initial_guess!(s, nothing, params, int))
+                hist = history(solstep)
+                initial_guess!(s, hist, params, int)
+                ig_bytes = minimum(@allocated(initial_guess!(s, hist, params, int))
                 for _ in 1:3)
                 x_sol = copy(nlsolution(int))
                 b_buf = similar(x_sol)
@@ -141,28 +147,39 @@ function run_allocation_hotspot_audit(;
             for _ in 1:5)
             if !(meth isa FreeKnotSpline)
                 sites = _top_alloc_sites(
-                    () -> (_PERF_SINK[] = integrate(pr1, meth; sk...));
-                    top_k = 6, sample_rate = 0.05)
+                    () -> (_PERF_SINK[] = integrate(pr1, meth; sk...)); top_k = 6)
             end
         catch e
+            status = :failed
+            err_msg = sprint(showerror, e)
             @warn "Hotspot audit partial failure for $lbl" exception = e
         end
-        push!(hotspot_rows, (; key, label = lbl, res_bytes, ig_bytes, step_bytes, sites))
+        push!(hotspot_rows,
+            (; key, label = lbl, res_bytes, ig_bytes, step_bytes, sites, status,
+                expected_status = :ok, err_msg, env = ode_environment()))
     end
 
     open(joinpath(results_dir, "summary_alloc_hotspots.md"), "w") do io
         println(io, "# Allocation Hotspot Audit (`NonlinearIntegrators.jl`, Harmonic Oscillator D=1, h=0.5)")
         println(io)
+        println(io, _env_line(hotspot_rows))
+        println(io)
         println(io,
-            "| Method | `residual!` bytes | `initial_guess!` bytes | 1-step `integrate` bytes | Top allocating call sites (`Profile.Allocs`) |")
-        println(io, "|:--|--:|--:|--:|:--|")
+            "Call-site counts and KB are those of the `Profile.Allocs` sample at rate $(ALLOC_SAMPLE_RATE), not totals.")
+        println(io)
+        println(io,
+            "| Method | Status | `residual!` bytes | `initial_guess!` bytes | 1-step `integrate` bytes | Top allocating call sites (`Profile.Allocs`, sampled) |")
+        println(io, "|:--|:--|--:|--:|--:|:--|")
         for r in hotspot_rows
-            top_s = isempty(r.sites) ? "nested ForwardDiff (4-stage Schur)" :
+            top_s = r.status != :ok ?
+                    "failed: " * replace(first(r.err_msg, 80), '\n' => ' ', '|' => '/') :
+                    isempty(r.sites) ? "—" :
                     join(
                 ["`$(s.site)` ($(s.count)×, $(round(s.bytes/1024; digits=1)) KB)"
                  for s in r.sites[1:min(3, length(r.sites))]],
                 "; ")
-            println(io, "| ", r.label, " | ", r.res_bytes < 0 ? "—" : string(r.res_bytes),
+            println(io, "| ", r.label, " | ", r.status, " | ",
+                r.res_bytes < 0 ? "—" : string(r.res_bytes),
                 " | ", r.ig_bytes < 0 ? "—" : string(r.ig_bytes),
                 " | ", r.step_bytes < 0 ? "—" : string(r.step_bytes), " | ", top_s, " |")
         end

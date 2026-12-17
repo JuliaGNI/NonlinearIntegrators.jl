@@ -1,9 +1,9 @@
-# Publication-grade CairoMakie overview and per-chapter figures for the
+# CairoMakie overview and per-family figures for the
 # `NonlinearIntegrators.jl` ODE benchmark harness.
 #
 # Reads archived `.jld2` records from `runs/ode-benchmark/` and writes:
 # - Multi-panel overview figures (PNG + PDF) to `results/ode-benchmark/`
-# - Per-chapter diagnostic figures (PNG) to `results/ode-benchmark/figures/`
+# - Per-family diagnostic figures (PNG) to `results/ode-benchmark/figures/`
 
 using CairoMakie
 using JLD2
@@ -225,7 +225,7 @@ function plot_overview_longtime_and_rank(;
     return _save_both(fig, "fig_overview_longtime_and_rank"; dir = results_dir)
 end
 
-# ---- 3. Overview: Step-Size Convergence & 10-Activation Shootout -------------
+# ---- 3. Overview: Step-Size Convergence & 10-Activation Comparison -----------
 
 function plot_overview_convergence_and_activations(;
         runs_dir::String = ODE_RUNS_DIR,
@@ -278,13 +278,13 @@ function plot_overview_convergence_and_activations(;
         vcat(sel_std[1:5], [("FreeKnotSpline (S=2)", "FreeKnotSpline (S=2)", :solid)]))
     axislegend(ax2; position = :lt, nbanks = 2, labelsize = 8)
 
-    # Panel (c): 10-Activation Shootout on PerturbedPendulum & Morse (ShallowNet S=6)
+    # Panel (c): 10-Activation Comparison on PerturbedPendulum & Morse (ShallowNet S=6)
     act_keys = [:relu3, :relu5, :tanh, :elu, :gelu, :silu, :mish, :sin, :snake, :rational]
     act_names = [
         "ReLU³", "ReLU⁵", "tanh", "ELU", "GELU", "SiLU", "Mish", "sin", "Snake", "Rat"]
     xa = collect(1:length(act_keys))
     ax3 = Axis(fig[2, 1];
-        title = "(c) 10-Activation Shootout (ShallowNet S=6, R=6)",
+        title = "(c) 10-Activation Comparison (ShallowNet S=6, R=6)",
         ylabel = "max |ΔH / H₀|", yscale = log10,
         xticks = (xa, act_names), xticklabelrotation = π / 5,
         limits = (nothing, (1e-12, 1e2))
@@ -499,7 +499,7 @@ function plot_overview_perf(;
     return _save_both(fig, "fig_overview_perf_and_allocations"; dir = results_dir)
 end
 
-# ---- 6. Per-chapter diagnostic figures ---------------------------------------
+# ---- 6. Per-family diagnostic figures ----------------------------------------
 
 function plot_chapter_figures(;
         runs_dir::String = ODE_RUNS_DIR,
@@ -546,7 +546,7 @@ function plot_chapter_figures(;
         save(joinpath(figures_dir, out_stem * ".png"), fig; px_per_unit = 2)
     end
 
-    # Ch2: Kepler e=0.7 & e=0.9 orbital precession + energy
+    # Kepler e=0.7 & e=0.9 orbital precession + energy
     function _kepler_fig(out_stem, pid, title_str)
         fig = Figure(; size = (1280, 440), figure_padding = (14, 20, 14, 14))
         ax1 = Axis(fig[1, 1]; title = title_str * " — Orbit (q₁, q₂)",
@@ -589,7 +589,7 @@ function plot_chapter_figures(;
     _kepler_fig("ch2_kepler_e07", :kepler_e07, "Kepler Problem (e = 0.7, h = 0.1)")
     _kepler_fig("ch2_kepler_e09", :kepler_e09, "Kepler Problem (e = 0.9, h = 0.05)")
 
-    # Ch2: Hénon–Heiles Poincaré section (long-time T=150 QP KAM torus vs chaotic T=20)
+    # Hénon–Heiles Poincaré section (long-time T=150 QP KAM torus vs chaotic T=20)
     fig_hh = Figure(; size = (1280, 460), figure_padding = (14, 20, 14, 14))
     ax_qp = Axis(fig_hh[1, 1];
         title = "Hénon–Heiles Quasi-Periodic (E ≈ 0.021, T = 150) — Poincaré Section",
@@ -631,7 +631,7 @@ function plot_chapter_figures(;
     axislegend(ax_ch; position = :rb, labelsize = 8)
     save(joinpath(figures_dir, "ch2_henon_heiles_poincare.png"), fig_hh; px_per_unit = 2)
 
-    # Ch3: ShallowNet on Pendulum & Morse Oscillator
+    # ShallowNet on Pendulum & Morse Oscillator
     _two_panel_1d("ch3_shallownet_pendulum",
         "Pendulum (h = 0.5)",
         [
@@ -651,7 +651,7 @@ function plot_chapter_figures(;
             ("core-morse_oscillator-rk4", "RK4", :dot)
         ])
 
-    # Ch4: Reversible variants on Perturbed Pendulum
+    # Reversible variants on Perturbed Pendulum
     _two_panel_1d("ch4_reversible_perturbed_pendulum",
         "Reversible Variants — Perturbed Pendulum (h = 0.5)",
         [
@@ -662,7 +662,7 @@ function plot_chapter_figures(;
             ("core-perturbed_pendulum-snadrev-silu-s6", "ShallowNetADRev SiLU", :solid)
         ])
 
-    # Ch5: Autodiff K53 floor & Double Pendulum stress test
+    # Autodiff K53 floor & Double Pendulum stress test
     _two_panel_1d("ch5_autodiff_double_pendulum",
         "Double Pendulum (h = 0.05)",
         [
@@ -673,7 +673,7 @@ function plot_chapter_figures(;
             ("core-double_pendulum-rk4", "RK4", :solid)
         ])
 
-    # Ch6: Toda Lattice (N=4) energy error across families
+    # Toda Lattice (N=4) energy error across families
     _two_panel_1d("ch6_toda4_comparison",
         "Toda Lattice N=4 (h = 0.5, coord 2)",
         [

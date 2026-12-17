@@ -2,7 +2,12 @@
 # audits, Markdown summary tables, and CairoMakie figures into
 # `runs/ode-benchmark/` and `results/ode-benchmark/` (override via keyword arguments).
 #
-# Run with `--project=scripts`:
+# From the shell, the exit status is 0 only when every run ends with status `:ok` or with
+# its `expected_status`, and the diagnostic self-checks pass:
+#   julia --project=scripts scripts/run_all_ode_benchmarks.jl
+#
+# From a session started with `--project=scripts`, `run_all_ode()` returns the number of
+# runs with an unexpected status:
 #   include("scripts/run_all_ode_benchmarks.jl")
 #   run_all_ode()
 
@@ -19,15 +24,27 @@ function run_all_ode(;
     mkpath(results_dir)
     mkpath(figures_dir)
     ref_cache = Dict{Any, Any}()
+    rows = Any[]
 
     run_tag(:selfcheck)
-    run_tag(:perf; runs_dir, results_dir)
-    run_allocation_hotspot_audit(; runs_dir, results_dir)
-    run_tag(:hybrid; runs_dir, results_dir, ref_cache)
-    run_tag(:structure; runs_dir, results_dir, ref_cache)
-    run_tag(:convergence; runs_dir, results_dir, ref_cache)
-    run_tag(:activations; runs_dir, results_dir, ref_cache)
-    run_tag(:core; runs_dir, results_dir, ref_cache)
+    append!(rows, run_tag(:perf; runs_dir, results_dir).perf_rows)
+    append!(rows, run_allocation_hotspot_audit(; runs_dir, results_dir))
+    append!(rows, run_tag(:hybrid; runs_dir, results_dir, ref_cache))
+    structure = run_tag(:structure; runs_dir, results_dir, ref_cache)
+    append!(rows, structure.struct_rows)
+    append!(rows, structure.longtime_recs)
+    append!(rows, run_tag(:convergence; runs_dir, results_dir, ref_cache))
+    append!(rows, run_tag(:activations; runs_dir, results_dir, ref_cache))
+    append!(rows, run_tag(:core; runs_dir, results_dir, ref_cache))
     generate_all_ode_figures(; runs_dir, results_dir, figures_dir)
-    return 0
+
+    unexpected = ode_unexpected(rows)
+    for r in unexpected
+        @error "Unexpected status" r.label r.status r.expected_status r.err_msg
+    end
+    return length(unexpected)
+end
+
+if abspath(PROGRAM_FILE) == @__FILE__
+    exit(run_all_ode() == 0 ? 0 : 1)
 end

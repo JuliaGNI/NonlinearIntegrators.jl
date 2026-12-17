@@ -2,8 +2,9 @@
 # branch-jump diagnostics, predictor & non-symplectic RK4 controls, and allocation / timing
 # measurement helpers for the NonlinearIntegrators.jl ODE benchmark.
 #
-# Every diagnostic is covered by unit self-checks and failing negative controls in
-# `run_ode_diagnostics_selfchecks()`.
+# `run_ode_diagnostics_selfchecks()` checks the energy, Kepler, Toda, symplecticity,
+# reversibility, Jacobian-rank and performance helpers; the energy, Kepler, Toda,
+# symplecticity and unconverged-solve checks each include a negative control.
 
 using ForwardDiff
 using GeometricIntegrators
@@ -305,11 +306,17 @@ function _unpack_sol(res)
     res isa Tuple ? res[1] : res
 end
 
+_converged(sol) = sol.retcode == GeometricSolutions.ReturnCode.Success
+
+# One-step map `z = (q, p) ↦ Φ_h(z)`. Each solve whose `retcode` is not `Success`
+# increments `unconverged`, so a caller can tell a defect of converged steps from one
+# of steps that stopped at the iteration cap.
 function canonical_step_map(
         spec::ODEProblemSpec,
         method_builder,
         h::Float64;
-        solver_kwargs = (;)
+        solver_kwargs = (;),
+        unconverged::Ref{Int} = Ref(0)
 )
     D = spec.D
     function step_map(z::AbstractVector{Float64})
@@ -317,6 +324,7 @@ function canonical_step_map(
         p0 = z[(D + 1):(2D)]
         pr = spec.build_lode(q0, p0; timespan = (0.0, h), timestep = h)
         sol = _unpack_sol(integrate(pr, method_builder(); solver_kwargs...))
+        _converged(sol) || (unconverged[] += 1)
         return vcat(collect(Float64, sol.q[end]), collect(Float64, sol.p[end]))
     end
     return step_map
@@ -362,14 +370,16 @@ end
 
 """
     time_reversibility_defect(spec, method_builder, h; nsteps = 4, solver_kwargs = (;),
-                              use_involution = (spec.id != :perturbed_pendulum))
+                              use_involution = (spec.id != :perturbed_pendulum),
+                              unconverged = Ref(0))
 
 Integrate `nsteps` steps forward with `+h`, then reverse to `t = 0` and return the
 max-norm return defect against `(spec.q0, spec.p0)`. When `use_involution` is `true`
 (the default for time-reversal-invariant Hamiltonians `H(q, -p) = H(q, p)`), the
 backward leg applies the momentum involution `p -> -p` and integrates forward with `+h`.
 When `use_involution` is `false` (default for `:perturbed_pendulum`), the backward leg
-integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`.
+integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. Each leg whose
+`retcode` is not `Success` increments `unconverged`.
 """
 function time_reversibility_defect(
         spec::ODEProblemSpec,
@@ -377,11 +387,13 @@ function time_reversibility_defect(
         h::Float64;
         nsteps::Int = 4,
         solver_kwargs = (;),
-        use_involution::Bool = (spec.id != :perturbed_pendulum)
+        use_involution::Bool = (spec.id != :perturbed_pendulum),
+        unconverged::Ref{Int} = Ref(0)
 )
     T = nsteps * h
     pr_fwd = spec.build_lode(spec.q0, spec.p0; timespan = (0.0, T), timestep = h)
     sol_fwd = _unpack_sol(integrate(pr_fwd, method_builder(); solver_kwargs...))
+    _converged(sol_fwd) || (unconverged[] += 1)
     q_mid = collect(Float64, sol_fwd.q[end])
     p_mid = collect(Float64, sol_fwd.p[end])
     if any(!isfinite, q_mid) || any(!isfinite, p_mid)
@@ -400,6 +412,7 @@ function time_reversibility_defect(
         q_end = collect(Float64, sol_bwd.q[end])
         p_end = collect(Float64, sol_bwd.p[end])
     end
+    _converged(sol_bwd) || (unconverged[] += 1)
     if any(!isfinite, q_end) || any(!isfinite, p_end)
         return Inf
     end
@@ -624,18 +637,6 @@ end
 
 const _PERF_SINK = Ref{Any}(nothing)
 
-"""
-    measure_step_performance(spec, method_builder, h; nsteps = 10, nrepeats = 5, solver_kwargs = (;))
-
-Measure warm wall-clock time and heap allocations following `julia-performance` rules:
-- Pins `BLAS.set_num_threads(1)` for reproducible dense linear-algebra timings.
-- Warms up the integrator and `residual!` kernel before taking measurements.
-- Records:
-  - `median_ms_per_step`, `min_ms_per_step` (over `nrepeats` full `nsteps`-step runs),
-  - `min_bytes_per_step` (minimum `@allocated` over `nrepeats` divided by `nsteps`),
-  - `residual_bytes` (minimum `@allocated` of one `residual!` call on the warm cache),
-  - `solver_iters_last` (Newton iteration count on the last step, where available).
-"""
 function _measure_residual_bytes(b, x, s, params, int; n::Int = 10)
     residual!(b, x, s, params, int)
     return (@allocated for _ in 1:n
@@ -643,6 +644,23 @@ function _measure_residual_bytes(b, x, s, params, int; n::Int = 10)
     end) ÷ n
 end
 
+"""
+    measure_step_performance(spec, method_builder, h; nsteps = 10, nrepeats = 5, solver_kwargs = (;))
+
+Measure warm wall-clock time and heap allocations of `integrate` on one prebuilt
+`GeometricIntegrator`, divided by `nsteps`. The figures exclude the construction of the
+integrator and include the cost of one run (solution storage, run setup), so figures
+compare per step only at equal `nsteps`.
+- Pins `BLAS.set_num_threads(1)` for reproducible dense linear-algebra timings.
+- Warms up the integrator and `residual!` kernel before taking measurements.
+- Records:
+  - `median_ms_per_step`, `min_ms_per_step` (over `nrepeats` full `nsteps`-step runs),
+  - `min_bytes_per_step` (minimum `@allocated` over `nrepeats` divided by `nsteps`),
+  - `residual_bytes` (minimum `@allocated` of one `residual!` call on the warm cache),
+  - `iters_last` (Newton iteration count on the last step, where available),
+  - `retcode` (the first retcode other than `Success` of the timed runs, else `Success`;
+    otherwise the timings include unconverged steps).
+"""
 function measure_step_performance(
         spec::ODEProblemSpec,
         method_builder,
@@ -657,26 +675,29 @@ function measure_step_performance(
 
     # Warm-up run (compiles integrate!, residual!, initial_guess!, etc.)
     meth = method_builder()
-    _PERF_SINK[] = integrate(pr, meth; solver_kwargs...)
+    int = GeometricIntegrator(pr, meth; solver_kwargs...)
+    _PERF_SINK[] = integrate(int)
 
     times_ms = Vector{Float64}(undef, nrepeats)
     bytes_run = Vector{Int}(undef, nrepeats)
+    retcode = "Success"
     for r in 1:nrepeats
         GC.gc()
         t_el = @elapsed begin
             b_al = @allocated begin
-                _PERF_SINK[] = integrate(pr, meth; solver_kwargs...)
+                _PERF_SINK[] = integrate(int)
             end
             bytes_run[r] = b_al
         end
         times_ms[r] = 1e3 * t_el / nsteps
+        rc = string(_unpack_sol(_PERF_SINK[]).retcode)
+        retcode == "Success" && (retcode = rc)
     end
 
-    # Isolated `residual!` allocation check (detects hot-path allocations!)
+    # Isolated `residual!` allocation check
     res_bytes = -1
     iters_last = -1
     try
-        int = GeometricIntegrator(pr, meth; solver_kwargs...)
         last_iters = Ref{Int}(-1)
         integrate(int; callback = (run, n, st) -> begin
             if hasproperty(st, :iterations)
@@ -705,7 +726,8 @@ function measure_step_performance(
         min_ms_per_step = minimum(times_ms),
         min_bytes_per_step = minimum(bytes_run) / nsteps,
         residual_bytes = res_bytes,
-        iters_last = iters_last
+        iters_last = iters_last,
+        retcode = retcode
     )
 end
 
@@ -759,11 +781,20 @@ function run_ode_diagnostics_selfchecks()
         s_vp = symplecticity_defect(step_vp, ho.q0, ho.p0)
         @test s_vp.defect < 1e-10
         @test s_vp.det_err < 1e-10
-        rev_vp = time_reversibility_defect(ho, () -> VPRKGauss(2), 0.5; nsteps = 4)
+        unc_vp = Ref(0)
+        rev_vp = time_reversibility_defect(
+            ho, () -> VPRKGauss(2), 0.5; nsteps = 4, unconverged = unc_vp)
         @test rev_vp < 1e-13
+        @test unc_vp[] == 0
+
+        # Negative control: a solve capped at one Newton iteration is counted as unconverged
+        pp = catalog[:perturbed_pendulum]
+        unc_cap = Ref(0)
+        time_reversibility_defect(pp, () -> VPRKGauss(2), 0.5; nsteps = 4,
+            solver_kwargs = (max_iterations = 1,), unconverged = unc_cap)
+        @test unc_cap[] > 0
 
         # Negative control: RK4 on nonlinear PerturbedPendulum is NOT symplectic (h=1.0 -> O(h^5))
-        pp = catalog[:perturbed_pendulum]
         step_rk4 = rk4_step_map(pp, 1.0)
         s_rk4 = symplecticity_defect(step_rk4, pp.q0, pp.p0)
         @test s_rk4.defect > 1e-4
@@ -784,5 +815,6 @@ function run_ode_diagnostics_selfchecks()
             ho, () -> VPRKGauss(2), 0.5; nsteps = 4, nrepeats = 3)
         @test perf_vp.median_ms_per_step > 0.0
         @test perf_vp.residual_bytes >= 0
+        @test perf_vp.retcode == "Success"
     end
 end

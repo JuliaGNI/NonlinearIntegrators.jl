@@ -45,8 +45,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/ode_benchmark_alloc_hotspots.jl`, `scripts/ode_benchmark_plots.jl`, and
   `scripts/run_all_ode_benchmarks.jl` covering 11 regular Lagrangian ODE problems, canonical
   symplecticity and time-reversibility audits, Jacobian rank and active-kink diagnostics,
-  step-size convergence ladders, 10-activation shootouts, hybrid `VISE`+NN ansätze,
-  `TemporalELM`, and wall-clock/allocation hotspot profiling.
+  step-size convergence ladders, 10-activation comparisons, hybrid `VISE`+NN ansätze,
+  `TemporalELM`, and wall-clock/allocation hotspot profiling. `run_all_ode_benchmarks.jl` runs
+  from the shell (`julia --project=scripts scripts/run_all_ode_benchmarks.jl`); its exit status
+  is 0 only when every run ends with status `:ok` or its `expected_status` and the diagnostic
+  self-checks pass, and `run_all_ode()` returns the number of runs with an unexpected status.
+  Every archived record and every Markdown summary states the Julia and package versions, the
+  thread count, the CPU and the load average. The symplecticity and reversibility audits count
+  the solves whose `retcode` is not `Success`, and the performance rows record the `retcode` of
+  the timed runs; per-step timings exclude the construction of the integrator and use one step
+  count for every `D`.
 - **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** Transposes the
   orthonormalised bubble ELM feature construction (`:chebykan`, `:silu`, `:mish`, `:gelu`,
   `:tanh`, `:sin`, `:swish`, `:snake`, `:rational`, with palindromic activation pairs and

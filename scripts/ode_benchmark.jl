@@ -39,6 +39,34 @@ const DEFAULT_ODE_RUNS = joinpath(@__DIR__, "..", "runs", "ode-benchmark")
 const DEFAULT_ODE_RESULTS = joinpath(@__DIR__, "..", "results", "ode-benchmark")
 const DEFAULT_ODE_FIGURES = joinpath(@__DIR__, "..", "results", "ode-benchmark", "figures")
 
+# Versions and machine state, archived with every record and printed in every summary.
+function ode_environment()
+    return (;
+        julia = string(VERSION),
+        nonlinear_integrators = string(pkgversion(NonlinearIntegrators)),
+        geometric_integrators = string(pkgversion(GeometricIntegrators)),
+        geometric_integrators_base = string(pkgversion(GeometricIntegratorsBase)),
+        geometric_solvers = string(pkgversion(GeometricSolvers)),
+        julia_threads = Threads.nthreads(),
+        blas_threads = BLAS.get_num_threads(),
+        cpu = Sys.cpu_info()[1].model,
+        loadavg = Tuple(Sys.loadavg())
+    )
+end
+
+# One Markdown line with the versions at write time and the range of the 1-minute load
+# average over the records that carry an environment.
+function _env_line(recs)
+    e = ode_environment()
+    loads = [r.env.loadavg[1] for r in recs if hasproperty(r, :env)]
+    load_s = isempty(loads) ? "not recorded" :
+             @sprintf("%.1f–%.1f (1-minute, over the runs)", minimum(loads), maximum(loads))
+    return "Conditions: Julia $(e.julia), NonlinearIntegrators $(e.nonlinear_integrators), " *
+           "GeometricIntegrators $(e.geometric_integrators), GeometricIntegratorsBase " *
+           "$(e.geometric_integrators_base), GeometricSolvers $(e.geometric_solvers); " *
+           "$(e.julia_threads) Julia thread(s), $(e.cpu); load average $(load_s)."
+end
+
 # ---- Type-generic activation library (branch-free for Symbolics + ForwardDiff) ----
 
 relu_k(k::Int) = x -> max(zero(x), x)^k
@@ -460,7 +488,8 @@ function run_ode_case(
         kepler_prec_rate = kepler_prec_rate,
         branch_max_jump = bj.max_jump,
         branch_jump_ratio = bj.jump_ratio,
-        meta = meta
+        meta = meta,
+        env = ode_environment()
     )
 
     jldsave(
@@ -558,7 +587,8 @@ function run_control_case(
         toda_lax_err = toda_lax_err,
         kepler_Lz_err = kepler_Lz_err, kepler_e_err = kepler_e_err,
         kepler_prec = kepler_prec, kepler_prec_rate = kepler_prec_rate,
-        branch_max_jump = NaN, branch_jump_ratio = NaN, meta = (;)
+        branch_max_jump = NaN, branch_jump_ratio = NaN, meta = (;),
+        env = ode_environment()
     )
     jldsave(
         joinpath(runs_dir, stem * ".jld2");
@@ -575,6 +605,8 @@ _fmt_e(x::Real) = isnan(x) ? "—" : isinf(x) ? "Inf" : @sprintf("%.2e", Float64
 function write_summary_markdown(path::String, title::String, recs::Vector)
     open(path, "w") do io
         println(io, "# ", title)
+        println(io)
+        println(io, _env_line(recs))
         println(io)
         println(io,
             "| Stem | Problem | Method | DOFs | h | Status | Max q err | H max rel | H osc | H drift slope | Extra inv |")
@@ -805,10 +837,16 @@ function run_study_structure(;
 
     struct_rows = Any[]
 
+    # A row whose diagnostic throws gets `status = :failed` and the messages in `err_msg`;
+    # `n_unconverged` counts the solves of the symplecticity and reversibility audits whose
+    # `retcode` is not `Success`. The kink audit applies to ReLU^k networks only.
     function audit_one(
             pid::Symbol, stem::String, family::Symbol, label::String, meth_fn, h::Float64;
-            sk = (;), do_rank::Bool = true, eps_fd::Float64 = 1e-6)
+            sk = (;), do_rank::Bool = true, do_kink::Bool = occursin("ReLU", label),
+            eps_fd::Float64 = 1e-6)
         sp = catalog[pid]
+        unconverged = Ref(0)
+        errs = String[]
         s_def = NaN
         det_e = NaN
         rev4 = NaN
@@ -824,23 +862,27 @@ function run_study_structure(;
         kink_ext = -1
         kink_dead = -1
         try
-            sm = canonical_step_map(sp, meth_fn, h; solver_kwargs = sk)
+            sm = canonical_step_map(sp, meth_fn, h; solver_kwargs = sk, unconverged)
             sd = symplecticity_defect(sm, sp.q0, sp.p0; eps_fd = eps_fd)
             s_def, det_e = sd.defect, sd.det_err
-        catch
+        catch e
             s_def = Inf
             det_e = Inf
+            push!(errs, "symplecticity: " * sprint(showerror, e))
         end
         try
-            rev4 = time_reversibility_defect(sp, meth_fn, h; nsteps = 4, solver_kwargs = sk)
-        catch
+            rev4 = time_reversibility_defect(
+                sp, meth_fn, h; nsteps = 4, solver_kwargs = sk, unconverged)
+        catch e
             rev4 = Inf
+            push!(errs, "rev4: " * sprint(showerror, e))
         end
         try
             rev20 = time_reversibility_defect(
-                sp, meth_fn, h; nsteps = 20, solver_kwargs = sk)
-        catch
+                sp, meth_fn, h; nsteps = 20, solver_kwargs = sk, unconverged)
+        catch e
             rev20 = Inf
+            push!(errs, "rev20: " * sprint(showerror, e))
         end
         if do_rank
             try
@@ -849,19 +891,23 @@ function run_study_structure(;
                 cond_raw, cond_eq, gap, rnorm = ja.cond_raw, ja.cond_eq, ja.gap_orders,
                 ja.res_norm
                 m_tmp = meth_fn()
-                if m_tmp isa NonlinearIntegrators.ShallowNetMethod && !isempty(ja.x_sol)
+                if do_kink && m_tmp isa NonlinearIntegrators.ShallowNetMethod &&
+                   !isempty(ja.x_sol)
                     ka = active_kink_audit(m_tmp, ja.x_sol, sp.D)
                     kink_int, kink_ext, kink_dead = ka.n_interior, ka.n_active_ext,
                     ka.n_dead_ext
                 end
-            catch
+            catch e
+                push!(errs, "rank: " * sprint(showerror, e))
             end
         end
         row = (;
             stem, problem = pid, family, label, h, symp_defect = s_def, det_err = det_e,
             rev4, rev20, n_unknowns = rk_n, rank = rk_r, nullity = rk_null,
             cond_raw, cond_eq, gap_orders = gap, res_norm = rnorm,
-            kink_int, kink_ext, kink_dead)
+            kink_int, kink_ext, kink_dead, n_unconverged = unconverged[],
+            status = isempty(errs) ? :ok : :failed, expected_status = :ok,
+            err_msg = join(errs, "; "))
         push!(struct_rows, row)
         return row
     end
@@ -915,7 +961,8 @@ function run_study_structure(;
                 label = "RK4 (control)", h, symp_defect = sd_rk.defect, det_err = sd_rk.det_err,
                 rev4 = NaN, rev20 = NaN, n_unknowns = 0, rank = 0, nullity = 0,
                 cond_raw = NaN, cond_eq = NaN, gap_orders = NaN, res_norm = NaN,
-                kink_int = -1, kink_ext = -1, kink_dead = -1))
+                kink_int = -1, kink_ext = -1, kink_dead = -1, n_unconverged = 0,
+                status = :ok, expected_status = :ok, err_msg = ""))
     end
 
     # Long-time secular drift audit (T = 250 -> 500 steps on PerturbedPendulum; T = 150 -> 300 steps on Hénon–Heiles QP)
@@ -979,14 +1026,20 @@ function run_study_structure(;
     open(joinpath(results_dir, "summary_structure.md"), "w") do io
         println(io, "# Structure-Preservation, Reversibility, and Jacobian Rank Audits")
         println(io)
+        println(io, _env_line(longtime_recs))
+        println(io)
         println(io,
-            "| Problem | Method | h | Symp defect | |det-1| | Rev(4) | Rev(20) | Rank/N | Gap (dec) | Cond(eq) | Res norm | Kinks (int/ext/dead) |")
-        println(io, "|:--|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|:--|")
+            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual.")
+        println(io)
+        println(io,
+            "| Problem | Method | h | Status | Unconv. | Symp defect | |det-1| | Rev(4) | Rev(20) | Rank/N | Gap (dec) | Cond(eq) | Res norm | Kinks (int/ext/dead) |")
+        println(io, "|:--|:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|:--|")
         for r in struct_rows
             ks = r.kink_int >= 0 ? "$(r.kink_int)/$(r.kink_ext)/$(r.kink_dead)" : "—"
             rks = r.n_unknowns > 0 ? "$(r.rank)/$(r.n_unknowns)" : "—"
             println(io, "| ", r.problem, " | ", r.label,
-                " | ", r.h, " | ", _fmt_e(r.symp_defect),
+                " | ", r.h, " | ", r.status, " | ", r.n_unconverged,
+                " | ", _fmt_e(r.symp_defect),
                 " | ", _fmt_e(r.det_err), " | ", _fmt_e(r.rev4), " | ", _fmt_e(r.rev20),
                 " | ", rks, " | ", _fmt_e(r.gap_orders), " | ", _fmt_e(r.cond_eq),
                 " | ", _fmt_e(r.res_norm), " | ", ks, " |")
@@ -1108,7 +1161,7 @@ function run_study_convergence(;
     return recs
 end
 
-# ---- Study 4: 10-Activation Shootout + OGA Seed & Regularization Ablation ----
+# ---- Study 4: 10-Activation Comparison + OGA Seed & Regularization Ablation ----
 
 function run_study_activations(;
         runs_dir::String = DEFAULT_ODE_RUNS,
@@ -1199,7 +1252,7 @@ function run_study_activations(;
     end
 
     write_summary_markdown(joinpath(results_dir, "summary_activations.md"),
-        "10-Activation Shootout & OGA Seed / Regularization Ablation", recs)
+        "10-Activation Comparison & OGA Seed / Regularization Ablation", recs)
     jldsave(joinpath(runs_dir, "index_activations.jld2"); recs = recs)
     return recs
 end
@@ -1287,20 +1340,24 @@ function run_study_perf(;
         row = try
             p = measure_step_performance(
                 sp, meth_fn, h; nsteps = nsteps, nrepeats = nrepeats, solver_kwargs = sk)
-            (; stem, problem = pid, D = sp.D, family, label, dofs, h,
+            (; stem, problem = pid, D = sp.D, family, label, dofs, h, nsteps,
                 median_ms = p.median_ms_per_step, min_ms = p.min_ms_per_step,
                 bytes_per_step = p.min_bytes_per_step, residual_bytes = p.residual_bytes,
-                iters_last = p.iters_last, status = :ok)
+                iters_last = p.iters_last, retcode = p.retcode, status = :ok,
+                expected_status = :ok, err_msg = "", env = ode_environment())
         catch e
-            (; stem, problem = pid, D = sp.D, family, label, dofs, h,
+            (; stem, problem = pid, D = sp.D, family, label, dofs, h, nsteps,
                 median_ms = NaN, min_ms = NaN, bytes_per_step = NaN, residual_bytes = -1,
-                iters_last = -1, status = :failed)
+                iters_last = -1, retcode = string(typeof(e)), status = :failed,
+                expected_status = :ok, err_msg = sprint(showerror, e),
+                env = ode_environment())
         end
         push!(perf_rows, row)
         return row
     end
 
-    # 6A: All method families on D=1 (HO), D=2 (HH QP), D=4 (Toda 4), D=16 (Toda 16)
+    # 6A: All method families on D=1 (HO), D=2 (HH QP), D=4 (Toda 4), D=16 (Toda 16), at
+    # one step count, so the per-run share of each per-step figure is equal across D
     b_r3 = get_shallownet_basis(:relu3, 4)
     b_r3_plain = get_shallownet_basis(:relu3, 4; cse = false, inplace = false)
     b_si = get_shallownet_basis(:silu, 4)
@@ -1309,7 +1366,7 @@ function run_study_perf(;
 
     for (pid, h, ns, nr) in ((:harmonic_oscillator, 0.5, 10, 5), (
         :henon_heiles_qp, 0.5, 10, 5),
-        (:toda_lattice_4, 0.5, 4, 3), (:toda_lattice_16, 0.25, 2, 3))
+        (:toda_lattice_4, 0.5, 10, 3), (:toda_lattice_16, 0.25, 10, 3))
         sk_fast = pid == :toda_lattice_16 ?
                   (regularization_factor = 1e-5, max_iterations = 15) :
                   pid == :toda_lattice_4 ?
@@ -1394,14 +1451,17 @@ function run_study_perf(;
     open(joinpath(results_dir, "summary_perf.md"), "w") do io
         println(io, "# Wall-Clock Time, Allocation, and Hot-Path `residual!` Audit")
         println(io)
-        println(io,
-            "Method: Julia $(VERSION), `BLAS.set_num_threads(1)`, warmed before timing, median ms/step and minimum bytes/step over repeats.")
+        println(io, _env_line(perf_rows))
         println(io)
         println(io,
-            "| Problem | D | Method | DOFs | Median ms/step | Min ms/step | Bytes/step | `residual!` bytes | Last iters |")
-        println(io, "|:--|--:|:--|--:|--:|--:|--:|--:|--:|")
+            "Method: `BLAS.set_num_threads(1)`, one prebuilt integrator per row, warmed before timing. Per-step figures are one N-step run divided by N (median ms and minimum bytes over repeats); they include the per-run cost of solution storage and run setup, so rows compare per step only at equal N. A retcode other than `Success` means the timed runs contain unconverged steps.")
+        println(io)
+        println(io,
+            "| Problem | D | Method | DOFs | N | Retcode | Median ms/step | Min ms/step | Bytes/step | `residual!` bytes | Last iters |")
+        println(io, "|:--|--:|:--|--:|--:|:--|--:|--:|--:|--:|--:|")
         for r in perf_rows
             println(io, "| ", r.problem, " | ", r.D, " | ", r.label, " | ", r.dofs, " | ",
+                r.nsteps, " | ", r.retcode, " | ",
                 isnan(r.median_ms) ? "—" : @sprintf("%.3f", r.median_ms), " | ",
                 isnan(r.min_ms) ? "—" : @sprintf("%.3f", r.min_ms), " | ",
                 isnan(r.bytes_per_step) ? "—" : @sprintf("%.0f", r.bytes_per_step), " | ",
@@ -1421,6 +1481,13 @@ function run_study_perf(;
     jldsave(joinpath(runs_dir, "index_perf.jld2"); perf_rows = perf_rows, basis_timings = basis_timings)
     return (; perf_rows, basis_timings)
 end
+
+"""
+    ode_unexpected(rows)
+
+Return the rows whose `status` is neither `:ok` nor their `expected_status`.
+"""
+ode_unexpected(rows) = [r for r in rows if r.status != :ok && r.status != r.expected_status]
 
 function run_tag(tag::Symbol; kwargs...)
     if tag == :selfcheck

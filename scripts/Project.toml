@@ -4,6 +4,9 @@
 # Symbolics. `GeometricSolvers` is here for the Newton solver that `newton_jacobian_rank.jl`
 # builds; it has no `[compat]` entry, because the bound of NonlinearIntegrators applies.
 #
+# The ODE benchmark harness — `ode_benchmark*.jl`, `run_all_ode_benchmarks.jl` — also needs
+# AbstractNeuralNetworks, GeometricEquations, Logging, Profile and Test.
+#
 # **No `Plots`.** CairoMakie is the one plotting backend here, as everywhere in this tree. The last
 # user was `vise_plot.jl`, which loaded Plots *alongside* CairoMakie — so a bare `plot` was
 # ambiguous between the two and could not resolve at all — and its handful of Plots calls are now
