@@ -37,6 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not throw an `UndefVarError` for parameters that hold an array type with no element type,
   which its changelog records for a variational integrator of this package on a problem of two
   degrees of freedom.
+- **`GeometricIntegratorsBase` 0.8.4 is the floor.** In `Project.toml`, `GeometricIntegratorsBase`
+  goes from `0.8` to `0.8.4`, the first release whose `MidpointExtrapolation` splits a long
+  extrapolation by the distance from its start time,
+  `while abs(t + Δt - oldsol.t) < abs(newsol.t - oldsol.t)`. Before 0.8.4 the loop compared
+  absolute times, `while abs(t + Δt) < abs(newsol.t)`, so from a start time away from zero it took
+  unit steps through `t = 0`: from `t₀ = 1.05` back to `1.045` it stepped `1.05 → 0.05 → −0.95`
+  and then extrapolated over `−0.95 → 1.045`. The sub-step predictor of `IntegratorExtrapolation`
+  and `VISE`, which initialises at the absolute time `t₀` of each step with
+  `MidpointExtrapolation(5)` (`Δt = 1.0`), then got wrong starting states, of order `1e97` on a
+  double pendulum, and a `DomainError` from `cos(Inf)`. The sub-step predictor that integrates each
+  step at its own time, under `### Fixed`, needs this floor to give correct starting states from a
+  start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
+  environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
 
 ### Changed
 
