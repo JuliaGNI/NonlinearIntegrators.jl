@@ -296,7 +296,7 @@ struct SubStepPredictor{INT, SS}
 end
 
 function build_substep_predictor(
-        problem::AbstractProblemIODE, submethod, N::Int)
+        problem::AbstractProblemIODE, submethod::GeometricMethod, N::Int)
     h = timestep(problem)
     ics = initial_conditions(problem)
     sub_prob = similar(problem, [zero(h), h], h / N,

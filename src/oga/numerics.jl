@@ -109,7 +109,7 @@ end
 """
     scaled_lstsq(Â, ŷ; C = 100) -> Vector
 
-Plain QR least squares `Â \\ ŷ` with the precision-scaled ridged retry, for an
+Plain QR least squares `qr(Â) \\ ŷ` with the precision-scaled ridged retry, for an
 *already* `√w`-scaled design matrix `Â` (nodes × atoms) and target `ŷ`.
 
 This is the body of [`weighted_lstsq`](@ref) split out so that the greedy loop, which
@@ -118,9 +118,9 @@ ridged retry is shared by every [`OGAFit`](@ref) as a last resort, so no variant
 return a non-finite seed.
 """
 function scaled_lstsq(Â::AbstractMatrix{T}, ŷ::AbstractVector{T}; C = 100) where {T}
-    # `\` does not merely return garbage on a rank-deficient matrix — for a non-BLAS
-    # element type it *throws*. Letting that escape would put a `SingularException` back on
-    # the seed path at `Float16`, which is the exact failure this fit exists to remove.
+    # `qr(Â) \ ŷ` throws `SingularException` on a rank-deficient matrix (for both BLAS and
+    # non-BLAS element types); catching it here falls back to `ridged_lstsq` so the seed
+    # stays finite at reduced precision.
     x = try
         qr(Â) \ ŷ                     # QR least squares (avoids LAPACK gelsy 50 KB workspace)
     catch e

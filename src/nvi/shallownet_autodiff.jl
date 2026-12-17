@@ -135,13 +135,8 @@ function initial_trajectory!(
     return nothing
 end
 
-# Allocation-free. The previous form materialised three slices of `ps` (`ps[1:S]`,
-# `ps[S+1:2S]`, `ps[2S+1:3S]`) plus three broadcast temporaries on every call. This runs
-# inside `ForwardDiff.gradient`, and via `∂VNN_ansatz_∂params` inside a *nested*
-# gradient-of-a-derivative, so each of those six allocations was paid once per Dual chunk,
-# twice over — per quadrature node, per dimension, per Newton residual, per Jacobian column.
-#
-# `ps` is laid out as [W2 (S) | W1 (S) | b1 (S)], so neuron `i` is (ps[i], ps[S+i], ps[2S+i]).
+# Allocation-free evaluation of the hidden layer `Σᵢ W2ᵢ·σ(W1ᵢ·t + b1ᵢ)`.
+# `ps` is laid out as `[W2 (S) | W1 (S) | b1 (S)]`, so neuron `i` is `(ps[i], ps[S+i], ps[2S+i])`.
 function apply_NN(t, ps, S, activation)
     return sum(ps[i] * activation(ps[S + i] * t + ps[2S + i]) for i in 1:S)
 end

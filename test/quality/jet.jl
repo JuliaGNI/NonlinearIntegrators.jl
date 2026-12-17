@@ -1,8 +1,9 @@
 # JET optimisation analysis of the Newton hot path.
 #
-# The entry points are the four `residual!` cases of `scripts/jet_residual.jl`, analysed at the
-# concrete argument types that `probe` builds. One line per entry point and element type that a
-# test calls `residual!` with directly: only the `@allocated` and `@inferred` calls in
+# The entry points are the five `residual!` cases (the four shallow-net cases of
+# `scripts/jet_residual.jl` plus `DenseNet`), analysed at the concrete argument types that
+# `probe` builds. One line per entry point and element type that a test calls `residual!`
+# with directly: only the `@allocated` and `@inferred` calls in
 # `inference_and_allocations.jl`, at `Float64`. The `Float32` and `Float16` runs of
 # `nvi/network_integrators_unit.jl` reach `residual!` only through `integrate`, so they get no line.
 

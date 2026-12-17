@@ -45,61 +45,8 @@ function oga_seed(int::GeometricIntegrator, oga::OGA, symmetry::OGASymmetry,
                 modulation = modulation, symmetry = symmetry) for d in 1:D]
 end
 
-# Keep the parameter cache consistent with the seed. `components!` and `record_finer_solution!`
-# both repopulate `ps` from `x`, so this is not load-bearing — but a stale `ps` would be a
-# trap for anything that inspects the cache between the seed and the first residual
-# evaluation.
-function _store_params!(ps, results)
-    for d in eachindex(results)
-        # Linear indexing, not plain broadcast: the hidden layer's `W` is `S×1` and the
-        # output layer's is `1×S`, so a length-`S` vector broadcasts into the first but
-        # not the second.
-        ps[d][1].W[:] .= results[d].W
-        ps[d][1].b[:] .= results[d].b
-        ps[d][2].W[:] .= results[d].c
-    end
-    return nothing
-end
-
-# Layout used by `ShallowNet` and `ShallowNetAutodiff`: all `S` hidden neurons are
-# independent, so `x` carries `W` and `b` for every one of them.
-function _store_full!(x, results, D::Int, S::Int)
-    for d in 1:D
-        r = results[d]
-        for i in 1:S
-            x[D * (i - 1) + d] = r.c[i]
-            x[D * (S + 1) + D * (i - 1) + d] = r.W[i]
-            x[D * (S + 1 + S) + D * (i - 1) + d] = r.b[i]
-        end
-    end
-    return nothing
-end
-
-# Layout used by the two time-reversible integrators: neurons come in mirrored pairs, so
-# only the odd (independent) half of `W`/`b` is stored and `components!` reconstructs the
-# rest. Note the stride of the bias block is `S/2`, not `S`.
-function _store_symmetric!(x, results, D::Int, S::Int)
-    half = S ÷ 2
-    for d in 1:D
-        r = results[d]
-        for i in 1:S
-            x[D * (i - 1) + d] = r.c[i]
-        end
-        for i in 1:half
-            x[D * (S + 1) + D * (i - 1) + d] = r.W[2i - 1]
-            x[D * (S + 1 + half) + D * (i - 1) + d] = r.b[2i - 1]
-        end
-    end
-    return nothing
-end
-
-# The `t(1-t)` factor of the boundary ansatz, and the target it leaves for the network:
-# the labels minus the straight line between the step's endpoints.
+# The `t(1-t)` factor of the boundary ansatz.
 _ansatz_modulation(nodes::AbstractVector{T}) where {T} = nodes .* (one(T) .- nodes)
-
-function _ansatz_target(labels, nodes::AbstractVector{T}, q_begin, q_end) where {T}
-    return labels .- ((one(T) .- nodes) .* q_begin .+ nodes .* q_end)
-end
 
 function _oga_status_dim(d::Int, r::OGAResult, show_status::Bool)
     show_status &&
@@ -108,19 +55,22 @@ function _oga_status_dim(d::Int, r::OGAResult, show_status::Bool)
                  ", $(r.rejected) atom(s) rejected for adding no new direction" : ""))
 end
 
-function _oga_status(results, show_status)
-    show_status && for (d, r) in enumerate(results)
-        _oga_status_dim(d, r, true)
-    end
-end
-
+# Keep the parameter cache consistent with the seed. `components!` and `record_finer_solution!`
+# both repopulate `ps` from `x`, so this is not load-bearing — but a stale `ps` would be a
+# trap for anything that inspects the cache between the seed and the first residual
+# evaluation.
 function _store_params_dim!(ps_d, r::OGAResult)
+    # Linear indexing, not plain broadcast: the hidden layer's `W` is `S×1` and the
+    # output layer's is `1×S`, so a length-`S` vector broadcasts into the first but
+    # not the second.
     ps_d[1].W[:] .= r.W
     ps_d[1].b[:] .= r.b
     ps_d[2].W[:] .= r.c
     return nothing
 end
 
+# Layout used by `ShallowNet` and `ShallowNetAutodiff`: all `S` hidden neurons are
+# independent, so `x` carries `W` and `b` for every one of them.
 function _store_full_dim!(x, r::OGAResult, d::Int, D::Int, S::Int)
     @inbounds for i in 1:S
         x[D * (i - 1) + d] = r.c[i]
@@ -130,6 +80,9 @@ function _store_full_dim!(x, r::OGAResult, d::Int, D::Int, S::Int)
     return nothing
 end
 
+# Layout used by the two time-reversible integrators: neurons come in mirrored pairs, so
+# only the odd (independent) half of `W`/`b` is stored and `components!` reconstructs the
+# rest. Note the stride of the bias block is `S/2`, not `S`.
 function _store_symmetric_dim!(x, r::OGAResult, d::Int, D::Int, S::Int)
     half = S ÷ 2
     @inbounds for i in 1:S
