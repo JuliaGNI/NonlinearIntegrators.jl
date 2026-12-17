@@ -90,30 +90,64 @@ end
         @test all(i -> isassigned(x_list, i), eachindex(x_list))
     end
 
-    # The start of the step solve: `init_w` on the first step and wherever the previous step's
-    # θ lies more than 1 from `init_w` in norm, else the previous step's θ.
+    # The start of the step solve: `init_w` on the first step, on non-finite `int_x`, or when
+    # `int_x` drifts farther than `reset_threshold` from `init_w`. The default `Inf` continues
+    # smoothly from any finite previous parameter vector.
     @testset "the restart rule" begin
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 0.3), timestep = 0.1, parameters = params)
-        vise = vise_method()
-        int = GeometricIntegrator(prob, vise)
-        w₀ = vise.init_w
-        S = length(w₀)
-        x = GeometricIntegratorsBase.nlsolution(int)
-        int_x = GeometricIntegratorsBase.cache(int).int_x
         state(t) = (t = t, q = [0.5 * cos(sqrt(0.5) * t)],
             p = [-0.5 * sqrt(0.5) * sin(sqrt(0.5) * t)])
-        start(t) = (
-            GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int);
-            x[1:S])
 
-        near, far = w₀ .+ [0.3, -0.2, 0.1], w₀ .+ [0.9, -0.6, 0.3]
+        # Default reset_threshold = Inf: continues for arbitrary finite drift, resets on step 1
+        # or on non-finite int_x.
+        vise_cont = vise_method()
+        int_cont = GeometricIntegrator(prob, vise_cont)
+        w₀ = vise_cont.init_w
+        S = length(w₀)
+        x_cont = GeometricIntegratorsBase.nlsolution(int_cont)
+        int_x_cont = GeometricIntegratorsBase.cache(int_cont).int_x
+        start_cont(t) = (
+            GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int_cont);
+            x_cont[1:S])
+
+        near = w₀ .+ [0.3, -0.2, 0.1]
+        far = w₀ .+ [2.5, -1.2, 0.8]
+        nan_x = [NaN, w₀[2], w₀[3]]
         @test 0 < norm(near - w₀) < 1 < norm(far - w₀)
-        for (t, previous, expected) in ((0.2, near, near), (0.2, far, w₀),
-            (0.1, near, w₀), (0.1, far, w₀))
-            int_x .= previous
-            @test start(t) == expected
+        for (t, previous, expected) in ((0.2, near, near), (0.2, far, far),
+            (0.2, nan_x, w₀), (0.1, near, w₀), (0.1, far, w₀))
+            int_x_cont .= previous
+            @test start_cont(t) == expected
         end
+
+        # Explicit reset_threshold = 1.0 restores the bounded restart behaviour.
+        vise_bounded = vise_method(; reset_threshold = 1.0)
+        int_bounded = GeometricIntegrator(prob, vise_bounded)
+        x_b = GeometricIntegratorsBase.nlsolution(int_bounded)
+        int_x_b = GeometricIntegratorsBase.cache(int_bounded).int_x
+        start_b(t) = (
+            GeometricIntegratorsBase.initial_guess!(state(t), nothing, params, int_bounded);
+            x_b[1:S])
+        for (t, previous, expected) in ((0.2, near, near), (0.2, far, w₀), (0.1, near, w₀))
+            int_x_b .= previous
+            @test start_b(t) == expected
+        end
+    end
+
+    @testset "extrapolation_substep and validation" begin
+        prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
+            timespan = (0.0, 0.5), timestep = 0.1, parameters = params)
+        sol, _, _ = integrate(prob, vise_method(; extrapolation_substep = 2))
+        qref = HarmonicOscillator.exact_solution_q(
+            0.5, 0.5, 0.0, 0.0, HarmonicOscillator.default_parameters(Float64))
+        @test abs(sol.q[end][1] - qref) < 1e-12
+        @test_throws r"^ArgumentError: VISE: extrapolation_substep must be at least 1, got 0$" vise_method(;
+            extrapolation_substep = 0)
+        @test_throws r"^ArgumentError: VISE: reset_threshold must be non-negative \(or Inf\), got -1\.0$" vise_method(;
+            reset_threshold = -1.0)
+        @test_throws r"^ArgumentError: VISE: reset_threshold must be non-negative \(or Inf\), got NaN$" vise_method(;
+            reset_threshold = NaN)
     end
 
     # the default solver: GeometricSolvers' `Newton` with the rank-revealing step of the network

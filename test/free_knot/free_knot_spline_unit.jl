@@ -193,4 +193,36 @@ end
         τ, c = knots_and_weights(nlsolution(int), 4, 2)
         @test live(τ, c)
     end
+
+    @testset "negative step and time reversibility, S = 4" begin
+        params = HarmonicOscillator.default_parameters()
+        h = 0.5
+        prob_fwd = HarmonicOscillator.lodeproblem([0.5], [0.0];
+            timespan = (0.0, h), timestep = h, parameters = params)
+        sol_fwd = integrate(prob_fwd, FreeKnotSpline(4))
+        q1, p1 = collect(sol_fwd.q[end]), collect(sol_fwd.p[end])
+
+        prob_bwd = HarmonicOscillator.lodeproblem(q1, p1;
+            timespan = (h, 0.0), timestep = -h, parameters = params)
+        sol_bwd = integrate(prob_bwd, FreeKnotSpline(4))
+        @test abs(sol_bwd.q[end][1] - 0.5) < 1e-12
+        @test abs(sol_bwd.p[end][1] - 0.0) < 1e-12
+
+        # Nonlinear pendulum forward + backward round-trip
+        k = 0.5
+        ϑ(p, t, q, v, pms) = (p .= v)
+        f(f, t, q, v, pms) = (f .= -pms.k .* sin.(q))
+        ω(ω, t, q, v, pms) = (ω .= 0)
+        l(t, q, v, pms) = v[1]^2 / 2 + pms.k * cos(q[1])
+        v̄(v, t, q, p, pms) = (v .= p)
+        pend_fwd = LODEProblem(ϑ, f, ω, l, (0.0, h), h, [1.0], [0.2];
+            v̄ = v̄, parameters = (k = k,))
+        psol_fwd = integrate(pend_fwd, FreeKnotSpline(4))
+        pq1, pp1 = collect(psol_fwd.q[end]), collect(psol_fwd.p[end])
+        pend_bwd = LODEProblem(ϑ, f, ω, l, (h, 0.0), -h, pq1, pp1;
+            v̄ = v̄, parameters = (k = k,))
+        psol_bwd = integrate(pend_bwd, FreeKnotSpline(4))
+        @test abs(psol_bwd.q[end][1] - 1.0) < 1e-12
+        @test abs(psol_bwd.p[end][1] - 0.2) < 1e-12
+    end
 end

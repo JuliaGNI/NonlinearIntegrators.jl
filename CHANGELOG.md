@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`VISE` parameter continuation and predictor configuration.** `VISE` now accepts
+  `reset_threshold = T(Inf)` (continuing smoothly from the previous step's converged parameters
+  and resetting to `init_w` only on step 1, non-finite parameters, or when Euclidean drift exceeds
+  `reset_threshold`), honors `extrapolation_substep` (default `10`, previously hardcoded to `100`),
+  accepts `extrapolation_integrator` (default `ImplicitMidpoint()`), and detects the first step
+  for both positive and negative timesteps.
 - **Zero-allocation `residual!` hot paths and cached per-step predictors and OGA dictionaries.**
   `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
   in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read
@@ -228,6 +234,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Negative-step action sign in `FreeKnotSpline`.** Stage 3 knot descent now minimises
+  `sign(h) * A`, so backward steps (`h < 0`) minimise the positive-definite action `|h| ∫ L dt`
+  and preserve time-reversibility.
 - **`ShallowNetReversible` and `ShallowNetAutodiffReversible` include the mirror-neuron chain-rule
   terms in `residual!`.** Both integrators enforce `W[2i] = -W[2i-1]` and
   `b[2i] = W[2i-1] + b[2i-1]` in `components!`, so differentiating the discrete action with respect
