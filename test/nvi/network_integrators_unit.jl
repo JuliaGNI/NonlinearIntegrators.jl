@@ -164,7 +164,7 @@ end
     end
 
     @testset "VISE ($T)" for T in TEST_TYPES
-        m = VISE(build_vise_basis(T), gauss(T, 4), [T[0.5, sqrt(T(0.5)), 0]])
+        m = VISE(build_vise_basis(T), gauss(T, 4), T[0.5, sqrt(T(0.5)), 0])
         prob = ho_problem(T)
         @test framework_f_abstol(m, prob) === 8 * eps(T)
         check_defaults(m, prob, framework_f_abstol(m, prob))
