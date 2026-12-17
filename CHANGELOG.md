@@ -231,7 +231,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   solve converges.** The testset `ShallowNetAutodiffReversible symplecticity` in
   `test/nvi/reversible_variational_gradient.jl` runs one step of `PerturbedPendulum` with `S = 4`
   and Gauss 2 (`silu` at `h = 0.4`, `tanh` at `h = 0.2`), asserts that every Newton solve ends
-  `Success`, and checks `|det J − 1|` of the one-step map, the defect of a symplectic map in one
+  `Success`, and checks `|det J − 1|` of the one-step map, its symplecticity defect in one
   degree of freedom. `J` is a central difference with step `ε = 1e-4`. The bound is
   `e Σ|Jᵢⱼ| + 6e²`, where `e` is the largest entry of the difference to the central difference
   with step `2ε`, an estimate of the error of `J` that includes the solver tolerance and the
