@@ -259,28 +259,161 @@ default_iguess(::NetworkIntegratorMethod) = GeometricIntegratorsBase.NoInitialGu
 # Shared abstract cache type — concrete caches subtype this instead of IODEIntegratorCache directly.
 abstract type NetworkIntegratorCache{ST} <: IODEIntegratorCache{ST} end
 
+# Parameter layout of one shallow-network dimension, used by `_eval_eqset!` on the out-of-place
+# fallback path.
+const ShallowNetLayout = typeof(NeuralNetworkParameters.parameterlayout(NetworkParameters((
+    L1 = (W = zeros(0, 0), b = zeros(0)),
+    L2 = (W = zeros(0, 0),)))))
+
+# Evaluate a `SymbolicNeuralNetworks` equation set in place into a flat parameter buffer.
+# The default `InPlaceBatchedFunction` kernel writes directly into `out` with zero heap
+# allocations; `inplace = false` bases fall back to out-of-place evaluation plus `flatten!`.
+@inline function _eval_eqset!(out::AbstractVector,
+        fn::SymbolicNeuralNetworks.EquationSetFunction{
+            1, <:SymbolicNeuralNetworks.InPlaceBatchedFunction},
+        tmat::AbstractMatrix, psd, layout)
+    fn.f.kernel!(out, tmat, psd, 1)
+    return out
+end
+
+@inline function _eval_eqset!(out::AbstractVector, fn, tmat::AbstractMatrix, psd, layout)
+    g = fn(vec(tmat), psd)
+    NeuralNetworkParameters.flatten!(out, g, layout)
+    return out
+end
+
+"""
+    SubStepPredictor{INT, SS}
+
+Pre-allocated sub-step integrator and `SolutionStep` reused across time steps by
+`IntegratorExtrapolation` and `VISE` to produce the initial trajectory prediction without
+per-step integrator or solution allocation.
+"""
+struct SubStepPredictor{INT, SS}
+    int::INT
+    solstep::SS
+    substeps::Int
+end
+
+function build_substep_predictor(
+        problem::AbstractProblemIODE, submethod, N::Int)
+    h = timestep(problem)
+    ics = initial_conditions(problem)
+    sub_prob = similar(problem, [zero(h), h], h / N,
+        (q = StateVariable(copy(ics.q)), p = StateVariable(copy(ics.p))))
+    sub_int = GeometricIntegrator(sub_prob, submethod;
+        solver = GeometricSolvers.Newton(), max_iterations = 1000,
+        initialguess = GeometricIntegratorsBase.NoInitialGuess())
+    sub_ss = GeometricIntegratorsBase.solutionstep(sub_int, GeometricSolution(sub_prob)[0])
+    return SubStepPredictor(sub_int, sub_ss, N)
+end
+
+@inline function _reset_state_var!(dst, src)
+    copyto!(dst, src)
+    hasproperty(dst, :error) && fill!(dst.error, zero(eltype(dst)))
+    return dst
+end
+
+function run_substep_predictor!(
+        labels::Union{Nothing, AbstractMatrix}, q_end::AbstractVector,
+        p_end::AbstractVector, pred::SubStepPredictor, t0, q0, p0, h)
+    N = pred.substeps
+    dt_sub = h / N
+    sub_int = pred.int
+    sub_ss = pred.solstep
+
+    c0 = GeometricIntegratorsBase.current(sub_ss)
+    c0.t = t0
+    _reset_state_var!(c0.q, q0)
+    _reset_state_var!(c0.p, p0)
+
+    if labels !== nothing
+        @inbounds for k in eachindex(q0)
+            labels[1, k] = q0[k]
+        end
+    end
+
+    for i in 1:N
+        GeometricIntegratorsBase.reset!(sub_ss, dt_sub)
+        s = GeometricIntegratorsBase.current(sub_ss)
+        h_ss = GeometricIntegratorsBase.history(sub_ss)
+        p_ss = GeometricIntegratorsBase.parameters(sub_ss)
+        GeometricIntegratorsBase.initial_guess!(s, h_ss, p_ss, sub_int)
+        GeometricIntegratorsBase.integrate_step!(s, h_ss, p_ss, sub_int)
+        if labels !== nothing
+            @inbounds for k in eachindex(q0)
+                labels[i + 1, k] = s.q[k]
+            end
+        end
+    end
+
+    c = GeometricIntegratorsBase.current(sub_ss)
+    copyto!(q_end, c.q)
+    copyto!(p_end, c.p)
+    return nothing
+end
+
+function build_oga_cache(method::ShallowNetMethod, ::Type{ST}, symmetry::OGASymmetry;
+        modulated::Bool = false) where {ST}
+    method.initial_guess_method isa OGA || return nothing
+    nodes = vec(ST.(method.network_inputs))
+    quad_weights = simpson_quadrature(extrapolation_substep(method), ST)
+    mod = modulated ? nodes .* (one(ST) .- nodes) : nothing
+    return OGACache(method.initial_guess_method, method.basis.activation,
+        nodes, quad_weights, nbasis(method);
+        bias_interval = method.bias_interval,
+        dict_amount = method.dict_amount,
+        modulation = mod,
+        symmetry = symmetry)
+end
+
+"""
+    CacheToken
+
+Identity-hashed mutable token owned by each integrator cache instance. Used as the key in
+the module-level `WeakKeyDict` tables that hold the lazily built sub-step predictor and OGA
+dictionary cache so those auxiliary objects do not enter the cache type (avoiding
+`ForwardDiff.Dual` types from the sub-integrator's solver appearing inside the outer
+integrator's parameter type) and are garbage-collected together with the cache.
+"""
+mutable struct CacheToken end
+
+const _PREDICTOR_LOCK = ReentrantLock()
+const _PREDICTOR_CACHE = WeakKeyDict{CacheToken, Any}()
+
+const _OGA_LOCK = ReentrantLock()
+const _OGA_CACHE = WeakKeyDict{CacheToken, Any}()
+
+function _get_substep_predictor(
+        token::CacheToken, problem::AbstractProblemIODE, submethod, N::Int)
+    pred = @lock _PREDICTOR_LOCK get(_PREDICTOR_CACHE, token, nothing)
+    if pred === nothing
+        pred = build_substep_predictor(problem, submethod, N)
+        @lock _PREDICTOR_LOCK (_PREDICTOR_CACHE[token] = pred)
+    end
+    return pred
+end
+
+function _get_oga_cache(token::CacheToken, method::ShallowNetMethod, ::Type{ST},
+        symmetry::OGASymmetry; modulated::Bool = false) where {ST}
+    oc = @lock _OGA_LOCK get(_OGA_CACHE, token, nothing)
+    if oc === nothing
+        oc = build_oga_cache(method, ST, symmetry; modulated = modulated)
+        @lock _OGA_LOCK (_OGA_CACHE[token] = oc)
+    end
+    return oc::OGACache{ST}
+end
+
 # ---- the two shallow-net caches ---------------------------------------------
 #
-# Four caches used to be declared, one per shallow-net integrator, and within each pair they
-# were byte-identical apart from the struct name and *one* line — the length of the unknown
-# vector `x`:
-#
-#   ShallowNet                   D*(3S+1)   ShallowNetReversible          D*(2S+1)
-#   ShallowNetAutodiff           D*(3S+1)   ShallowNetAutodiffReversible  D*(2S+1)
-#
-# (The reversible variants store only the `S/2` independent hidden parameters, their mirror
-# images being determined.) That is ~86 lines duplicated twice. The count is a constructor
-# argument here, `nx` — the number of unknowns *per dimension* — so each integrator states its
-# own layout in one place, next to the `components!` that reads it.
-#
-# The pair split is real, not cosmetic: the symbolic integrators evaluate `basis.dqdθ`/`dvdθ`
-# and need `r₀`/`r₁`/`m`/`a` plus the four `dqd*`/`dvd*` node arrays, while the autodiff ones
-# differentiate a flat parameter vector and need `ps_vec` and the two gradient buffers instead.
+# `nx` is the number of unknowns per dimension: `3S + 1` for `ShallowNet` and
+# `ShallowNetAutodiff`, `2S + 1` for `ShallowNetReversible` and
+# `ShallowNetAutodiffReversible`.
 
 """
     SymbolicShallowNetCache{ST}(ics, nx, S, R, N; record_grid_points = 41)
 
-Cache for the shallow-net integrators that evaluate the *symbolically compiled* derivatives of
+Cache for the shallow-net integrators that evaluate the symbolically compiled derivatives of
 their basis: [`ShallowNet`](@ref) and [`ShallowNetReversible`](@ref).
 
 `nx` is the number of unknowns per dimension.
@@ -305,11 +438,11 @@ struct SymbolicShallowNetCache{ST} <: NetworkIntegratorCache{ST}
     ps::Vector{@NamedTuple{
         L1::@NamedTuple{W::Matrix{ST}, b::Vector{ST}}, L2::@NamedTuple{W::Matrix{ST}}}}
 
-    # One-element input buffer for the network / derivative kernels, which take a *vector* of
-    # evaluation points. Every call site used to write the literal `[quad_nodes[j]]`,
-    # `[zero(ST)]` or `[one(ST)]`, allocating a fresh vector per quadrature node per dimension
-    # on every Newton residual and every Jacobian column.
-    tbuf::Vector{ST}
+    # 1×1 evaluation point buffer, flat gradient output buffer, and parameter layout for
+    # in-place evaluation of the compiled `dqdθ` and `dvdθ` kernels.
+    tmat::Matrix{ST}
+    gbuf::Vector{ST}
+    layout::ShallowNetLayout
 
     r₀::Matrix{ST}
     r₁::Matrix{ST}
@@ -328,6 +461,8 @@ struct SymbolicShallowNetCache{ST} <: NetworkIntegratorCache{ST}
 
     stage_values::Matrix{ST}
     network_labels::Matrix{ST}
+
+    token::CacheToken
 
     function SymbolicShallowNetCache{ST}(ics, nx::Int, S::Int, R::Int, N::Int;
             record_grid_points::Int = 41) where {ST}
@@ -352,7 +487,9 @@ struct SymbolicShallowNetCache{ST} <: NetworkIntegratorCache{ST}
         ps = [(L1 = (W = zeros(ST, S, 1), b = zeros(ST, S)), L2 = (W = zeros(ST, 1, S),))
               for _ in 1:D]
 
-        tbuf = zeros(ST, 1)
+        tmat = zeros(ST, 1, 1)
+        gbuf = zeros(ST, 3 * S)
+        layout = NeuralNetworkParameters.parameterlayout(NetworkParameters(ps[1]))
 
         r₀ = zeros(ST, S, D)
         r₁ = zeros(ST, S, D)
@@ -372,17 +509,18 @@ struct SymbolicShallowNetCache{ST} <: NetworkIntegratorCache{ST}
         stage_values = zeros(ST, record_grid_points, D)
         network_labels = zeros(ST, N + 1, D)
 
-        new(x, q̄, p̄, q̃, p̃, ṽ, f̃, X, Q, P, V, F, ps, tbuf, r₀, r₁, m, a,
-            dqdWc, dqdbc, dvdWc, dvdbc, dqdWr₁, dqdWr₀, dqdbr₁, dqdbr₀,
-            stage_values, network_labels)
+        new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, X, Q, P, V, F, ps, tmat, gbuf, layout,
+            r₀, r₁, m, a, dqdWc, dqdbc, dvdWc, dvdbc, dqdWr₁, dqdWr₀, dqdbr₁, dqdbr₀,
+            stage_values, network_labels, CacheToken())
     end
 end
 
 """
     AutodiffShallowNetCache{ST}(ics, nx, S, R, N; record_grid_points = 41)
 
-Cache for the shallow-net integrators that differentiate a hand-written ansatz with
-`ForwardDiff`: [`ShallowNetAutodiff`](@ref) and [`ShallowNetAutodiffReversible`](@ref).
+Cache for the shallow-net integrators that differentiate the endpoint-interpolating
+shallow-network ansatz: [`ShallowNetAutodiff`](@ref) and
+[`ShallowNetAutodiffReversible`](@ref).
 
 `nx` is the number of unknowns per dimension.
 """
@@ -397,10 +535,6 @@ struct AutodiffShallowNetCache{ST} <: NetworkIntegratorCache{ST}
     ṽ::Vector{ST}
     f̃::Vector{ST}
 
-    # No `X` here, unlike `SymbolicShallowNetCache`. The symbolic pair writes the last-layer
-    # weights into `X` and reads them back in `residual!` against `m`/`a`/`r₀`/`r₁`; the
-    # autodiff pair goes through `ps_vec` instead and never touches it, so the field was `D`
-    # vectors of length `S` allocated per cache and read nowhere — the same thing `s̃` was.
     Q::Vector{Vector{ST}}
     P::Vector{Vector{ST}}
     V::Vector{Vector{ST}}
@@ -409,10 +543,8 @@ struct AutodiffShallowNetCache{ST} <: NetworkIntegratorCache{ST}
     ps::Vector{@NamedTuple{
         L1::@NamedTuple{W::Matrix{ST}, b::Vector{ST}}, L2::@NamedTuple{W::Matrix{ST}}}}
 
-    # Flat [W2 | W1 | b1] view of one dimension's parameters, which is the layout the
-    # hand-written ansatz and its ForwardDiff gradients take, plus the two gradient buffers the
-    # in-place `∂…!` entry points write into. `components!` used to allocate all three per
-    # quadrature node per dimension.
+    # Flat `[W2 | W1 | b1]` buffer of one dimension's parameters and the two gradient buffers
+    # filled in place by `∂NN_ansatz_∂params!` and `∂VNN_ansatz_∂params!`.
     ps_vec::Vector{ST}
     g_buf::Vector{ST}
     gv_buf::Vector{ST}
@@ -426,6 +558,8 @@ struct AutodiffShallowNetCache{ST} <: NetworkIntegratorCache{ST}
 
     stage_values::Matrix{ST}
     network_labels::Matrix{ST}
+
+    token::CacheToken
 
     function AutodiffShallowNetCache{ST}(ics, nx::Int, S::Int, R::Int, N::Int;
             record_grid_points::Int = 41) where {ST}
@@ -463,9 +597,9 @@ struct AutodiffShallowNetCache{ST} <: NetworkIntegratorCache{ST}
         stage_values = zeros(ST, record_grid_points, D)
         network_labels = zeros(ST, N + 1, D)
 
-        new(x, q̄, p̄, q̃, p̃, ṽ, f̃, Q, P, V, F, ps, ps_vec, g_buf, gv_buf,
+        new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, Q, P, V, F, ps, ps_vec, g_buf, gv_buf,
             dqdW2c, dvdW2c, dqdW1c, dvdW1c, dqdbc, dvdbc,
-            stage_values, network_labels)
+            stage_values, network_labels, CacheToken())
     end
 end
 
@@ -489,25 +623,21 @@ end
 function initial_trajectory!(
         sol, history, params, int::GeometricIntegrator{<:NetworkIntegratorMethod},
         ::IntegratorExtrapolation)
-    local N = extrapolation_substep(method(int))
-    local D = length(cache(int).q̃)
+    local C = cache(int)
+    local D = length(C.q̃)
     local h = timestep(int)
     local S = nbasis(method(int))
     local x = nlsolution(int)
 
-    tem_ode = similar(int.problem, [zero(h), h], h / N,
-        (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    local integrator = default_iguess_integrator(method(int))
-    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
-        max_iterations = 1000)
-
+    pred = _get_substep_predictor(
+        C.token, int.problem, default_iguess_integrator(method(int)),
+        extrapolation_substep(method(int)))
+    run_substep_predictor!(
+        C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D
-        cache(int).network_labels[:, k] = tem_sol.q[:, k]
-        cache(int).q̃[k] = tem_sol.q[:, k][end]
-        cache(int).p̃[k] = tem_sol.p[:, k][end]
-        x[D * S + k] = cache(int).p̃[k]
+        x[D * S + k] = C.p̃[k]
     end
+    return nothing
 end
 
 # Unified HermiteExtrapolation initial_trajectory! (shallow-net template).

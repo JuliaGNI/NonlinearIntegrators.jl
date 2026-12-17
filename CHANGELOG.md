@@ -40,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Zero-allocation `residual!` hot paths and cached per-step predictors and OGA dictionaries.**
+  `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
+  in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read
+  linear-output-layer activations (`r₀`, `r₁`, `m`, and `DenseNet`'s `Q`/`V`/`q`/`q0`) from the
+  trailing output-weight derivative block, bringing `residual!` to `0 B` per call.
+  `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` now evaluate `∂NN_ansatz_∂params!` and
+  `∂VNN_ansatz_∂params!` with the closed-form scalar chain rule (using `ForwardDiff.derivative`
+  only for `σ'` and `σ''`), eliminating the per-node `ForwardDiff.GradientConfig` allocations and
+  bringing `residual!` to `0 B`. `IntegratorExtrapolation` and `VISE` now reuse a lazily cached
+  sub-step `GeometricIntegrator` and `SolutionStep`, shallow-network `initial_params!` reuses a
+  lazily cached `OGACache` (precomputed dictionary matrix, row norms, and scratch buffers), and
+  `scaled_lstsq` uses `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations.
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
   the first registered release whose `SparseArrays` is a weak dependency with the extension
   `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships; 1.11.1 also keeps

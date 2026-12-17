@@ -129,6 +129,7 @@ struct VISECache{ST, R} <: IODEIntegratorCache{ST}
     dqdθ₁::Matrix{ST}
 
     stage_values::Matrix{ST}
+    token::CacheToken
 
     function VISECache{ST, R}(D::Int, S::Int, ics; record_grid_points::Int = 41) where {
             ST, R}
@@ -163,7 +164,7 @@ struct VISECache{ST, R} <: IODEIntegratorCache{ST}
         stage_values = zeros(ST, record_grid_points, D)
 
         new{ST, R}(x, int_x, q̄, p̄, q̃, p̃, ṽ, f̃, q₀, Q, P, V, F, dqdθc, dvdθc,
-            dqdθ₀, dqdθ₁, stage_values)
+            dqdθ₀, dqdθ₁, stage_values, CacheToken())
     end
 end
 
@@ -193,35 +194,30 @@ function GeometricIntegratorsBase.reset!(cache::VISECache, t, q, p)
 end
 
 function GeometricIntegratorsBase.initial_guess!(sol, history, params, int::GeometricIntegrator{<:VISE})
+    local C = cache(int)
     local S = method(int).basis.S
-    local D = length(cache(int).q̃)
+    local D = length(C.q̃)
     local x = nlsolution(int)
-    local integrator = default_iguess_integrator(method(int))
     local h = timestep(int)
     local problem = int.problem
     local w₀ = method(int).init_w
     # `sol.t == h` was exact floating-point equality against accumulated time, standing in for
     # "this is the first step". Compare against the problem's own initial time with a tolerance.
     local isfirststep = sol.t ≤ initialtime(problem) + h * (1 + sqrt(eps(typeof(h))))
-    if isfirststep || LinearAlgebra.norm(cache(int).int_x .- w₀) > 1.0
+    if isfirststep || LinearAlgebra.norm(C.int_x .- w₀) > 1.0
         copyto!(view(x, 1:S), w₀)
     else
-        copyto!(view(x, 1:S), cache(int).int_x)
+        copyto!(view(x, 1:S), C.int_x)
     end
-    # `@debug`, not `println`: this ran unconditionally on every time step (VISE has no
-    # `show_status` field to gate it) and the interpolation allocated a copy of `x[1:S]`.
     @debug "VISE initial guess" t=sol.t x_init=view(x, 1:S)
 
-    tem_ode = similar(problem, [zero(h), h], h / 100,
-        (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
-        max_iterations = 1000)
-
+    pred = _get_substep_predictor(
+        C.token, problem, default_iguess_integrator(method(int)), 100)
+    run_substep_predictor!(nothing, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D
-        cache(int).p̃[k] = tem_sol.p[:, k][end]
-        x[S + k] = cache(int).p̃[k]
+        x[S + k] = C.p̃[k]
     end
+    return nothing
 end
 
 function GeometricIntegratorsBase.components!(

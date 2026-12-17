@@ -101,99 +101,160 @@ function _ansatz_target(labels, nodes::AbstractVector{T}, q_begin, q_end) where 
     return labels .- ((one(T) .- nodes) .* q_begin .+ nodes .* q_end)
 end
 
-function _oga_status(results, show_status)
-    show_status && for (d, r) in enumerate(results)
+function _oga_status_dim(d::Int, r::OGAResult, show_status::Bool)
+    show_status &&
         println("OGA dimension $d: $(r.neurons) neurons, weighted residual $(r.residual)" *
                 (r.rejected > 0 ?
                  ", $(r.rejected) atom(s) rejected for adding no new direction" : ""))
+end
+
+function _oga_status(results, show_status)
+    show_status && for (d, r) in enumerate(results)
+        _oga_status_dim(d, r, true)
     end
+end
+
+function _store_params_dim!(ps_d, r::OGAResult)
+    ps_d[1].W[:] .= r.W
+    ps_d[1].b[:] .= r.b
+    ps_d[2].W[:] .= r.c
+    return nothing
+end
+
+function _store_full_dim!(x, r::OGAResult, d::Int, D::Int, S::Int)
+    @inbounds for i in 1:S
+        x[D * (i - 1) + d] = r.c[i]
+        x[D * (S + 1) + D * (i - 1) + d] = r.W[i]
+        x[D * (S + 1 + S) + D * (i - 1) + d] = r.b[i]
+    end
+    return nothing
+end
+
+function _store_symmetric_dim!(x, r::OGAResult, d::Int, D::Int, S::Int)
+    half = S ÷ 2
+    @inbounds for i in 1:S
+        x[D * (i - 1) + d] = r.c[i]
+    end
+    @inbounds for i in 1:half
+        x[D * (S + 1) + D * (i - 1) + d] = r.W[2i - 1]
+        x[D * (S + 1 + half) + D * (i - 1) + d] = r.b[2i - 1]
+    end
+    return nothing
 end
 
 # ---- ShallowNet -------------------------------------------------
 
 function initial_params!(int::GeometricIntegrator{<:ShallowNet}, oga::OGA, sol)
-    local D = length(cache(int).q̃)
+    local C = cache(int)
+    local D = length(C.q̃)
     local S = nbasis(method(int))
     local x = nlsolution(int)
     local T = eltype(x)
-    local labels = cache(int).network_labels'
+    local nl = C.network_labels
 
-    targets = [T.(labels[d, :]) for d in 1:D]
-    results = oga_seed(int, oga, NoSymmetry(), targets, nothing)
-
-    _store_params!(cache(int).ps, results)
-    _store_full!(x, results, D, S)
+    oc = _get_oga_cache(C.token, method(int), T, NoSymmetry())
+    σ = method(int).basis.activation
+    target = oc.target
+    show_st = method(int).show_status
+    for d in 1:D
+        @inbounds for j in eachindex(target)
+            target[j] = T(nl[j, d])
+        end
+        r = oga_fit!(oc, oga, σ, target; symmetry = NoSymmetry())
+        _store_params_dim!(C.ps[d], r)
+        _store_full_dim!(x, r, d, D, S)
+        _oga_status_dim(d, r, show_st)
+    end
     # `x[D*S+d]` is the momentum, set by `initial_trajectory!` — deliberately untouched.
     @debug "Initial guess for DOF from OGA " x
-    _oga_status(results, method(int).show_status)
     return nothing
 end
 
 # ---- ShallowNetAutodiff -----------------------------------------------------------
 
 function initial_params!(int::GeometricIntegrator{<:ShallowNetAutodiff}, oga::OGA, sol)
-    local D = length(cache(int).q̃)
+    local C = cache(int)
+    local D = length(C.q̃)
     local S = nbasis(method(int))
     local x = nlsolution(int)
     local T = eltype(x)
-    local nodes = vec(T.(method(int).network_inputs))
-    local labels = cache(int).network_labels'
+    local nl = C.network_labels
 
-    # The endpoint estimate comes from the last label, i.e. from the initial-trajectory
-    # integrator, rather than from `cache(int).q̃`.
-    targets = [_ansatz_target(T.(labels[d, :]), nodes, T(sol.q[d]), T(labels[d, end]))
-               for d in 1:D]
-    results = oga_seed(int, oga, NoSymmetry(), targets, _ansatz_modulation(nodes))
-
-    _store_params!(cache(int).ps, results)
-    _store_full!(x, results, D, S)
+    oc = _get_oga_cache(C.token, method(int), T, NoSymmetry(); modulated = true)
+    σ = method(int).basis.activation
+    nodes = oc.nodes
+    target = oc.target
+    show_st = method(int).show_status
     for d in 1:D
-        x[D * S + d] = cache(int).q̃[d]      # the ansatz's endpoint unknown
+        qb = T(sol.q[d])
+        qe = T(nl[end, d])
+        @inbounds for j in eachindex(target)
+            t = nodes[j]
+            target[j] = T(nl[j, d]) - ((one(T) - t) * qb + t * qe)
+        end
+        r = oga_fit!(oc, oga, σ, target; symmetry = NoSymmetry())
+        _store_params_dim!(C.ps[d], r)
+        _store_full_dim!(x, r, d, D, S)
+        x[D * S + d] = C.q̃[d]
+        _oga_status_dim(d, r, show_st)
     end
-    _oga_status(results, method(int).show_status)
     return nothing
 end
 
 # ---- ShallowNetReversible ----------------------------------------------
 
 function initial_params!(int::GeometricIntegrator{<:ShallowNetReversible}, oga::OGA, sol)
-    local D = length(cache(int).q̃)
+    local C = cache(int)
+    local D = length(C.q̃)
     local S = nbasis(method(int))
     local x = nlsolution(int)
     local T = eltype(x)
-    local labels = cache(int).network_labels'
+    local nl = C.network_labels
 
-    targets = [T.(labels[d, :]) for d in 1:D]
-    results = oga_seed(int, oga, MirrorPairs(), targets, nothing)
-
-    _store_params!(cache(int).ps, results)
-    _store_symmetric!(x, results, D, S)
-    # `x[D*S+d]` is the momentum, set by `initial_trajectory!`.
-    _oga_status(results, method(int).show_status)
+    oc = _get_oga_cache(C.token, method(int), T, MirrorPairs())
+    σ = method(int).basis.activation
+    target = oc.target
+    show_st = method(int).show_status
+    for d in 1:D
+        @inbounds for j in eachindex(target)
+            target[j] = T(nl[j, d])
+        end
+        r = oga_fit!(oc, oga, σ, target; symmetry = MirrorPairs())
+        _store_params_dim!(C.ps[d], r)
+        _store_symmetric_dim!(x, r, d, D, S)
+        _oga_status_dim(d, r, show_st)
+    end
     return nothing
 end
 
 # ---- ShallowNetAutodiffReversible ----------------------------------------------
 
 function initial_params!(int::GeometricIntegrator{<:ShallowNetAutodiffReversible}, oga::OGA, sol)
-    local D = length(cache(int).q̃)
+    local C = cache(int)
+    local D = length(C.q̃)
     local S = nbasis(method(int))
     local x = nlsolution(int)
     local T = eltype(x)
-    local nodes = vec(T.(method(int).network_inputs))
-    local labels = cache(int).network_labels'
-    local q̃ = cache(int).q̃
+    local nl = C.network_labels
+    local q̃ = C.q̃
 
-    # Unlike `ShallowNetAutodiff`, the endpoint of the linear part is the cache's endpoint
-    # estimate rather than the last label.
-    targets = [_ansatz_target(T.(labels[d, :]), nodes, T(sol.q[d]), T(q̃[d])) for d in 1:D]
-    results = oga_seed(int, oga, SharedMirrorPairs(), targets, _ansatz_modulation(nodes))
-
-    _store_params!(cache(int).ps, results)
-    _store_symmetric!(x, results, D, S)
+    oc = _get_oga_cache(C.token, method(int), T, SharedMirrorPairs(); modulated = true)
+    σ = method(int).basis.activation
+    nodes = oc.nodes
+    target = oc.target
+    show_st = method(int).show_status
     for d in 1:D
+        qb = T(sol.q[d])
+        qe = T(q̃[d])
+        @inbounds for j in eachindex(target)
+            t = nodes[j]
+            target[j] = T(nl[j, d]) - ((one(T) - t) * qb + t * qe)
+        end
+        r = oga_fit!(oc, oga, σ, target; symmetry = SharedMirrorPairs())
+        _store_params_dim!(C.ps[d], r)
+        _store_symmetric_dim!(x, r, d, D, S)
         x[D * S + d] = q̃[d]
+        _oga_status_dim(d, r, show_st)
     end
-    _oga_status(results, method(int).show_status)
     return nothing
 end

@@ -87,10 +87,10 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
     ps::Vector{@NamedTuple{L1::@NamedTuple{W::Matrix{ST}, b::Vector{ST}},
         L2::@NamedTuple{W::Matrix{ST}, b::Vector{ST}},
         L3::@NamedTuple{W::Matrix{ST}}}}
-    # The layout of `NetworkParameters(ps[d])` for every `d`, and of the gradients that `dqdθ` and
-    # `dvdθ` return, which are `NetworkParameters` of the same type. `components!` flattens the
-    # gradients with it.
+    # The layout of `NetworkParameters(ps[d])` for every `d`, used by `_eval_eqset!` on the
+    # out-of-place fallback path.
     layout::DenseNetLayout
+    tmat::Matrix{ST}
 
     g0_params::Matrix{ST}
     g1_params::Matrix{ST}
@@ -100,6 +100,8 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
 
     stage_values::Matrix{ST}
     network_labels::Matrix{ST}
+
+    token::CacheToken
 
     function DenseNetCache{ST}(ics, S₁::Int, S::Int, NP::Int, R::Int, N::Int;
             record_grid_points::Int = 41) where {ST}
@@ -129,6 +131,7 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
                   L2 = (W = zeros(ST, S, S₁), b = zeros(ST, S)),
                   L3 = (W = zeros(ST, 1, S),)) for k in 1:D]
         layout = NeuralNetworkParameters.parameterlayout(NetworkParameters(ps[1]))
+        tmat = zeros(ST, 1, 1)
 
         g0_params = zeros(ST, NP, D)
         g1_params = zeros(ST, NP, D)
@@ -139,9 +142,9 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
         stage_values = zeros(ST, record_grid_points, D)
         network_labels = zeros(ST, N+1, D)
 
-        return new(x, q̄, p̄, q̃, p̃, ṽ, f̃, q0, X, Q, P, V, F, ps, layout,
+        return new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, q0, X, Q, P, V, F, ps, layout, tmat,
             g0_params, g1_params, dqdθc, dvdθc,
-            stage_values, network_labels)
+            stage_values, network_labels, CacheToken())
     end
 end
 
@@ -236,27 +239,21 @@ end
 
 function initial_trajectory!(sol, history, params, int::GeometricIntegrator{<:DenseNet},
         initial_trajectory_method::IntegratorExtrapolation)
-    local network_labels = cache(int).network_labels
-    local integrator = default_iguess_integrator(method(int))
+    local C = cache(int)
     local h = timestep(int)
-    local extrapolation_substep = method(int).extrapolation_substep
-    local D = length(cache(int).q̃)
-    local problem = int.problem
+    local D = length(C.q̃)
     local x = nlsolution(int)
     local NP = method(int).basis.NP
 
-    tem_ode = similar(problem, [zero(h), h], h / extrapolation_substep,
-        (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
-        max_iterations = 1000)
-
+    pred = _get_substep_predictor(
+        C.token, int.problem, default_iguess_integrator(method(int)),
+        extrapolation_substep(method(int)))
+    run_substep_predictor!(
+        C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D
-        network_labels[:, k] = tem_sol.q[:, k]#[1].s
-        cache(int).q̃[k] = tem_sol.q[:, k][end]
-        cache(int).p̃[k] = tem_sol.p[:, k][end]
-        x[D * NP + k] = cache(int).p̃[k]
+        x[D * NP + k] = C.p̃[k]
     end
+    return nothing
 end
 
 function initial_params!(int::GeometricIntegrator{<:DenseNet}, InitialParams::TrainingMethod, sol)
@@ -447,9 +444,9 @@ function GeometricIntegratorsBase.components!(
     local Q = cache(int, ST).Q
     local V = cache(int, ST).V
 
-    local NN = method(int).basis.NN
     local ps = cache(int, ST).ps
     local layout = cache(int, ST).layout
+    local tmat = cache(int, ST).tmat
 
     local g0_params = cache(int, ST).g0_params
     local g1_params = cache(int, ST).g1_params
@@ -458,7 +455,6 @@ function GeometricIntegratorsBase.components!(
 
     local DVDθ = method(int).basis.dvdθ
     local DQDθ = method(int).basis.dqdθ
-    local V_func = method(int).basis.V_func
 
     # copy x to X and bias
     for i in 1:S
@@ -477,48 +473,54 @@ function GeometricIntegratorsBase.components!(
         densenet_unpack!(ps[d], x, d, S₁, S, NP)
     end
 
-    # compute coefficients
+    # Evaluate parameter gradients in place directly into the cache slices.
     for d in 1:D
-        # intermidiate_ps = (L1 = ps[d].L1, L2 = ps[d].L2)
-        # r₀[:,d] = AbstractNeuralNetworks.Chain(NN.layers[1:end-1]...)([0.0],intermidiate_ps)
-        # r₁[:,d] = AbstractNeuralNetworks.Chain(NN.layers[1:end-1]...)([1.0],intermidiate_ps)
-        # for i in 1:S
-        g0 = DQDθ([zero(ST)], NetworkParameters(ps[d]))
-        NeuralNetworkParameters.flatten!(view(g0_params, :, d), g0, layout)
+        psd = NetworkParameters(ps[d])
 
-        g1 = DQDθ([one(ST)], NetworkParameters(ps[d]))
-        NeuralNetworkParameters.flatten!(view(g1_params, :, d), g1, layout)
+        tmat[1] = zero(ST)
+        _eval_eqset!(view(g0_params, :, d), DQDθ, tmat, psd, layout)
+
+        tmat[1] = one(ST)
+        _eval_eqset!(view(g1_params, :, d), DQDθ, tmat, psd, layout)
 
         for j in eachindex(quad_nodes)
-            g = DQDθ([quad_nodes[j]], NetworkParameters(ps[d]))
-            NeuralNetworkParameters.flatten!(view(dqdθc, j, :, d), g, layout)
-
-            gv = DVDθ([quad_nodes[j]], NetworkParameters(ps[d]))
-            NeuralNetworkParameters.flatten!(view(dvdθc, j, :, d), gv, layout)
+            tmat[1] = quad_nodes[j]
+            _eval_eqset!(view(dqdθc, j, :, d), DQDθ, tmat, psd, layout)
+            _eval_eqset!(view(dvdθc, j, :, d), DVDθ, tmat, psd, layout)
         end
     end
 
-    # compute Q q at quaadurature points
+    # `L3` is linear with no bias (`Dense(S, 1, identity, use_bias = false)`), so `q` and
+    # `h * v` equal the inner product of `L3.W` with the trailing `S`-entry `L3.W` gradient
+    # block in `dqdθc`/`dvdθc`/`g0_params`/`g1_params`.
+    local l3_off = NP - S
+    local h = timestep(int)
     for i in eachindex(Q)
         for d in eachindex(Q[i])
-            Q[i][d] = NN([quad_nodes[i]], NetworkParameters(ps[d]))[1]
+            w3 = ps[d].L3.W
+            yq = zero(ST)
+            yv = zero(ST)
+            @inbounds for s in 1:S
+                w = w3[1, s]
+                yq += w * dqdθc[i, l3_off + s, d]
+                yv += w * dvdθc[i, l3_off + s, d]
+            end
+            Q[i][d] = yq
+            V[i][d] = yv / h
         end
     end
 
-    # compute q[t_{n+1}]
     for d in eachindex(q)
-        q[d] = NN([one(ST)], NetworkParameters(ps[d]))[1]
-    end
-
-    for d in eachindex(q)
-        q0[d] = NN([zero(ST)], NetworkParameters(ps[d]))[1]
-    end
-
-    # compute V volicity at quadrature points
-    for i in eachindex(V)
-        for d in eachindex(V[i])
-            V[i][d] = V_func([quad_nodes[i]], NetworkParameters(ps[d]))[1] / timestep(int)
+        w3 = ps[d].L3.W
+        yq1 = zero(ST)
+        yq0 = zero(ST)
+        @inbounds for s in 1:S
+            w = w3[1, s]
+            yq1 += w * g1_params[l3_off + s, d]
+            yq0 += w * g0_params[l3_off + s, d]
         end
+        q[d] = yq1
+        q0[d] = yq0
     end
 
     # compute P=ϑ(Q,V) pl/pv and F=f(Q,V) pl/px

@@ -38,44 +38,37 @@ function residual_probe(make, ::Type{T}) where {T}
     return (; int, s, params, x, b)
 end
 
-# Measured on Float64, S = 4, R = 8, D = 1 (bytes per `residual!` call), before the audit → after →
-# **re-measured on Julia 1.11.9 against the current stack**, which is what the ceilings below are set
-# from:
+# Measured on Float64, S = 4, R = 8, D = 1 (bytes per `residual!` call):
 #
-#   ShallowNet                     21 344 → 11 424 → 11 424
-#   ShallowNetReversible           26 176 → 11 424 → 11 424
-#   ShallowNetAutodiff            211 968 → 51 584 → 54 656
-#   ShallowNetAutodiffReversible  216 800 → 51 584 → 54 656
+#   ShallowNet                     0
+#   ShallowNetReversible           0
+#   ShallowNetAutodiff             0
+#   ShallowNetAutodiffReversible   0
+#   DenseNet                       0
+#   VISE                           0
 #
-# The two autodiff rows are 3072 bytes dearer than recorded and the two symbolic rows have not moved
-# at all. Both are worth stating rather than quietly re-recording, because the *prediction* was the
-# other way round: `NeuralNetworkParameters` 0.2.2 took `SymbolicNeuralNetworks`' single-sample split
-# from 768 bytes to 560, and the symbolic `residual!` here calls `DQDθ` on a length-one `Vector`, so
-# that is the path it takes — and it moves this figure by nothing. Measured, not assumed.
-#
-# One ceiling per row, on every Julia version. That was not true between `SymbolicNeuralNetworks`
-# 0.6.0 and 0.7.0: the two symbolic rows cost 28 096 bytes on Julia 1.10 there — 1.85× the 15 168 they
-# cost under SNN 0.5, while 1.11 and later stayed at 11 424 either way — and this file carried a
-# 1.10-only ceiling of 42 000 for them. The cause was a `map` over a closure that 1.10 does not always
-# elide, on the walk that splits a generated function's flat result back into the nesting of the
-# parameters. It is fixed in two independent halves and `Project.toml` requires both:
-# `SymbolicNeuralNetworks` 0.7.0 for the batched walk and `NeuralNetworkParameters` 0.2.1 for the
-# un-batched one.
-#
-# **That whole comparison is now history rather than a live concern**, since 1.10 is no longer a
-# supported version here. It is kept because the shape of it recurs: a defect that shows on one Julia
-# version and not another, in a walk two packages away, found from a budget in this file.
+# The 64-byte ceilings catch any stray heap allocation on the Newton hot path while tolerating
+# small runtime variations across Julia builds and platforms.
 const RESIDUAL_ALLOC_BUDGET = Dict(
-    "ShallowNet" => 17_000,
-    "ShallowNetReversible" => 17_000,
-    "ShallowNetAutodiff" => 78_000,
-    "ShallowNetAutodiffReversible" => 78_000
+    "ShallowNet" => 64,
+    "ShallowNetReversible" => 64,
+    "ShallowNetAutodiff" => 64,
+    "ShallowNetAutodiffReversible" => 64,
+    "DenseNet" => 64
+)
+
+# Ceilings on warm `initial_guess!` allocations (bytes per step) with cached OGA dictionaries
+# and cached sub-step predictors (`dict_amount = 400`, `S = 4`, `D = 1`).
+const INITIAL_GUESS_ALLOC_BUDGET = Dict(
+    "ShallowNet" => 16_384,
+    "ShallowNetReversible" => 16_384,
+    "ShallowNetAutodiff" => 16_384,
+    "ShallowNetAutodiffReversible" => 16_384
 )
 
 # The measurement has to happen inside a function taking `p` as an argument, not inline in a
 # `@testset` body. `@testset` wraps its body in a closure, so an inline `@allocated` also
-# measures the boxed access to every captured variable — which inflated ShallowNet from 11 424
-# to 31 411 bytes here and would have made the budget meaningless.
+# measures the boxed access to every captured variable.
 function residual_bytes(p, n = 10)
     residual!(p.b, p.x, p.s, p.params, p.int)                 # compile / first touch
     return (@allocated for _ in 1:n
@@ -83,9 +76,16 @@ function residual_bytes(p, n = 10)
     end) ÷ n
 end
 
+function initial_guess_bytes(p, n = 5)
+    initial_guess!(p.s, nothing, p.params, p.int)             # warm cache + compile
+    return (@allocated for _ in 1:n
+        initial_guess!(p.s, nothing, p.params, p.int)
+    end) ÷ n
+end
+
 @testset "residual! hot path" begin
     for row in NETWORK_INTEGRATORS
-        haskey(RESIDUAL_ALLOC_BUDGET, row.name) || continue   # DenseNet has no pinned budget
+        haskey(RESIDUAL_ALLOC_BUDGET, row.name) || continue
 
         @testset "$(row.name)" begin
             p = residual_probe(row.make, Float64)
@@ -94,6 +94,14 @@ end
                 bytes = residual_bytes(p)
                 @debug "$(row.name) residual! bytes" bytes
                 @test bytes <= RESIDUAL_ALLOC_BUDGET[row.name]
+            end
+
+            if haskey(INITIAL_GUESS_ALLOC_BUDGET, row.name)
+                @testset "cached initial_guess! allocations" begin
+                    ig_bytes = initial_guess_bytes(p)
+                    @debug "$(row.name) initial_guess! bytes" ig_bytes
+                    @test ig_bytes <= INITIAL_GUESS_ALLOC_BUDGET[row.name]
+                end
             end
 
             @testset "inference" begin
@@ -107,6 +115,15 @@ end
                 @test (@inferred residual!(p.b, p.x, p.s, p.params, p.int)) isa Any
             end
         end
+    end
+
+    @testset "VISE" begin
+        p = residual_probe(
+            T -> VISE(build_vise_basis(T), gauss(T, 8), T[-0.5, sqrt(T(0.5)), -T(pi) / 2]),
+            Float64)
+        @test residual_bytes(p) <= 64
+        @test initial_guess_bytes(p) <= 1024
+        @test (@inferred residual!(p.b, p.x, p.s, p.params, p.int)) isa Any
     end
 end
 

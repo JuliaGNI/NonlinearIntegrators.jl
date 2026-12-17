@@ -37,13 +37,15 @@ const KW = (; show_status = false, bias_interval = [-pi, pi], dict_amount = 400)
 
 symbolic_basis() = ShallowNetBasis{Float64}(relu_k(3), 4)
 autodiff_basis() = ShallowNetBasis{Float64}(relu_k(3), 4; symbolic = false)
+densenet_basis() = DenseNetBasis{Float64}(tanh, 3, 3)
 
 const CASES = [
     ("ShallowNet", () -> ShallowNet(symbolic_basis(), QUAD; KW...)),
     ("ShallowNetReversible", () -> ShallowNetReversible(symbolic_basis(), QUAD; KW...)),
     ("ShallowNetAutodiff", () -> ShallowNetAutodiff(autodiff_basis(), QUAD; KW...)),
     ("ShallowNetAutodiffReversible",
-        () -> ShallowNetAutodiffReversible(autodiff_basis(), QUAD; KW...))
+        () -> ShallowNetAutodiffReversible(autodiff_basis(), QUAD; KW...)),
+    ("DenseNet", () -> DenseNet(densenet_basis(), QUAD; training_epochs = 20))
 ]
 
 if !JET_WORKS

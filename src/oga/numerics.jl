@@ -122,7 +122,7 @@ function scaled_lstsq(Â::AbstractMatrix{T}, ŷ::AbstractVector{T}; C = 100) whe
     # element type it *throws*. Letting that escape would put a `SingularException` back on
     # the seed path at `Float16`, which is the exact failure this fit exists to remove.
     x = try
-        Â \ ŷ                         # QR least squares
+        qr(Â) \ ŷ                     # QR least squares (avoids LAPACK gelsy 50 KB workspace)
     catch e
         _is_rank_failure(e) || rethrow()
         return ridged_lstsq(Â, ŷ; C = C)
