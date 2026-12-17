@@ -25,7 +25,10 @@ using GeometricSolutions: timesteps
 # take, and those differ by more than an order of magnitude between integrators.
 function residual_probe(make, ::Type{T}) where {T}
     prob = ho_problem(T)
-    int = GeometricIntegrator(prob, make(T);
+    m = make(T)
+    int = m isa TemporalELM ?
+          GeometricIntegrator(prob, m; max_iterations = MAX_NEWTON_ITERATIONS) :
+          GeometricIntegrator(prob, m;
         regularization_factor = T(1e-5), max_iterations = MAX_NEWTON_ITERATIONS)
     sol = GeometricIntegratorsBase.GeometricSolution(prob)
     solstep = solutionstep(int, sol[0])
@@ -123,6 +126,14 @@ end
             Float64)
         @test residual_bytes(p) <= 64
         @test initial_guess_bytes(p) <= 1024
+        @test (@inferred residual!(p.b, p.x, p.s, p.params, p.int)) isa Any
+    end
+
+    @testset "TemporalELM" begin
+        p = residual_probe(
+            T -> TemporalELM(gauss(T, 8); features = :chebykan, nfeatures = 6), Float64)
+        @test residual_bytes(p) <= 64
+        @test initial_guess_bytes(p) <= 64
         @test (@inferred residual!(p.b, p.x, p.s, p.params, p.int)) isa Any
     end
 end

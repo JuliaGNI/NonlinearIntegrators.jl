@@ -18,6 +18,7 @@ if "core" in GROUPS
     @safetestset "Plots" include("plots.jl")
     @safetestset "ShallowNet accuracy" include("integration/shallownet_accuracy.jl")
     @safetestset "Reversible variational gradient" include("nvi/reversible_variational_gradient.jl")
+    @safetestset "TemporalELM" include("elm/temporal_elm_unit.jl")
 end
 if "slow" in GROUPS
     @safetestset "Network integrators" include("nvi/network_integrators_unit.jl")

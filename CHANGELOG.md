@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which its changelog records for a variational integrator of this package on a problem of two
   degrees of freedom.
 
+### Added
+
+- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** Transposes the
+  orthonormalised bubble ELM feature construction (`:chebykan`, `:silu`, `:mish`, `:gelu`,
+  `:tanh`, `:sin`, `:swish`, `:snake`, `:rational`, with palindromic activation pairs and
+  two-pass weighted SVD+QR re-orthonormalisation on `[0, 1]`) to a single ODE time slab with
+  strong chord-plus-bubble lifting `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`.
+  `TemporalELM` is symplectic by construction (`issymplectic == true`), solves its well-conditioned
+  discrete Euler–Lagrange equations with `LUFactorization()`, and runs `initial_guess!`,
+  `residual!`, and `record_finer_solution!` at `0 B` heap allocations.
+
 ### Changed
 
 - **`VISE` parameter continuation and predictor configuration.** `VISE` now accepts

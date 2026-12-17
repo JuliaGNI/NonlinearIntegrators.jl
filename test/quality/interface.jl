@@ -40,7 +40,8 @@ end
         ShallowNetAutodiffReversible(net, quad; shallow_kw(Float64)...),
         DenseNet(dnet, quad; training_epochs = 100),
         VISE(build_vise_basis(Float64), gauss(Float64, 8), [-0.5, 0.707, -1.57]),
-        FreeKnotSpline(4)
+        FreeKnotSpline(4),
+        TemporalELM(gauss(Float64, 4); features = :chebykan, nfeatures = 3)
     ]
 
     # A type with a constructor of no argument is checked on that instance too.
