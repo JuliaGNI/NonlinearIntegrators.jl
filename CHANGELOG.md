@@ -53,6 +53,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **ODE benchmark harness in `scripts/`.** Added `scripts/ode_benchmark_problems.jl`,
+  `scripts/ode_benchmark_diagnostics.jl`, `scripts/ode_benchmark.jl`,
+  `scripts/ode_benchmark_alloc_hotspots.jl`, `scripts/ode_benchmark_plots.jl`, and
+  `scripts/run_all_ode_benchmarks.jl` covering 11 regular Lagrangian ODE problems, canonical
+  symplecticity and time-reversibility audits, Jacobian rank and active-kink diagnostics,
+  step-size convergence ladders, 10-activation comparisons, hybrid `VISE`+NN ansätze,
+  `TemporalELM`, and wall-clock/allocation hotspot profiling. `run_all_ode_benchmarks.jl` runs
+  from the shell (`julia --project=scripts scripts/run_all_ode_benchmarks.jl`); its exit status
+  is 0 only when every run ends with its `expected_status` (a run expected `:unconverged` that
+  converges counts as unexpected too) and the self-checks pass, and `run_all_ode()` returns the
+  number of runs with an unexpected status.
+  The Jacobian rank audit takes the Jacobian at the solution that the solver accepts on the last
+  step, not at the iterate of the last Newton iteration, which lies one step before it at a far
+  larger residual norm; the rank, gap, condition number, residual norm and kink columns of the
+  `:structure` study describe the accepted solution. `ShallowNet` with the ReLU³ basis of
+  `S = 4` on the oscillator at `h = 0.5` has a gap of 11.6 orders at the accepted solution
+  (residual norm 2.2e-13) and of 6.9 at the last iterate (1.7e-7), and the self-check requires
+  a gap above 8.
+  Every archived record and every Markdown summary states the Julia and package versions, the
+  thread count, the CPU and the load average. The symplecticity and reversibility audits count
+  the solves whose `retcode` is not `Success`, and the performance rows record the `retcode` of
+  the timed runs; per-step timings exclude the construction of the integrator and use one step
+  count for every `D`. The figures do not pass a run that is not ok off as a good one: a run
+  with a status other than `:ok`, an unconverged solve in a structure row's symplecticity or
+  reversibility audit, a performance row whose timed runs did not end `Success`, or no run at
+  all is drawn with hollow markers or unfilled bars, and the legend label of its time series
+  ends in `[not ok]`. Two long-time rows of the `:structure` study end `:unconverged` on
+  solver floors of this package, and the harness expects that, so the exit status stays 0 for
+  them: `VISE` with the single-cosine ansatz on the perturbed pendulum (K60) and `ShallowNet`
+  with the ReLU³ basis on Hénon–Heiles (K61), each recorded in `KNOWN_ISSUES.md`. Rows of the
+  core and convergence studies that end `:unconverged` are expected as such too, each citing its
+  entry in `KNOWN_ISSUES.md`: `ShallowNet` with the ReLU³ basis of `S = 6` on the convergence
+  ladder (K65); `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on
+  `GaussLegendreQuadrature(8)`, on the convergence ladder and the core Morse row (K66); `VISE`
+  with the single-cosine ansatz, on the convergence row of the Morse oscillator at `h = 2` and
+  the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
+  `ShallowNetAutodiffReversible` with the ReLU³ basis (K68); and the core double-pendulum rows
+  of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³
+  basis (K69). The expected statuses follow a full sweep of the harness with Julia 1.13.5,
+  `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and the SVD cut `eps(T)^(2/3)`.
+  Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
+  studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
+  pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step
+  equations that scales with h, and fails every step of both long runs, K59); the `VISE`
+  single-cosine ansatz for the pendulum fixes its centre at π; and the `ShallowNet` ReLU³ S=6
+  convergence rows and the ReLU³ seed-ablation rows run without the `regularization_factor`
+  shift.
 - **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
   builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
   multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
