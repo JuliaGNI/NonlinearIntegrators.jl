@@ -1410,11 +1410,14 @@ function run_study_convergence(;
                         T = T_c, h = h, ref_cache, runs_dir,
                         expected_status = hybrid_conv ? :ok : :unconverged))
                 if h >= 0.125
+                    freeknot_failed = pid == :morse_oscillator && h == 2.0
                     push!(recs,
                         run_ode_case(sp, "conv-$(pid)-freeknot-h$(hs_tag)",
                             :free_knot, "FreeKnotSpline (S=2)",
                             () -> FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4));
-                            T = min(T_c, 10.0), h = h, ref_cache, runs_dir))
+                            T = min(T_c, 10.0), h = h, ref_cache, runs_dir,
+                            expected_status = freeknot_failed ? :failed : :ok,
+                            expected_reason = freeknot_failed ? "K70" : ""))
                 end
             end
         end

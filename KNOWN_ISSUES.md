@@ -723,6 +723,23 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, sweep of the harness
 
+### K70 · The convergence row of `FreeKnotSpline(2)` on the Morse oscillator at `h = 2` ends `:failed` on its first step.
+
+- location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
+- evidence: the row `conv-morse_oscillator-freeknot-h2`,
+  `FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))` with default solver options over
+  `T = 10` at `h = 2` (5 steps), ends `:failed` with an `ErrorException`, "FreeKnotSpline: the
+  reduced action has no minimum in z at t = 0.0": the first step raises, so the run computes no
+  step and no error against the reference. This is the step that K62 measures. The rows
+  `conv-perturbed_pendulum-freeknot-h1` and `-h2` and `conv-morse_oscillator-freeknot-h0p5` end
+  every step `Success`, with a largest absolute error of the trajectory of 3.4e-10, 1.8e-8 and
+  2.8e-5 against the reference. The benchmark marks the row `expected_status = :failed` with this
+  ID. Measured on `607663b` with Julia 1.13.5, `NonlinearIntegrators` 0.6.1,
+  `GeometricIntegrators` 0.21.1, `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and
+  `GeometricProblems` 0.10.4.
+- kind: defect
+- found: #166, re-run of the harness rows; K62
+
 ## Dead code and documentation
 
 ### K18 · `default_iparams` is defined for three integrators and called nowhere.

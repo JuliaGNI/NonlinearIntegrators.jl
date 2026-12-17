@@ -91,7 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
   `ShallowNetAutodiffReversible` with the ReLU³ basis (K68); and the core double-pendulum rows
   of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³
-  basis (K69). The expected statuses follow a full sweep of the harness with Julia 1.13.5,
+  basis (K69). The convergence row of `FreeKnotSpline(2)` on the Morse oscillator at `h = 2`
+  raises on its first step and is expected `:failed` (K70). The expected statuses follow a full sweep of the harness with Julia 1.13.5,
   `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and the SVD cut `eps(T)^(2/3)`.
   Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
   studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
