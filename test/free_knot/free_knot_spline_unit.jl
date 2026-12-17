@@ -194,7 +194,15 @@ end
         @test live(τ, c)
     end
 
+    # The step is symmetric, so a step of `h` and then `-h` returns to the start up to the two
+    # stage-4 solves, each stopped at `|F|∞ ≤ tol = 16 eps (1 + |q̄|∞ + |p̄|∞)` of its own start.
+    # The bound is `10 (tol_fwd + tol_bwd)`, 1.1e-13 and 1.5e-13 here, a factor 10 for the
+    # conditioning of those solves; the round-trip errors measure below 1.5e-15. A step that is
+    # accurate but not symmetric fails it, because the one-step error against the exact
+    # solution is about 4e-13. On a negative step without the sign of `h` in the stage-3
+    # objective, the knots collapse and the step raises an error.
     @testset "negative step and time reversibility, S = 4" begin
+        steptol(q, p) = 16 * eps() * (1 + maximum(abs, q) + maximum(abs, p))
         params = HarmonicOscillator.default_parameters()
         h = 0.5
         prob_fwd = HarmonicOscillator.lodeproblem([0.5], [0.0];
@@ -205,8 +213,14 @@ end
         prob_bwd = HarmonicOscillator.lodeproblem(q1, p1;
             timespan = (h, 0.0), timestep = -h, parameters = params)
         sol_bwd = integrate(prob_bwd, FreeKnotSpline(4))
-        @test abs(sol_bwd.q[end][1] - 0.5) < 1e-12
-        @test abs(sol_bwd.p[end][1] - 0.0) < 1e-12
+        bound = 10 * (steptol([0.5], [0.0]) + steptol(q1, p1))
+        @test abs(sol_bwd.q[end][1] - 0.5) ≤ bound
+        @test abs(sol_bwd.p[end][1] - 0.0) ≤ bound
+        # The must-fail side, at the same bound: the error of the forward step against the
+        # exact solution, which a step that is only accurate would carry into the round trip.
+        ω₀ = params.ω
+        @test max(abs(q1[1] - 0.5 * cos(ω₀ * h)), abs(p1[1] + 0.5 * ω₀ * sin(ω₀ * h))) >
+              bound
 
         # Nonlinear pendulum forward + backward round-trip
         k = 0.5
@@ -222,7 +236,8 @@ end
         pend_bwd = LODEProblem(ϑ, f, ω, l, (h, 0.0), -h, pq1, pp1;
             v̄ = v̄, parameters = (k = k,))
         psol_bwd = integrate(pend_bwd, FreeKnotSpline(4))
-        @test abs(psol_bwd.q[end][1] - 1.0) < 1e-12
-        @test abs(psol_bwd.p[end][1] - 0.2) < 1e-12
+        pbound = 10 * (steptol([1.0], [0.2]) + steptol(pq1, pp1))
+        @test abs(psol_bwd.q[end][1] - 1.0) ≤ pbound
+        @test abs(psol_bwd.p[end][1] - 0.2) ≤ pbound
     end
 end

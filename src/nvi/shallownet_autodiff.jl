@@ -124,8 +124,8 @@ function initial_trajectory!(
     local S = nbasis(method(int))
     local x = nlsolution(int)
 
-    pred = _get_substep_predictor(
-        C.token, int.problem, default_iguess_integrator(method(int)),
+    pred = _substep_predictor!(
+        C.predictor, int.problem, default_iguess_integrator(method(int)),
         extrapolation_substep(method(int)))
     run_substep_predictor!(
         C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)

@@ -106,6 +106,10 @@ and weights `(c, b)` of `quadrature` trims singular values below
 `max(rtol, min(R, nfeatures) * eps(T)) * σ₁` and produces an orthonormal basis `Φ ∈ ℝ^{R×r}`
 satisfying `Φᵀ diag(b) Φ = Iᵣ` to round-off, together with its exact `τ`-derivative `Φτ` and
 the linear map `transform ∈ ℝ^{nfeatures×r}` from raw bubbled features to orthonormal modes.
+A rule that does not integrate `Φτ` exactly leaves `s = Φτᵀ b ≠ 0`, although
+`∫₀¹ Φₘ'(τ) dτ = 0`, and the step would then not converge. When `‖s‖` exceeds the same cut
+relative to `‖diag(b)^{1/2} Φτ‖`, a third pass removes the direction `s` from the coefficients,
+so that `Φτᵀ b = 0` and `r` falls by one.
 
 # Arguments
 
@@ -193,6 +197,18 @@ struct TemporalELMBasis{T, NNODES, QT <: QuadratureRule{T, NNODES}} <: Basis{T}
         Φ = Φ0 / Rpos
         Φτ = (Fτ * transform) / Rpos
         transform = transform / Rpos
+
+        # Pass 3: consistency. `∫₀¹ Φₘ'(τ) dτ = Φₘ(1) - Φₘ(0) = 0`, but a rule that does not
+        # integrate `Φτ` exactly leaves `s = Φτᵀ b ≠ 0`, which couples the bubbles to the chord
+        # velocity and makes the step inconsistent. Restrict the coefficients to `sᵀa = 0`.
+        s = Φτ' * qweights
+        if norm(s) > eff_cut * norm(sw .* Φτ)
+            Z = nullspace(permutedims(s))
+            Φ = Φ * Z
+            Φτ = Φτ * Z
+            transform = transform * Z
+            r -= 1
+        end
 
         new{T, NNODES, QT}(features, nfeatures, r, seed, cut, quadrature,
             weights, biases, Φ, Φτ, transform, σ)

@@ -55,35 +55,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the solves whose `retcode` is not `Success`, and the performance rows record the `retcode` of
   the timed runs; per-step timings exclude the construction of the integrator and use one step
   count for every `D`.
-- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** Transposes the
-  orthonormalised bubble ELM feature construction (`:chebykan`, `:silu`, `:mish`, `:gelu`,
-  `:tanh`, `:sin`, `:swish`, `:snake`, `:rational`, with palindromic activation pairs and
-  two-pass weighted SVD+QR re-orthonormalisation on `[0, 1]`) to a single ODE time slab with
-  strong chord-plus-bubble lifting `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`.
-  `TemporalELM` is symplectic by construction (`issymplectic == true`), solves its well-conditioned
-  discrete Euler–Lagrange equations with `LUFactorization()`, and runs `initial_guess!`,
-  `residual!`, and `record_finer_solution!` at `0 B` heap allocations.
+- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
+  builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
+  multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
+  and orthonormalises them in the quadrature inner product by a two-pass weighted SVD and QR.
+  Exactly, `∫₀¹ Φₘ'(τ) dτ = Φₘ(1) - Φₘ(0) = 0`, but a quadrature rule that does not integrate
+  `Φτ` exactly leaves `s = Φτᵀ b ≠ 0`, with `b` the quadrature weights. That couples the bubbles
+  to the chord velocity and makes the step inconsistent: its error does not fall with the step
+  size `h`. When `‖s‖` exceeds the rank cut relative to the weighted norm of `Φτ`, a third pass
+  removes the direction `s` from the bubble coefficients, so that `Φτᵀ b = 0` and the rank `r`
+  falls by one. The basis stays a fixed, state-independent linear trial space, so the step map
+  stays symplectic. On the harmonic oscillator in `Float64`, `:chebykan` spans the polynomials of
+  degree `nfeatures + 1`, and `nfeatures = 2` on 4 Gauss nodes has observed order 6; the other
+  eight families with `nfeatures = 6` on 8 Gauss nodes converge at observed order 2. The
+  built-in feature families are listed in the exported constant `TEMPORAL_ELM_FEATURES`:
+  `:chebykan`, `:silu`, `:mish`, `:gelu`, `:tanh`, `:sin`, `:swish`, `:snake` and `:rational`;
+  the activation families use palindromic pairs of weights. `TemporalELM` integrates one ODE
+  time slab per step with the strong chord-plus-bubble lift
+  `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`. It is symplectic by construction
+  (`issymplectic == true`), solves its discrete Euler–Lagrange equations with
+  `LUFactorization()`, and runs `initial_guess!`, `residual!` and `record_finer_solution!` at
+  `0 B` heap allocations.
 
 ### Changed
 
-- **`VISE` parameter continuation and predictor configuration.** `VISE` now accepts
-  `reset_threshold = T(Inf)` (continuing smoothly from the previous step's converged parameters
-  and resetting to `init_w` only on step 1, non-finite parameters, or when Euclidean drift exceeds
-  `reset_threshold`), honors `extrapolation_substep` (default `10`, previously hardcoded to `100`),
-  accepts `extrapolation_integrator` (default `ImplicitMidpoint()`), and detects the first step
-  for both positive and negative timesteps.
+- **`VISE` parameter continuation and predictor configuration; the default restart behaviour and
+  the default predictor change.** `VISE` accepts `reset_threshold`, whose default `T(Inf)`
+  continues each step from the previous step's converged parameters and resets them to `init_w`
+  only on step 1 or when a parameter is non-finite. Before, `initial_guess!` also reset them to
+  `init_w` whenever they had drifted more than 1 from `init_w` in the Euclidean norm; the default
+  never resets on drift. A finite `reset_threshold` resets on a drift above it, so
+  `reset_threshold = 1` restores the old restart rule. `VISE` honors `extrapolation_substep`, whose
+  default is `10` where the predictor used a fixed `100`, and accepts `extrapolation_integrator`
+  (default `ImplicitMidpoint()`); `extrapolation_substep = 100` restores the old predictor. The
+  results of a default-configured `VISE` run can therefore differ from earlier releases, in
+  the initial guess of each step and so in which solution a Newton solve reaches. `VISE` also
+  detects the first step for both positive and negative timesteps.
 - **Zero-allocation `residual!` hot paths and cached per-step predictors and OGA dictionaries.**
   `ShallowNet`, `ShallowNetReversible`, and `DenseNet` now evaluate `SymbolicNeuralNetworks`'
   in-place `dqdθ` and `dvdθ` kernels directly into pre-allocated cache buffers and read
   linear-output-layer activations (`r₀`, `r₁`, `m`, and `DenseNet`'s `Q`/`V`/`q`/`q0`) from the
-  trailing output-weight derivative block, bringing `residual!` to `0 B` per call.
+  trailing output-weight derivative block, bringing `residual!` to `0 B` per call. This evaluation
+  relies on internals of `SymbolicNeuralNetworks` that it does not declare public
+  (`KNOWN_ISSUES.md` K58).
   `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` now evaluate `∂NN_ansatz_∂params!` and
   `∂VNN_ansatz_∂params!` with the closed-form scalar chain rule (using `ForwardDiff.derivative`
   only for `σ'` and `σ''`), eliminating the per-node `ForwardDiff.GradientConfig` allocations and
   bringing `residual!` to `0 B`. `IntegratorExtrapolation` and `VISE` now reuse a lazily cached
-  sub-step `GeometricIntegrator` and `SolutionStep`, shallow-network `initial_params!` reuses a
-  lazily cached `OGACache` (precomputed dictionary matrix, row norms, and scratch buffers), and
-  `scaled_lstsq` uses `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations.
+  sub-step `GeometricIntegrator` and `SolutionStep`, held per integrator cache and rebuilt
+  whenever the problem of the integrator is not the one it was built from, so each member of an
+  `EnsembleProblem`, which shares one cache between members, uses its own parameters.
+  Shallow-network `initial_params!` reuses a lazily cached `OGACache` (precomputed dictionary
+  matrix, row norms, and scratch buffers). For a full-rank design, `scaled_lstsq` uses
+  `qr(Â) \ ŷ` to avoid LAPACK `gelsy` workspace allocations; full rank is read from the diagonal
+  of `R` at the tolerance `min(m, n)·eps` that `\` uses for a rectangular matrix, and otherwise
+  `scaled_lstsq` takes the rank-truncating `Â \ ŷ` as in 0.6.1. A rank-deficient design thus
+  behaves as in 0.6.1, and a full-rank one can differ from 0.6.1 by a few ulps.
 - **`Statistics` 1.11.1 is the floor.** In `Project.toml`, `Statistics` goes from `1` to `1.11.1`,
   the first registered release whose `SparseArrays` is a weak dependency with the extension
   `SparseArraysExt`, as in the Statistics 1.11.2 that Julia 1.13 ships; 1.11.1 also keeps
@@ -268,8 +295,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `b[2i] = W[2i-1] + b[2i-1]` in `components!`, so differentiating the discrete action with respect
   to `W[2i-1]` and `b[2i-1]` adds `-∂/∂W[2i] + ∂/∂b[2i]` and `+∂/∂b[2i]` across the quadrature
   nodes (and the boundary terms of `ShallowNetReversible`, including `-dqdbr₀[2i] * p̄`). The
-  residual now matches the `ForwardDiff` gradient of the discrete action to machine precision on
-  non-polynomial activations, verified by `test/nvi/reversible_variational_gradient.jl`.
+  residual now matches the `ForwardDiff` gradient of the discrete action to machine precision, for
+  every activation; `test/nvi/reversible_variational_gradient.jl` checks it with `tanh` and `silu`,
+  in one and two dimensions.
+- **The sub-step predictor of `IntegratorExtrapolation` and `VISE` integrates each step at its own
+  time.** It integrates the step from `t₀ = t − h` to `t`, with each sub-step at its absolute time.
+  In 0.6.1 it integrates every step on `[0, h]`, whatever the time of the step. For a
+  time-dependent Lagrangian this corrects the initial trajectory, the OGA labels and the momentum
+  seed of `IntegratorExtrapolation` (`ShallowNet`, `ShallowNetReversible`, `ShallowNetAutodiff`,
+  `ShallowNetAutodiffReversible` and `DenseNet`) and the initial guess of `VISE`, so their
+  starting points, and a solve that depends on them, differ from 0.6.1. An autonomous problem is
+  unchanged. `test/nvi/network_integrator_core.jl` checks it.
 
 ### Tests
 
