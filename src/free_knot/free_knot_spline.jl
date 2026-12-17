@@ -55,6 +55,12 @@ a descent towards the best spline and cannot settle on a collapsed point, which 
 the cubic. Where the reduced action is flat, the minimum lies on the boundary of the knot simplex
 instead, and the descent drives a knot towards an end of the step or towards its neighbour.
 
+A step that is too long for the problem lies outside the method's range. Where the potential
+grows without bound, the action with fixed endpoints is unbounded below in the trajectory, and
+stage 2 may find no minimum in ``(a_1, a_2, c)`` within reach of its start: the step then raises
+"the reduced action has no minimum in z". With `S = 2`, the Morse oscillator ``D = a = m = 1``
+from ``q = -0.65``, ``p = 0`` does so at ``h = 2``.
+
 # Dropped knots
 
 A knot has reached an end of the step or merged with its neighbour when the Jacobian of the full

@@ -236,6 +236,16 @@ end
         @test abs(sol.p[end][1] - pref) < 1e-6
     end
 
+    # Morse, h = 2, lies outside the method's range: the action with fixed endpoints is unbounded
+    # below, stage 2 finds no minimum in z within reach of its start (KNOWN_ISSUES.md K62), and the
+    # step raises its error rather than return a point that is not a step.
+    @testset "a step outside the range raises an error: Morse, h = 2" begin
+        prob = MorseOscillator.lodeproblem([-0.65], [0.0]; timespan = (0.0, 2.0),
+            timestep = 2.0, parameters = (m = 1.0, D = 1.0, a = 1.0, r₀ = 0.0))
+        @test_throws r"^FreeKnotSpline: the reduced action has no minimum in z at t = 0\.0\.$" integrate(
+            prob, FreeKnotSpline(2))
+    end
+
     # Perturbed pendulum, h = 1: steps 1 to 9 keep both knots, and the descent of step 10, from
     # t = 9, ends at τ = (4e-4, 0.701), where the truncated cubic of the first knot is the cubic
     # t³ of the step. Step 10 is the one-knot step from the state at t = 9, whose endpoint errors

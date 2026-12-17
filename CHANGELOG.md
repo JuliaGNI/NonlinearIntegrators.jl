@@ -239,6 +239,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the two-knot point with the knot at the end had too. A step that keeps its knots gives the
   same result as before. A step that the cubic solves exactly, such as that of a free particle,
   drops every knot and is the cubic step.
+- **The docstring of `FreeKnotSpline` states that a step too long for the problem lies outside
+  the method's range and raises "the reduced action has no minimum in z".** Where the potential grows without bound, the action with
+  fixed endpoints is unbounded below, and a long step finds no minimum within reach of its start:
+  the Morse oscillator with `S = 2` at `h = 2`. No globalisation of the inner solve converges
+  there, which `KNOWN_ISSUES.md` K62 records with the measurements; a new test checks the error.
 
 ### Tests
 
