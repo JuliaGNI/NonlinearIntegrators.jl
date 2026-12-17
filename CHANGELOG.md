@@ -37,6 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not throw an `UndefVarError` for parameters that hold an array type with no element type,
   which its changelog records for a variational integrator of this package on a problem of two
   degrees of freedom.
+- **`GeometricIntegratorsBase` 0.8.4 is the floor.** In `Project.toml`, `GeometricIntegratorsBase`
+  goes from `0.8` to `0.8.4`, the first release whose `MidpointExtrapolation` splits a long
+  extrapolation by the distance from its start time,
+  `while abs(t + Δt - oldsol.t) < abs(newsol.t - oldsol.t)`. Before 0.8.4 the loop compared
+  absolute times, `while abs(t + Δt) < abs(newsol.t)`, so from a start time away from zero it took
+  unit steps through `t = 0`: from `t₀ = 1.05` back to `1.045` it stepped `1.05 → 0.05 → −0.95`
+  and then extrapolated over `−0.95 → 1.045`. The sub-step predictor of `IntegratorExtrapolation`
+  and `VISE`, which initialises at the absolute time `t₀` of each step with
+  `MidpointExtrapolation(5)` (`Δt = 1.0`), then got wrong starting states, of order `1e97` on a
+  double pendulum, and a `DomainError` from `cos(Inf)`. The sub-step predictor that integrates each
+  step at its own time, under `### Fixed`, needs this floor to give correct starting states from a
+  start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
+  environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
 
 ### Added
 
@@ -300,6 +313,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **`ShallowNetAutodiffReversible` is tested for symplecticity at fixtures where every Newton
+  solve converges.** The testset `ShallowNetAutodiffReversible symplecticity` in
+  `test/nvi/reversible_variational_gradient.jl` runs one step of `PerturbedPendulum` with `S = 4`
+  and Gauss 2 (`silu` at `h = 0.4`, `tanh` at `h = 0.2`), asserts that every Newton solve ends
+  `Success`, and checks `|det J − 1|` of the one-step map, its symplecticity defect in one
+  degree of freedom. `J` is a central difference with step `ε = 1e-4`. The bound is
+  `e Σ|Jᵢⱼ| + 6e²`, where `e` is the largest entry of the difference to the central difference
+  with step `2ε`, an estimate of the error of `J` that includes the solver tolerance and the
+  round-off of the solves. The measured defect is 1.5e-10 against a bound of 1.9e-9 for `silu`, and
+  5.0e-11 against 9.3e-10 for `tanh` (Julia 1.13.5, `GeometricIntegratorsBase` 0.8.2). The map is
+  symplectic only for a converged step, so the `Success` assertion is part of the property. With a
+  `residual!` that omits the mirrored chain-rule terms, the same fixtures end `MaxIters`, so the
+  assertion on the outcome fails; the bound on the defect alone does not tell the two residuals
+  apart, because unconverged solves enlarge `e` as well. The gradient testset in the same file
+  checks the residual against the `ForwardDiff` gradient of the discrete action.
 - **`NestedSymbolicBasis` and `VISE` on one `θ` are tested.** The new file
   `test/vise/nested_symbolic_basis.jl`, in the group `core`, runs in `Float64` and `Float32`. A
   shared chain and two chains per degree of freedom reproduce `CoupledHarmonicOscillator` with
