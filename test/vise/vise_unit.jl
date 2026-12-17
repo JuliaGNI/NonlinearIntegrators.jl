@@ -119,7 +119,7 @@ end
 
     # the default solver: GeometricSolvers' `Newton` with the rank-revealing step of the network
     # integrators, an SVD cut at `eps(Float64)^(2/3)` and a backtracking line search, no shift, a
-    # cap of 1000 steps and the `f_abstol` of 450 `eps(Float64)`
+    # cap of 1000 steps and the `f_abstol` of 1e-13
     @testset "the default solver" begin
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 0.1), timestep = 0.1, parameters = params)
@@ -130,7 +130,7 @@ end
         @test s.method.globalization isa GeometricSolvers.Backtracking
         @test s.method.regularization == 0
         @test s.options.max_iterations == 1000
-        @test s.options.f_abstol == 450 * eps(Float64)
+        @test s.options.f_abstol == 1e-13
     end
 
     # Every step solve of a long run converges with the default options. The single-cosine
@@ -148,7 +148,7 @@ end
         sol = integrate(prob, m; callback = (run, n, st) -> push!(statuses, st))[1]
         @test length(statuses) == 50
         @test all(st -> st.code == GeometricSolvers.SUCCESS, statuses)
-        @test maximum(st -> st.fnorm, statuses) ≤ 450 * eps(Float64)
+        @test maximum(st -> st.fnorm, statuses) ≤ 1e-13
         @test sol.retcode == ReturnCode.Success
         q = collect(sol.q[:, 1])
         @test all(isfinite, q)

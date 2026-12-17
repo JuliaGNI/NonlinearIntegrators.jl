@@ -142,7 +142,7 @@
 - location: `src/nvi/network_integrator_core.jl` `function with_cut(::GeometricSolvers.SVDFactorization{TF, Nothing}`
 - evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `eps(T)^(2/3)`,
   3.7e-11 in `Float64`, `T` the real type of the solver's iterate, also where `TF` is coarser than
-  `T`. The measurement below was taken with the earlier cut `√eps(T)`. With
+  `T`. The measurement below was taken with the cut `√eps(T)`. With
   `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
   the `Float64` `ShallowNet` of `ho_problem(Float64)`, `with_cut` stores the cut in `Float32`,
   `rtol = 1.4901161f-8`, and the integrator holds it converted to the iterate's type, an
@@ -463,10 +463,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `∂q₂/∂a`, `∂q₂/∂b`, `∂v₂/∂a` and `∂v₂/∂b` vanish, so their equations hold whatever the
   coupling does. In `Float32`, with the SVD cut `√eps(Float32)` and `GeometricIntegratorsBase`'s
   `f_abstol`, 2 of the 10 steps end `SUCCESS`, and `q₂` stays at 0.50107 from the first step on.
-  With the default cut `eps(T)^(2/3)` and the default `f_abstol` of `VISE`, `450 eps(T)`, all 10
-  steps end `SUCCESS` in `Float32`, and `q₂` moves to 0.499994 and 0.499988, away from the flow,
-  and then stops; `Float64` is unchanged (Julia 1.13.5, GeometricIntegratorsBase 0.8.2,
-  GeometricSolvers 0.1.9). The base tree, with `VISEBasis` and the expression basis, gives the
+  With the default cut `eps(T)^(2/3)`, all 10 steps end `SUCCESS` in `Float32` too, and `q₂ = 0.5`
+  on every step, as in `Float64`; `Float64` is unchanged (Julia 1.13.5, GeometricIntegratorsBase
+  0.8.2, GeometricSolvers 0.1.9). The base tree, with `VISEBasis` and the expression basis, gives the
   same trajectory in `Float64`, so the cause predates `NestedSymbolicBasis`. The test
   "the coupled oscillator moves each coordinate on each step" compares each coordinate with the
   flow and marks `q₂` `@test_broken`, with issue #157.

@@ -148,8 +148,8 @@ the default step is a truncated SVD solve with a backtracking line search, and t
 `default_options` cap the solve at `max_iterations = 1000`. The four ShallowNet families also
 set a default `f_abstol` for `Float64` and `Float32` (`default_f_abstol`), except
 `ShallowNetAutodiff` in `Float64`; it, `DenseNet` and every other element type keep
-GeometricIntegratorsBase's default `f_abstol`. `VISE` sets `f_abstol = 450 eps(T)` at every
-element type.
+GeometricIntegratorsBase's default `f_abstol`. `VISE` sets `f_abstol = 1e-13` in `Float64` and
+keeps that default at every other element type.
 
 **The Newton Jacobian of a network integrator is exactly rank deficient, and no amount of
 conditioning care changes that.** Two mechanisms stack. The activation `relu_k(k)` is

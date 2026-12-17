@@ -214,13 +214,13 @@ end
         end
     end
 
-    # `VISE` takes 450 `eps(T)`, 1e-13 in `Float64`: ten times the largest residual floor
-    # measured, 1e-14 on the Morse oscillator; a caller's tolerance wins
+    # `VISE` takes 1e-13 in `Float64`: ten times the largest residual floor measured, 1e-14 on
+    # the Morse oscillator; `Float32` keeps the framework's value; a caller's tolerance wins
     @testset "VISE ($T)" for T in TEST_TYPES
         m = VISE(build_vise_basis(T), gauss(T, 4), T[0.5, sqrt(T(0.5)), 0])
         prob = ho_problem(T)
         @test framework_f_abstol(m, prob) === 8 * eps(T)
-        check_defaults(m, prob, 450 * eps(T))
+        check_defaults(m, prob, T == Float64 ? 1e-13 : framework_f_abstol(m, prob))
         @test gsoptions(GeometricIntegrator(prob, m; f_abstol = T(1e-10))).f_abstol ===
               T(1e-10)
     end

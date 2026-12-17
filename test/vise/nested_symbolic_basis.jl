@@ -222,8 +222,8 @@ end
 
     # The coupled problem (`k = 1`), whose exact flow moves both coordinates on every step. The
     # block of chain 2 goes to `a = b = 0`, where `∂q₂/∂a` and `∂q₂/∂b` vanish, and `q₂` stops.
-    # Each coordinate follows the flow: on each step it lies within half of that step's exact
-    # displacement of `q₂`, 1.07e-3 on step 1, from the implicit midpoint rule of the step 1e-3,
+    # Each coordinate follows the flow: on each step it lies within half of the exact
+    # displacement of `q₂` on step 1, 1.07e-3, from the implicit midpoint rule of the step 1e-3,
     # whose error of about 1e-7 lies far below. A `q₂` that stops, or that moves away from the
     # flow, is farther away.
     @testset "the coupled oscillator moves each coordinate on each step" begin

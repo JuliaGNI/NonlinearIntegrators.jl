@@ -228,7 +228,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Float64`, in place of `√eps(T)`.** The cut `√eps` dropped directions that the root needs.
   `ShallowNet` with ReLU³, `S = 6` and Gauss–Legendre of 6 nodes on the oscillator (`h = 0.25`, 40
   steps, no shift) ended 6 steps `LINESEARCH_FAILED` at a residual norm of 1.6e-7 to 1.9e-6, at
-  rank 7 to 9 of 19; `VISE` with the single cosine on the perturbed pendulum (`h = 0.5`, 50 steps)
+  rank 7 to 8 of 19; `VISE` with the single cosine on the perturbed pendulum (`h = 0.5`, 50 steps)
   ended steps 32, 33, 45 and 46 `STALLED` at 1e-9 to 5.5e-9, at rank 3 of 4. With the new cut
   both runs converge on every step, and `S = 4` keeps its rank 5 of 13. A caller's cut wins. The
   cut also changes runs that do not converge either way: on the perturbed pendulum
@@ -236,10 +236,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stops at a higher residual (`KNOWN_ISSUES.md` K54, K55). With a shift
   (`regularization_factor = 1e-5`) the `S = 6` run still fails on 2 of 40 steps, at `MAXITERS`
   with 120 iterations.
-- **`VISE` sets a default `f_abstol` of `450 eps(T)`, 1e-13 in `Float64`.** It kept
+- **`VISE` sets a default `f_abstol` of 1e-13 in `Float64`.** It kept
   `GeometricIntegratorsBase`'s `8 eps(T)`, below its residual floor of 2e-15 to 1e-14, so a
   converged step could end `STALLED`: step 48 of the perturbed-pendulum run above, at 2.2e-15. The
-  new value is ten times the largest measured floor. A caller's `f_abstol` wins.
+  new value is ten times the largest measured floor. No floor is measured at another element
+  type, which keeps `GeometricIntegratorsBase`'s value. A caller's `f_abstol` wins.
 
 ### Documentation
 
@@ -259,8 +260,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VISE`'s default `f_abstol`, and that a caller's `f_abstol` wins, assert the new values. The
   test "the coupled oscillator moves each coordinate on each step" of
   `test/vise/nested_symbolic_basis.jl` compares each coordinate with the flow, within half of the
-  exact displacement of `q₂` on step 1: with the new defaults `q₂` moves in `Float32`, away from
-  the flow, so the test that `q₂` changes passed while the defect of `KNOWN_ISSUES.md` K53 stays.
+  exact displacement of `q₂` on step 1, in place of checking only that it changes: a `q₂` that
+  moves away from the flow passed the old check while the defect of `KNOWN_ISSUES.md` K53 stays.
 - **`NestedSymbolicBasis` and `VISE` on one `θ` are tested.** The new file
   `test/vise/nested_symbolic_basis.jl`, in the group `core`, runs in `Float64` and `Float32`. A
   shared chain and two chains per degree of freedom reproduce `CoupledHarmonicOscillator` with

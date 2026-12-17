@@ -96,15 +96,17 @@ function initsolver(
         kwargs...)
     initsolver_rank_revealing(solvermethod, method, caches, p; kwargs...)
 end
-# The bundle of the network integrators, with `f_abstol = 450 eps(T)`, 1e-13 in `Float64`: ten
-# times the largest residual floor measured, the median of `‖F‖` at the converged iterate with
-# each entry perturbed by a relative `eps`. With the single-term ansätze of the ODE benchmark and
+# The bundle of the network integrators, with `f_abstol = 1e-13` in `Float64`: ten times the
+# largest residual floor measured, the median of `‖F‖` at the converged iterate with each entry
+# perturbed by a relative `eps`. With the single-term ansätze of the ODE benchmark and
 # Gauss–Legendre of 8 nodes the floors are 2e-15 to 5e-15 on most problems and up to 1e-14 on the
 # Morse oscillator, and step 48 of 50 of `h = 0.5` on the perturbed pendulum stops `STALLED` at
-# 2.2e-15, above GeometricIntegratorsBase's 8 `eps`. A caller's `f_abstol` wins.
+# 2.2e-15, above GeometricIntegratorsBase's 8 `eps`. No floor is measured at another element type,
+# which keeps GeometricIntegratorsBase's `f_abstol`, as `default_f_abstol` does for the network
+# integrators. A caller's `f_abstol` wins.
 function GeometricIntegratorsBase.default_options(method::VISE, problem::GeometricProblem)
-    merge(network_default_options(method, problem),
-        (; f_abstol = 450 * eps(datatype(problem))))
+    options = network_default_options(method, problem)
+    datatype(problem) === Float64 ? merge(options, (; f_abstol = 1e-13)) : options
 end
 extrapolation_substep(method::VISE) = method.extrapolation_substep
 default_iguess_integrator(::VISE) = GeometricIntegratorsBase.ImplicitMidpoint()
