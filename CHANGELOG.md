@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **ODE benchmark harness in `scripts/`.** Added `scripts/ode_benchmark_problems.jl`,
+  `scripts/ode_benchmark_diagnostics.jl`, `scripts/ode_benchmark.jl`,
+  `scripts/ode_benchmark_alloc_hotspots.jl`, `scripts/ode_benchmark_plots.jl`, and
+  `scripts/run_all_ode_benchmarks.jl` covering 11 regular Lagrangian ODE problems, canonical
+  symplecticity and time-reversibility audits, Jacobian rank and active-kink diagnostics,
+  step-size convergence ladders, 10-activation shootouts, hybrid `VISE`+NN ansätze,
+  `TemporalELM`, and wall-clock/allocation hotspot profiling.
 - **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** Transposes the
   orthonormalised bubble ELM feature construction (`:chebykan`, `:silu`, `:mish`, `:gelu`,
   `:tanh`, `:sin`, `:swish`, `:snake`, `:rational`, with palindromic activation pairs and
