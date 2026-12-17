@@ -24,7 +24,8 @@ system
 and the discrete Legendre transform `pₙ₊₁ = ∂_{qₙ₊₁} S_d` updates the momentum after the solve.
 Because the trial space is linear in its coefficients and independent of the state, the step
 map is symplectic by construction (`issymplectic == true`). Newton's method solves the step with
-`LUFactorization()`.
+`LUFactorization()`, and its default `f_abstol` is `7500 eps(T)`, `T` the element type of the
+problem: 1.7e-12 in `Float64` and 8.9e-4 in `Float32`.
 """
 struct TemporalELM{T, NNODES, BT <: TemporalELMBasis{T, NNODES}} <: LODEMethod
     basis::BT
@@ -68,6 +69,18 @@ function default_solver(::TemporalELM)
     GeometricSolvers.Newton(;
         linsolve = GeometricSolvers.LUFactorization(),
         globalization = GeometricSolvers.Backtracking())
+end
+
+# GeometricIntegratorsBase's bundle with `f_abstol = 7500 eps(T)`: ten times the largest residual
+# floor of the step solve, which scales with `eps(T)`. The floor is at most 750 eps(T) on the
+# problems of `scripts/temporal_elm_tolerance_floor.jl`, both feature families and both
+# precisions, and the double pendulum sets it; GeometricIntegratorsBase's `8 eps(T)` lies below the
+# floor there. A caller's `f_abstol` wins.
+function GeometricIntegratorsBase.default_options(
+        method::TemporalELM, problem::GeometricProblem)
+    options = invoke(GeometricIntegratorsBase.default_options,
+        Tuple{GeometricMethod, GeometricProblem}, method, problem)
+    merge(options, (; f_abstol = 7500 * eps(datatype(problem))))
 end
 
 """

@@ -11,6 +11,7 @@ using GeometricSolutions: GeometricSolution, ReturnCode, timesteps
 using GeometricProblems.HarmonicOscillator
 using GeometricProblems.PerturbedPendulum
 using GeometricProblems.CoupledHarmonicOscillator
+using GeometricProblems.DoublePendulum
 
 @testset "TemporalELMBasis" begin
     @testset "closed-form activation derivatives match ForwardDiff" begin
@@ -192,6 +193,35 @@ end
         @test size(civs[1]) == (41, 2)
     end
 
+    @testset "default f_abstol converges every step on DoublePendulum ($T)" for T in (Float64,
+        Float32)
+        # The residual floor of the step solve on the double pendulum is at most 750 eps(T), the
+        # largest of the benchmark problems (`scripts/temporal_elm_tolerance_floor.jl`), and the
+        # default `f_abstol` is ten times that floor.
+        params = map(T, DoublePendulum.default_parameters())
+        prob = DoublePendulum.lodeproblem(T.(DoublePendulum.θ₀), T.(DoublePendulum.p₀);
+            timespan = (zero(T), T(5)), timestep = T(0.05), parameters = params)
+        m = TemporalELM(GaussLegendreQuadrature(T, 8); features = :chebykan, nfeatures = 6)
+        function failed_steps(; options...)
+            codes = []
+            sol, _ = integrate(prob, m;
+                callback = (run, n, status) -> push!(codes, status.code), options...)
+            return sol.retcode,
+            count(!=(NonlinearIntegrators.GeometricSolvers.SUCCESS), codes),
+            length(codes)
+        end
+        retcode, nfailed, nsteps = failed_steps()
+        @test retcode == ReturnCode.Success
+        @test nsteps == 100
+        @test nfailed == 0
+
+        # Must fail: GeometricIntegratorsBase's `8 eps(T)` lies below the floor, and 20 of the 100
+        # step solves in `Float64` and 32 in `Float32` end unconverged.
+        retcode8, nfailed8, _ = failed_steps(; f_abstol = 8 * eps(T))
+        @test retcode8 != ReturnCode.Success
+        @test nfailed8 ≥ 5
+    end
+
     @testset "two degrees of freedom against RK4 on CoupledHarmonicOscillator" begin
         # Reference: classical RK4 on Hamilton's equations of the same problem, an independent
         # method. Its error is bounded by the difference between 1000 and 2000 steps. The
@@ -232,10 +262,11 @@ end
         ε = 1e-5
         quad = GaussLegendreQuadrature(Float64, 8)
 
-        # Each step's Newton solve stops at a residual of at most `32 eps()`, and `‖J⁻¹‖ ≈ h`
-        # maps it to an error `η` of the step map. The central difference adds `O(ε²)` to `DΦ`
-        # and `η / ε` from round-off; the reversibility defect is the error of two steps.
-        η = 32 * h * eps()
+        # Each step's Newton solve stops at a residual of at most the default `f_abstol`,
+        # `7500 eps()`, and `‖J⁻¹‖ ≈ h` maps it to an error `η` of the step map. The central
+        # difference adds `O(ε²)` to `DΦ` and `η / ε` from round-off; the reversibility defect is
+        # the error of two steps.
+        η = 7500 * h * eps()
         tol_symplectic = 10 * (ε^2 + η / ε)
         tol_reversible = 2η
 
