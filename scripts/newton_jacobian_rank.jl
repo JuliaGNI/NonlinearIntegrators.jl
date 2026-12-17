@@ -60,9 +60,9 @@ using NonlinearIntegrators
 
 const T = Float64
 
-# The tolerance the rank is reported at, the cut `√eps(T)` of the integrator's truncated SVD. The
-# `rank` column counts at it on the row-equilibrated matrix, the integrator's own SVD on the raw
-# one, so the two can differ; the `solver` column is the rank that the truncated SVD keeps.
+# The tolerance the rank is reported at, `√eps(T)`. The `rank` column counts at it on the
+# row-equilibrated matrix; the `solver` column is the rank that the integrator's truncated SVD
+# keeps on the raw one, at its own cut `eps(T)^(2/3)`, so the two can differ.
 const RTOL = sqrt(eps(T))
 
 # Defined here rather than imported: `relu_k` lives in `test/helpers/testsetup.jl`, and a script in

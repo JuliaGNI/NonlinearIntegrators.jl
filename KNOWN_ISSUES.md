@@ -140,8 +140,9 @@
 ### K45 · An `SVDFactorization` whose factor type is coarser than the iterate gets a cut below that factor's rounding noise.
 
 - location: `src/nvi/network_integrator_core.jl` `function with_cut(::GeometricSolvers.SVDFactorization{TF, Nothing}`
-- evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `√eps(T)`, `T` the
-  real type of the solver's iterate, also where `TF` is coarser than `T`. With
+- evidence: `with_cut` gives an `SVDFactorization{TF}` with no `rtol` the cut `eps(T)^(2/3)`,
+  3.7e-11 in `Float64`, `T` the real type of the solver's iterate, also where `TF` is coarser than
+  `T`. The measurement below was taken with the cut `√eps(T)`. With
   `solver = GeometricSolvers.Newton(; linsolve = GeometricSolvers.SVDFactorization(Float32))` on
   the `Float64` `ShallowNet` of `ho_problem(Float64)`, `with_cut` stores the cut in `Float32`,
   `rtol = 1.4901161f-8`, and the integrator holds it converted to the iterate's type, an
@@ -156,8 +157,8 @@
   `GeometricSolvers.SVDFactorization(Float32; rtol = 4.3e-7)` gives the held
   `rtol = 4.3000000005122274e-7`, the `Float32` value `4.3f-7` in the iterate's type.
 - kind: found late
-- found: 2026-12-04, review of #146; a limit of the decided cut `√eps(T)` with `T` the real
-  type of the iterate
+- found: 2026-12-04, review of #146; a limit of the decided cut with `T` the real type of the
+  iterate
 
 ### K48 · On the double pendulum, the midpoint extrapolation of a starting value overflows, and the benchmark records the class `DomainError`.
 
@@ -456,18 +457,22 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `W_d[1] cos(W_d[2] t + W_d[3])`, each started at the exact weights of the decoupled problem
   (`test/vise/nested_symbolic_basis.jl` `function dof_start(`). In `Float64` all 10 steps end
   `SUCCESS`, and `q₂ = 0.5` on every step, while `p₂` grows to 0.0214 after one step and 0.0421
-  after two. The exact flow moves `q₂` to about 0.50174 at `t = 0.1`, from `q̈₂(0) = 0.35`. The
+  after two. The flow moves `q₂` to 0.50107 at `t = 0.1` and 0.50424 at `t = 0.2` (the implicit
+  midpoint rule with the step 1e-3). The
   block of the second degree of freedom goes to frequency and phase 0 on the first step, where
   `∂q₂/∂a`, `∂q₂/∂b`, `∂v₂/∂a` and `∂v₂/∂b` vanish, so their equations hold whatever the
-  coupling does. In `Float32`, 2 of the 10 steps end `SUCCESS`, and `q₂` stays at 0.50107 from
-  the first step on. The base tree, with `VISEBasis` and the expression basis, gives the same
-  trajectory in `Float64`, so the cause predates `NestedSymbolicBasis`. The test
-  "the coupled oscillator moves each coordinate on each step" marks it `@test_broken`, with
-  issue #157.
+  coupling does. In `Float32`, with the SVD cut `√eps(Float32)` and `GeometricIntegratorsBase`'s
+  `f_abstol`, 2 of the 10 steps end `SUCCESS`, and `q₂` stays at 0.50107 from the first step on.
+  With the default cut `eps(T)^(2/3)`, all 10 steps end `SUCCESS` in `Float32` too, and `q₂ = 0.5`
+  on every step, as in `Float64`; `Float64` is unchanged (Julia 1.13.5, GeometricIntegratorsBase
+  0.8.2, GeometricSolvers 0.1.9). The base tree, with `VISEBasis` and the expression basis, gives the
+  same trajectory in `Float64`, so the cause predates `NestedSymbolicBasis`. The test
+  "each coordinate of the coupled oscillator follows the flow on each step" compares each
+  coordinate with the flow and marks `q₂` `@test_broken`, with issue #157.
 - kind: defect
 - found: #155, review
 
-### K54 · On the perturbed pendulum, the step solves of `ShallowNetReversible` stop at a residual norm of 3e-10 to 3e-5, most of them at `MAXITERS`, far above its default `f_abstol` of 5e-13.
+### K54 · On the perturbed pendulum, the step solves of `ShallowNetReversible` stop at a residual norm of 3e-10 to 4e-5, most of them at `MAXITERS`, far above its default `f_abstol` of 5e-13.
 
 - location: `src/nvi/shallownet_reversible.jl`
 - evidence: `ShallowNetReversible(ShallowNetBasis{Float64}(act, 4), GaussLegendreQuadrature(Float64, 4); show_status = false, bias_interval = [-π, π], dict_amount = 400)`
@@ -482,10 +487,18 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   are 3 to 8 orders above it. Measured on `1f7cf7b`, which holds the residual fix of #159 (Julia
   1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9, GeometricProblems 0.10.4). The
   default `f_abstol` comes from runs on the oscillators only (`scripts/default_tolerance_floor.jl`).
+  The default SVD cut `eps(T)^(2/3)` (`src/nvi/network_integrator_core.jl`
+  `svd_cut(::Type{T}) where {T}`) does not close it: in the same run every step ends `MAXITERS`,
+  with `tanh` at a median residual norm of 1.3e-5 (at most 3.8e-5), and with `silu` at a median of
+  2.0e-6 (at most 3.4e-6), and with `max_iterations = 1000` at a median of 1.3e-6. The cuts
+  1e-9 and 1e-10 give the same level for `silu`. The cut `√eps(Float64)`, passed as the
+  caller's `SVDFactorization(; rtol)`, gives back the levels above for `silu`: 4 steps
+  `MAXITERS`, 5 `LINESEARCH_FAILED` and 1 `STALLED`, at a median of 2.0e-9 (Julia 1.13.5,
+  GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9, GeometricProblems 0.10.4).
 - kind: defect
 - found: #159, review
 
-### K55 · On the perturbed pendulum, the step solves of `ShallowNetAutodiffReversible` stop at a residual norm of 1e-10 to 4e-8, far above its default `f_abstol` of 1.2e-14.
+### K55 · On the perturbed pendulum, 3 of 10 step solves of `ShallowNetAutodiffReversible` with `tanh` stop at a residual norm of up to 6.5e-10, far above its default `f_abstol` of 1.2e-14.
 
 - location: `src/nvi/shallownet_autodiff_reversible.jl` `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
 - evidence: the run of K54 with
@@ -497,9 +510,47 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `retcode = Stalled`. The default `f_abstol` of 1.2e-14 was measured on the harmonic and the
   coupled oscillator only (`scripts/default_tolerance_floor.jl`), where K53, the entry on
   `ShallowNetAutodiff`, records 3.7e-17 to 1.2e-15 for the same method, on a tree without the
-  residual fix of #159. Measured on `1f7cf7b`, with the versions of K54.
+  residual fix of #159. Measured on `1f7cf7b`, with the versions of K54. With the default SVD cut
+  `eps(T)^(2/3)` of K54 the same runs give: with `tanh`, 7 steps `SUCCESS`, 2 `STALLED` and 1
+  `MAXITERS`, at a residual norm of up to 6.5e-10; with `silu`, all 10 steps `SUCCESS`. With
+  Gauss–Legendre of 8 nodes, `tanh` gives 9 steps `SUCCESS` and 1 `STALLED` at 1.8e-11, so the
+  rest is not the error of the quadrature alone. With the ReLU³ basis the quadrature is the
+  cause: the docstring of `ShallowNetAutodiffReversible` states 8 nodes as the minimum.
 - kind: defect
 - found: #159, review
+
+### K63 · No single default SVD cut converges every measured step solve: at a cut of 5e-9 or below, `ShallowNetAutodiffReversible` with `tanh` and Gauss–Legendre of 2 nodes fails one step on the perturbed pendulum.
+
+- location: `src/nvi/network_integrator_core.jl` `svd_cut(::Type{T}) where {T}`
+- evidence: the fixture of the testset "ShallowNetAutodiffReversible symplecticity" of
+  `test/nvi/reversible_variational_gradient.jl` (`S = 4`, `PerturbedPendulum` with
+  `(ω = 0.7, ϵ = 0.6, ϕ = 0.9)`, `q = 0.43`, `p = 0.27`, one step, `max_iterations = 200`), with
+  `tanh` at `h = 0.2` and Gauss–Legendre of 2 nodes: the cut `√eps` ends `SUCCESS` at 1e-16 with
+  rank 6 of 9, and each of the cuts 1e-9, 1e-10, 1e-11, 3.7e-11 (the default) and 1e-12 keeps
+  rank 8 and ends `LINESEARCH_FAILED` or `STALLED` at 6.5e-11, 8.1e-12, 1.4e-12, 3.3e-12 and
+  6.2e-14. Over the 8 solves of the testset's central differences, the cuts `√eps` and 1e-8 end
+  all 8 `SUCCESS` at rank 6, and the cuts 5e-9 and 2e-9 end none (at most 6.5e-9 and 7.5e-11).
+  With 4 nodes no cut from `√eps` to 1e-12 converges it. The `silu` fixture (`h = 0.4`,
+  2 nodes) converges at every one of these cuts. The one-step `S = 6` `ShallowNet` run of
+  `test/nvi/network_integrators_unit.jl` ends `SUCCESS` at the cuts 1e-10 and 3.7e-11 and fails
+  at each of 1e-9, 2e-9, 5e-9, 1e-8 and `√eps`, so no value of the cut converges both; the
+  symplecticity testset passes the cut `√eps` as the caller's solver (Julia
+  1.13.5, GeometricIntegratorsBase 0.8.2, GeometricSolvers 0.1.9).
+- kind: defect
+- found: 2026-12-17, a limit of the decided default cut `eps(T)^(2/3)`; the fixture is from #165
+
+### K64 · With the shift `regularization_factor = 1e-5`, the `S = 6` `ShallowNet` run on the oscillator ends 1 or 2 of 40 step solves `MAXITERS` at the default SVD cut.
+
+- location: `src/nvi/network_integrator_core.jl` `svd_cut(::Type{T}) where {T}`
+- evidence: `ShallowNet` with the ReLU³ basis of `S = 6` neurons and Gauss–Legendre of 6 nodes on
+  the harmonic oscillator (`m = 1`, `k = 0.5`, `q = 0.5`, `p = 0`), `h = 0.25`, 40 steps,
+  `regularization_factor = 1e-5`. With `max_iterations = 120`, the cap of the benchmark harness of
+  #163, steps 1 and 36 end `MAXITERS` at a residual norm of 5.0e-5 and 1.2e-6; with the default
+  `max_iterations = 1000`, step 36 ends `MAXITERS` at 1.2e-7. With no shift all 40 steps end
+  `SUCCESS`. With the cut `√eps` and the shift, 6 steps end `LINESEARCH_FAILED` at 1.6e-7 to
+  1.9e-6 at either cap (Julia 1.13.5, GeometricIntegratorsBase 0.8.3, GeometricSolvers 0.1.9).
+- kind: defect
+- found: #167, review; a limit of the decided default cut `eps(T)^(2/3)`
 
 ## Dead code and documentation
 
