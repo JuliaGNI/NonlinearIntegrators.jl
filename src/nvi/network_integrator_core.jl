@@ -303,9 +303,10 @@ function build_substep_predictor(
     ics = initial_conditions(problem)
     sub_prob = similar(problem, [zero(h), h], h / N,
         (q = StateVariable(copy(ics.q)), p = StateVariable(copy(ics.p))))
+    # the cap of 1000 of the step solve; GeometricSolvers' default is 100. The initial guess
+    # is the default of `submethod`, as in `integrate`.
     sub_int = GeometricIntegrator(sub_prob, submethod;
-        solver = GeometricSolvers.Newton(), max_iterations = 1000,
-        initialguess = GeometricIntegratorsBase.NoInitialGuess())
+        solver = GeometricSolvers.Newton(), max_iterations = 1000)
     sub_ss = GeometricIntegratorsBase.solutionstep(sub_int, GeometricSolution(sub_prob)[0])
     return SubStepPredictor(problem, sub_int, sub_ss, N)
 end
@@ -340,6 +341,10 @@ end
     return dst
 end
 
+# Integrate the `N` sub-steps of `[t0, t0 + h]` from `(q0, p0)` as `integrate` does: the state
+# at `t0` gets its vector fields and a history, and each sub-step runs through
+# `GeometricIntegratorsBase.integrate!`. A `NONFINITE` or `SINGULAR` sub-step ends the
+# prediction with a warning, and the last finite state stands for the rest of the step.
 function run_substep_predictor!(
         labels::Union{Nothing, AbstractMatrix}, q_end::AbstractVector,
         p_end::AbstractVector, pred::SubStepPredictor, t0, q0, p0, h)
@@ -347,11 +352,15 @@ function run_substep_predictor!(
     dt_sub = h / N
     sub_int = pred.int
     sub_ss = pred.solstep
+    sub_prob = GeometricIntegratorsBase.problem(sub_int)
 
     c0 = GeometricIntegratorsBase.current(sub_ss)
     c0.t = t0
     _reset_state_var!(c0.q, q0)
     _reset_state_var!(c0.p, p0)
+    GeometricIntegratorsBase.compute_vectorfields!(c0, sub_prob)
+    GeometricIntegratorsBase.initialize!(sub_ss, sub_prob,
+        GeometricIntegratorsBase.default_extrapolation(method(sub_int)))
 
     if labels !== nothing
         @inbounds for k in eachindex(q0)
@@ -359,22 +368,33 @@ function run_substep_predictor!(
         end
     end
 
+    c = c0
     for i in 1:N
         # `reset!` takes the absolute time at the end of the sub-step, not its length.
         GeometricIntegratorsBase.reset!(sub_ss, t0 + i * dt_sub)
-        s = GeometricIntegratorsBase.current(sub_ss)
-        h_ss = GeometricIntegratorsBase.history(sub_ss)
-        p_ss = GeometricIntegratorsBase.parameters(sub_ss)
-        GeometricIntegratorsBase.initial_guess!(s, h_ss, p_ss, sub_int)
-        GeometricIntegratorsBase.integrate_step!(s, h_ss, p_ss, sub_int)
+        status = GeometricIntegratorsBase.integrate!(sub_ss, sub_int)
+        if GeometricIntegratorsBase.isfatal(status)
+            @warn "Sub-step predictor stopped at sub-step $(i) of $(N): GeometricSolvers " *
+                  "returned $(status.code). The prediction holds the state at sub-step " *
+                  "$(i - 1) for the rest of the step."
+            c = GeometricIntegratorsBase.state(sub_ss, 1)
+            if labels !== nothing
+                @inbounds for j in (i + 1):(N + 1)
+                    for k in eachindex(q0)
+                        labels[j, k] = c.q[k]
+                    end
+                end
+            end
+            break
+        end
+        c = GeometricIntegratorsBase.current(sub_ss)
         if labels !== nothing
             @inbounds for k in eachindex(q0)
-                labels[i + 1, k] = s.q[k]
+                labels[i + 1, k] = c.q[k]
             end
         end
     end
 
-    c = GeometricIntegratorsBase.current(sub_ss)
     copyto!(q_end, c.q)
     copyto!(p_end, c.p)
     return nothing
