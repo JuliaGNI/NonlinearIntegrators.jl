@@ -25,7 +25,10 @@ using GeometricSolutions: timesteps
 # take, and those differ by more than an order of magnitude between integrators.
 function residual_probe(make, ::Type{T}) where {T}
     prob = ho_problem(T)
-    int = GeometricIntegrator(prob, make(T);
+    m = make(T)
+    int = m isa TemporalELM ?
+          GeometricIntegrator(prob, m; max_iterations = MAX_NEWTON_ITERATIONS) :
+          GeometricIntegrator(prob, m;
         regularization_factor = T(1e-5), max_iterations = MAX_NEWTON_ITERATIONS)
     sol = GeometricIntegratorsBase.GeometricSolution(prob)
     solstep = solutionstep(int, sol[0])
@@ -48,14 +51,16 @@ end
 #   ShallowNetAutodiffReversible       0        12 240
 #   DenseNet                           0       (no budget)
 #   VISE                               0         9 600
+#   TemporalELM (:chebykan, r = 6)     0             0
 #
-# A measured 0 has no 1.5× ceiling. The `residual!` ceiling is 32 bytes instead: half of the
-# 64 bytes of the smallest heap array, a one-element `Vector{Float64}`, so one such temporary
-# per call fails it. Of each `initial_guess!` figure, 9 248 bytes are the temporaries of the
+# A measured 0 has no 1.5× ceiling. The ceiling is 32 bytes instead: half of the 64 bytes of
+# the smallest heap array, a one-element `Vector{Float64}`, so one such temporary per call
+# fails it. This holds for every `residual!` and for the `initial_guess!` of TemporalELM. Of
+# each other `initial_guess!` figure, 9 248 bytes are the temporaries of the
 # `MidpointExtrapolation` that seeds the sub-step history once per step, as in `integrate`.
-# The `initial_guess!` ceilings are 1.5× the figures above. They sit far below what they must
-# catch: one rebuilt sub-step predictor costs 71 536 bytes per step for the 10 sub-steps of
-# the shallow networks and 200 464 for the 100 of VISE, and one rebuilt OGA dictionary
+# The other `initial_guess!` ceilings are 1.5× the figures above. They sit far below what they
+# must catch: one rebuilt sub-step predictor costs 71 536 bytes per step for the 10 sub-steps
+# of the shallow networks and 200 464 for the 100 of VISE, and one rebuilt OGA dictionary
 # 172 000 to 176 000.
 const RESIDUAL_ALLOC_BUDGET = 32
 
@@ -122,6 +127,14 @@ end
             Float64)
         @test residual_bytes(p) <= RESIDUAL_ALLOC_BUDGET
         @test initial_guess_bytes(p) <= INITIAL_GUESS_ALLOC_BUDGET["VISE"]
+        @test (@inferred residual!(p.b, p.x, p.s, p.params, p.int)) isa Any
+    end
+
+    @testset "TemporalELM" begin
+        p = residual_probe(
+            T -> TemporalELM(gauss(T, 8); features = :chebykan, nfeatures = 6), Float64)
+        @test residual_bytes(p) <= RESIDUAL_ALLOC_BUDGET
+        @test initial_guess_bytes(p) <= RESIDUAL_ALLOC_BUDGET
         @test (@inferred residual!(p.b, p.x, p.s, p.params, p.int)) isa Any
     end
 end

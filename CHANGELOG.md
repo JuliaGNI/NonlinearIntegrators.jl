@@ -51,6 +51,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
   environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
 
+### Added
+
+- **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
+  builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
+  multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
+  and orthonormalises them in the quadrature inner product by a two-pass weighted SVD and QR.
+  Exactly, `∫₀¹ Φₘ'(τ) dτ = Φₘ(1) - Φₘ(0) = 0`, but a quadrature rule that does not integrate
+  `Φτ` exactly leaves `s = Φτᵀ b ≠ 0`, with `b` the quadrature weights. That couples the bubbles
+  to the chord velocity and makes the step inconsistent: its error does not fall with the step
+  size `h`. When `‖s‖` exceeds the rank cut relative to the weighted norm of `Φτ`, a third pass
+  removes the direction `s` from the bubble coefficients, so that `Φτᵀ b = 0` and the rank `r`
+  falls by one. The basis stays a fixed, state-independent linear trial space, so the step map
+  stays symplectic. On the harmonic oscillator in `Float64`, `:chebykan` spans the polynomials of
+  degree `nfeatures + 1`, and `nfeatures = 2` on 4 Gauss nodes has observed order 6; the other
+  eight families with `nfeatures = 6` on 8 Gauss nodes converge at observed order 2. The
+  built-in feature families are listed in the exported constant `TEMPORAL_ELM_FEATURES`:
+  `:chebykan`, `:silu`, `:mish`, `:gelu`, `:tanh`, `:sin`, `:swish`, `:snake` and `:rational`;
+  the activation families use palindromic pairs of weights. `TemporalELM` integrates one ODE
+  time slab per step with the strong chord-plus-bubble lift
+  `q_h(τ) = (1 - τ) qₙ + τ qₙ₊₁ + Σ_m a_m Φ_m(τ)`. It is symplectic by construction
+  (`issymplectic == true`), solves its discrete Euler–Lagrange equations with
+  `LUFactorization()`, and runs `initial_guess!`, `residual!` and `record_finer_solution!` at
+  `0 B` heap allocations. Its default `f_abstol` is `7500 eps(T)`, 1.7e-12 in `Float64` and 8.9e-4
+  in `Float32`, with `min_iterations = 1` and `f_reltol = 0` from `GeometricIntegratorsBase`: the
+  residual floor of the step solve scales with `eps(T)` and is at most 744 `eps` in `Float64` and
+  565 `eps` in `Float32` on the problems of the ODE benchmark, so the default is ten times the
+  largest floor, and with `GeometricIntegratorsBase`'s `8 eps(T)` 66 to 68 of the 400 step solves
+  of the double pendulum end unconverged in `Float64` and 105 in `Float32`, where every step ends
+  `SUCCESS` with the default. A caller's `f_abstol` wins.
+
 ### Changed
 
 - **`VISE` parameter continuation and predictor configuration; the default restart behaviour and

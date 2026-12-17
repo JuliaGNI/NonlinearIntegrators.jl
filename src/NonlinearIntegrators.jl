@@ -128,6 +128,11 @@ export VISE, NestedSymbolicBasis
 include("free_knot/free_knot_spline.jl")
 export FreeKnotSpline
 
+# Variational ODE integrator on a fixed, orthonormalised bubble ELM feature basis.
+include("elm/temporal_elm_basis.jl")
+include("elm/temporal_elm.jl")
+export TemporalELMBasis, TemporalELM, TEMPORAL_ELM_FEATURES
+
 # The plotting API. The data layer — `continuous_solution`, `Trajectory`, the error reductions —
 # and the figure naming scheme are implemented in `src/` rather than in the extension because
 # neither is plotting: every caller of a network or symbolic integrator needs them, whether or not
