@@ -119,7 +119,7 @@ end
     end
 end
 
-@testset "ShallowNetAutodiffReversible symplecticity after mirror chain-rule fix" begin
+@testset "ShallowNetAutodiffReversible symplecticity" begin
     params = (ω = 0.7, ϵ = 0.6, ϕ = 0.9)
     h = 0.4
     z0 = [0.43, 0.27]
