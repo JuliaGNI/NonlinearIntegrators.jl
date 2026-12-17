@@ -53,9 +53,9 @@ end
 # 64 bytes of the smallest heap array, a one-element `Vector{Float64}`, so one such temporary
 # per call fails it. Of each `initial_guess!` figure, 9 248 bytes are the temporaries of the
 # `MidpointExtrapolation` that seeds the sub-step history once per step, as in `integrate`.
-# The `initial_guess!` ceilings are 1.5× the figures above. They sit far
-# below what they must catch: one rebuilt sub-step predictor costs 75 000 to 79 000 bytes per
-# step for the shallow networks and 202 000 for VISE, and one rebuilt OGA dictionary
+# The `initial_guess!` ceilings are 1.5× the figures above. They sit far below what they must
+# catch: one rebuilt sub-step predictor costs 71 536 bytes per step for the 10 sub-steps of
+# the shallow networks and 200 464 for the 100 of VISE, and one rebuilt OGA dictionary
 # 172 000 to 176 000.
 const RESIDUAL_ALLOC_BUDGET = 32
 
