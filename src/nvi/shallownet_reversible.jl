@@ -232,6 +232,7 @@ function GeometricIntegratorsBase.residual!(b::Vector{ST}, sol, params,
     local dvdWc = cache(int, ST).dvdWc
     local dvdbc = cache(int, ST).dvdbc
     local dqdWr₁ = cache(int, ST).dqdWr₁
+    local dqdWr₀ = cache(int, ST).dqdWr₀
     local dqdbr₁ = cache(int, ST).dqdbr₁
     local dqdbr₀ = cache(int, ST).dqdbr₀
     # compute b = - [(P-AF)], the residual in actual action, vatiation with respect to Q_{n,i}
@@ -255,14 +256,21 @@ function GeometricIntegratorsBase.residual!(b::Vector{ST}, sol, params,
         b[D * S + k] = q̄[k] - y
     end
 
+    # Mirrored pairs satisfy W[2i] = -W[2i-1] and b[2i] = W[2i-1] + b[2i-1], so by the
+    # chain rule d/dW[2i-1] = ∂/∂W[2i-1] - ∂/∂W[2i] + ∂/∂b[2i] and
+    # d/db[2i-1] = ∂/∂b[2i-1] + ∂/∂b[2i] across both the quadrature and endpoint terms.
     for i in 1:(S ÷ 2)
         for k in 1:D
             z = zero(ST)
             for j in eachindex(P, F)
-                z += timestep(int) * method(int).b[j] * F[j][k] * dqdWc[j, 2i - 1, k]
-                z += method(int).b[j] * P[j][k] * dvdWc[j, 2i - 1, k]
+                dq = dqdWc[j, 2i - 1, k] - dqdWc[j, 2i, k] + dqdbc[j, 2i, k]
+                dv = dvdWc[j, 2i - 1, k] - dvdWc[j, 2i, k] + dvdbc[j, 2i, k]
+                z += timestep(int) * method(int).b[j] * F[j][k] * dq
+                z += method(int).b[j] * P[j][k] * dv
             end
-            b[D * (S + 1) + D * (i - 1) + k] = dqdWr₁[2i - 1, k] * p̃[k] - z
+            dq1 = dqdWr₁[2i - 1, k] - dqdWr₁[2i, k] + dqdbr₁[2i, k]
+            dq0 = dqdWr₀[2i - 1, k] - dqdWr₀[2i, k] + dqdbr₀[2i, k]
+            b[D * (S + 1) + D * (i - 1) + k] = (dq1 * p̃[k] - dq0 * p̄[k]) - z
         end
     end
 
@@ -270,11 +278,14 @@ function GeometricIntegratorsBase.residual!(b::Vector{ST}, sol, params,
         for k in 1:D
             z = zero(ST)
             for j in eachindex(P, F)
-                z += timestep(int) * method(int).b[j] * F[j][k] * dqdbc[j, 2i - 1, k]
-                z += method(int).b[j] * P[j][k] * dvdbc[j, 2i - 1, k]
+                dq = dqdbc[j, 2i - 1, k] + dqdbc[j, 2i, k]
+                dv = dvdbc[j, 2i - 1, k] + dvdbc[j, 2i, k]
+                z += timestep(int) * method(int).b[j] * F[j][k] * dq
+                z += method(int).b[j] * P[j][k] * dv
             end
-            b[D * (S + 1 + S ÷ 2) + D * (i - 1) + k] = (dqdbr₁[2i - 1, k] * p̃[k] -
-                                                        dqdbr₀[2i - 1, k] * p̄[k]) - z
+            dq1 = dqdbr₁[2i - 1, k] + dqdbr₁[2i, k]
+            dq0 = dqdbr₀[2i - 1, k] + dqdbr₀[2i, k]
+            b[D * (S + 1 + S ÷ 2) + D * (i - 1) + k] = (dq1 * p̃[k] - dq0 * p̄[k]) - z
         end
     end
     # `@debug`, not `show_status ? println(...)`: `residual!` runs once per Newton iteration
