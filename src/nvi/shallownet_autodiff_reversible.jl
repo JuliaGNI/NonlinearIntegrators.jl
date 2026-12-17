@@ -136,27 +136,21 @@ end
 function initial_trajectory!(
         sol, history, params, int::GeometricIntegrator{<:ShallowNetAutodiffReversible},
         initial_trajectory_method::IntegratorExtrapolation)
-    local network_labels = cache(int).network_labels
-    local integrator = default_iguess_integrator(method(int))
-    local h = int.problem.timestep
-    local extrapolation_substep = method(int).extrapolation_substep
-    local D = length(cache(int).q̃)
-    local problem = int.problem
+    local C = cache(int)
+    local h = timestep(int)
+    local D = length(C.q̃)
     local S = nbasis(method(int))
     local x = nlsolution(int)
 
-    tem_ode = similar(problem, [zero(h), h], h / extrapolation_substep,
-        (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
-        max_iterations = 1000)
-
+    pred = _substep_predictor!(
+        C.predictor, int.problem, default_iguess_integrator(method(int)),
+        extrapolation_substep(method(int)))
+    run_substep_predictor!(
+        C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D
-        network_labels[:, k] = tem_sol.q[:, k]#[1].s
-        cache(int).q̃[k] = tem_sol.q[:, k][end]
-        cache(int).p̃[k] = tem_sol.p[:, k][end]
-        x[D * S + k] = cache(int).q̃[k]
+        x[D * S + k] = C.q̃[k]
     end
+    return nothing
 end
 # The ansatz (`apply_NN`, `NN_ansatz`, `VNN_ansatz`, `∂NN_ansatz_∂params`,
 # `∂VNN_ansatz_∂params`) is shared with `ShallowNetAutodiff` and defined once, in
@@ -381,10 +375,10 @@ function record_finer_solution!(sol, int::GeometricIntegrator{<:ShallowNetAutodi
             ps[k][1].b[2i] = ps[k][1].W[2i - 1] + ps[k][1].b[2i - 1]
         end
 
-        ps_vec = zeros(eltype(x), 3S)
-        ps_vec[1:S] = ps[k][2].W[:]
-        ps_vec[(S + 1):2S] = ps[k][1].W[:]
-        ps_vec[(2S + 1):3S] = ps[k][1].b[:]
+        ps_vec = cache(int).ps_vec
+        copyto!(view(ps_vec, 1:S), ps[k][2].W)
+        copyto!(view(ps_vec, (S + 1):2S), ps[k][1].W)
+        copyto!(view(ps_vec, (2S + 1):3S), ps[k][1].b)
 
         for i in eachindex(network_inputs)
             stage_values[i, k] = NN_ansatz(

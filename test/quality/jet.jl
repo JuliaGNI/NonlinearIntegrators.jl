@@ -1,8 +1,9 @@
 # JET optimisation analysis of the Newton hot path.
 #
-# The entry points are the four `residual!` cases of `scripts/jet_residual.jl`, analysed at the
-# concrete argument types that `probe` builds. One line per entry point and element type that a
-# test calls `residual!` with directly: only the `@allocated` and `@inferred` calls in
+# The entry points are the five `residual!` cases (the four shallow-net cases of
+# `scripts/jet_residual.jl` plus `DenseNet`), analysed at the concrete argument types that
+# `probe` builds. One line per entry point and element type that a test calls `residual!`
+# with directly: only the `@allocated` and `@inferred` calls in
 # `inference_and_allocations.jl`, at `Float64`. The `Float32` and `Float16` runs of
 # `nvi/network_integrators_unit.jl` reach `residual!` only through `integrate`, so they get no line.
 
@@ -37,13 +38,15 @@ const KW = (; show_status = false, bias_interval = [-pi, pi], dict_amount = 400)
 
 symbolic_basis() = ShallowNetBasis{Float64}(relu_k(3), 4)
 autodiff_basis() = ShallowNetBasis{Float64}(relu_k(3), 4; symbolic = false)
+densenet_basis() = DenseNetBasis{Float64}(tanh, 3, 3)
 
 const CASES = [
     ("ShallowNet", () -> ShallowNet(symbolic_basis(), QUAD; KW...)),
     ("ShallowNetReversible", () -> ShallowNetReversible(symbolic_basis(), QUAD; KW...)),
     ("ShallowNetAutodiff", () -> ShallowNetAutodiff(autodiff_basis(), QUAD; KW...)),
     ("ShallowNetAutodiffReversible",
-        () -> ShallowNetAutodiffReversible(autodiff_basis(), QUAD; KW...))
+        () -> ShallowNetAutodiffReversible(autodiff_basis(), QUAD; KW...)),
+    ("DenseNet", () -> DenseNet(densenet_basis(), QUAD; training_epochs = 20))
 ]
 
 if !JET_WORKS

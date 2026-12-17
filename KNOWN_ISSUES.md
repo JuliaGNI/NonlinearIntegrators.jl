@@ -734,6 +734,20 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.5.
 - kind: defect
 - found: 2026-08-15
 
+### K58 · The in-place evaluation of the compiled derivative kernels depends on internals of `SymbolicNeuralNetworks` that it does not declare public.
+
+- location: `src/nvi/network_integrator_core.jl` `fn.f.kernel!(out, tmat, psd, 1)`
+- evidence: `_eval_eqset!` dispatches on the type names `SymbolicNeuralNetworks.EquationSetFunction`
+  and `SymbolicNeuralNetworks.InPlaceBatchedFunction`, reads the field `fn.f.kernel!`, and calls
+  the kernel with the argument convention `(out, x, ps, k)`. SymbolicNeuralNetworks 0.11.0
+  exports neither type (`src/SymbolicNeuralNetworks.jl:39-47` of that release), and `[compat]`
+  admits every 0.11.x. A patch release that renames the field or changes the convention breaks
+  the method, or sends the call to the allocating fallback `_eval_eqset!` method. The
+  `residual!` allocation budget of `test/quality/inference_and_allocations.jl` catches the
+  fallback. A public in-place entry point in SymbolicNeuralNetworks removes the dependency.
+- kind: upstream
+- found: #160
+
 ## Reviewing the 0.5 update
 
 Surfaced while reviewing the `SymbolicNeuralNetworks` 0.5 update, after the fixes that review

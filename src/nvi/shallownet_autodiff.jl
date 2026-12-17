@@ -118,36 +118,25 @@ end
 function initial_trajectory!(
         sol, history, params, int::GeometricIntegrator{<:ShallowNetAutodiff},
         initial_trajectory_method::IntegratorExtrapolation)
-    local network_labels = cache(int).network_labels
-    local integrator = default_iguess_integrator(method(int))
-    local h = int.problem.timestep
-    local extrapolation_substep = method(int).extrapolation_substep
-    local D = length(cache(int).q̃)
-    local problem = int.problem
+    local C = cache(int)
+    local h = timestep(int)
+    local D = length(C.q̃)
     local S = nbasis(method(int))
     local x = nlsolution(int)
 
-    tem_ode = similar(problem, [zero(h), h], h / extrapolation_substep,
-        (q = StateVariable(sol.q[:]), p = StateVariable(sol.p[:])))
-    # the cap of 1000 of the step solve; GeometricSolvers' default is 100
-    tem_sol = integrate(tem_ode, integrator; solver = GeometricSolvers.Newton(),
-        max_iterations = 1000)
-
+    pred = _substep_predictor!(
+        C.predictor, int.problem, default_iguess_integrator(method(int)),
+        extrapolation_substep(method(int)))
+    run_substep_predictor!(
+        C.network_labels, C.q̃, C.p̃, pred, sol.t - h, sol.q, sol.p, h)
     for k in 1:D
-        network_labels[:, k] = tem_sol.q[:, k]#[1].s
-        cache(int).q̃[k] = tem_sol.q[:, k][end]
-        cache(int).p̃[k] = tem_sol.p[:, k][end]
-        x[D * S + k] = cache(int).q̃[k]
+        x[D * S + k] = C.q̃[k]
     end
+    return nothing
 end
 
-# Allocation-free. The previous form materialised three slices of `ps` (`ps[1:S]`,
-# `ps[S+1:2S]`, `ps[2S+1:3S]`) plus three broadcast temporaries on every call. This runs
-# inside `ForwardDiff.gradient`, and via `∂VNN_ansatz_∂params` inside a *nested*
-# gradient-of-a-derivative, so each of those six allocations was paid once per Dual chunk,
-# twice over — per quadrature node, per dimension, per Newton residual, per Jacobian column.
-#
-# `ps` is laid out as [W2 (S) | W1 (S) | b1 (S)], so neuron `i` is (ps[i], ps[S+i], ps[2S+i]).
+# Allocation-free evaluation of the hidden layer `Σᵢ W2ᵢ·σ(W1ᵢ·t + b1ᵢ)`.
+# `ps` is laid out as `[W2 (S) | W1 (S) | b1 (S)]`, so neuron `i` is `(ps[i], ps[S+i], ps[2S+i])`.
 function apply_NN(t, ps, S, activation)
     return sum(ps[i] * activation(ps[S + i] * t + ps[2S + i]) for i in 1:S)
 end
@@ -202,20 +191,48 @@ function VNN_ansatz(ps, S, activation, t, q̄, q)
     for i in 1:S)
     return q - q̄ + (one(t) - 2t) * N + t * (one(t) - t) * N′
 end
-# In-place gradients, written into a caller-supplied buffer. These are what `components!` uses.
-#
-# `ForwardDiff.gradient(f, x)` builds a `GradientConfig` whose chunk size is chosen from
-# `length(x)` — a *runtime* value here, since the parameter vector is `3S` long and `S` is a
-# field of the basis. The resulting `Dual` width is therefore not inferable and the call returns
-# `Any`, which propagated into every `view(g, 1:S)` downstream: JET reported twelve runtime
-# dispatches in this function from that one cause alone. `gradient!` returns the buffer it was
-# given, so the type is whatever the caller already knew, and the per-call allocation of the
-# gradient vector goes away with it.
-function ∂NN_ansatz_∂params!(g, ps, S, activation, t, q̄, q)
-    ForwardDiff.gradient!(g, p -> NN_ansatz(p, S, activation, t, q̄, q), ps)
+@inline _act_d1(activation::F, z) where {F} = ForwardDiff.derivative(activation, z)
+@inline function _act_d2(activation::F, z) where {F}
+    ForwardDiff.derivative(x -> ForwardDiff.derivative(activation, x), z)
 end
-function ∂VNN_ansatz_∂params!(g, ps, S, activation, t, q̄, q)
-    ForwardDiff.gradient!(g, p -> VNN_ansatz(p, S, activation, t, q̄, q), ps)
+
+# Closed-form parameter gradients of `NN_ansatz` and `VNN_ansatz`, written in place into `g`.
+# Only the scalar activation derivatives `σ'(z)` and `σ''(z)` use `ForwardDiff.derivative`, so
+# no `GradientConfig` is built and the call stays allocation-free for both plain floats and
+# outer `ForwardDiff.Dual` iterates. The endpoints `q̄` and `q` enter only through `(1-t)q̄ + t q`
+# and drop out of all parameter derivatives.
+function ∂NN_ansatz_∂params!(g, ps, S::Int, activation::F, t, q̄, q) where {F}
+    β = t * (one(t) - t)
+    @inbounds for i in 1:S
+        w2 = ps[i]
+        w1 = ps[S + i]
+        b1 = ps[2S + i]
+        z = w1 * t + b1
+        s0 = activation(z)
+        s1 = _act_d1(activation, z)
+        g[i] = β * s0
+        g[S + i] = β * w2 * t * s1
+        g[2S + i] = β * w2 * s1
+    end
+    return g
+end
+
+function ∂VNN_ansatz_∂params!(g, ps, S::Int, activation::F, t, q̄, q) where {F}
+    β = t * (one(t) - t)
+    βp = one(t) - 2 * t
+    @inbounds for i in 1:S
+        w2 = ps[i]
+        w1 = ps[S + i]
+        b1 = ps[2S + i]
+        z = w1 * t + b1
+        s0 = activation(z)
+        s1 = _act_d1(activation, z)
+        s2 = _act_d2(activation, z)
+        g[i] = βp * s0 + β * w1 * s1
+        g[S + i] = w2 * (βp * t * s1 + β * s1 + β * w1 * t * s2)
+        g[2S + i] = w2 * (βp * s1 + β * w1 * s2)
+    end
+    return g
 end
 
 # Allocating wrappers, kept for `benchmark/compare_derivative_backends.jl`, which measures the
@@ -430,10 +447,10 @@ function record_finer_solution!(sol, int::GeometricIntegrator{<:ShallowNetAutodi
             ps[k][1].b[i] = x[D * (S + 1 + S) + D * (i - 1) + k]
         end
 
-        ps_vec = zeros(eltype(x), 3S)
-        ps_vec[1:S] = ps[k][2].W[:]
-        ps_vec[(S + 1):2S] = ps[k][1].W[:]
-        ps_vec[(2S + 1):3S] = ps[k][1].b[:]
+        ps_vec = cache(int).ps_vec
+        copyto!(view(ps_vec, 1:S), ps[k][2].W)
+        copyto!(view(ps_vec, (S + 1):2S), ps[k][1].W)
+        copyto!(view(ps_vec, (2S + 1):3S), ps[k][1].b)
 
         for i in eachindex(network_inputs)
             stage_values[i, k] = NN_ansatz(
