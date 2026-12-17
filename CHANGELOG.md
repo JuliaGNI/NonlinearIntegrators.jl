@@ -235,13 +235,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   degree of freedom. `J` is a central difference with step `ε = 1e-4`. The bound is
   `e Σ|Jᵢⱼ| + 6e²`, where `e` is the largest entry of the difference to the central difference
   with step `2ε`, an estimate of the error of `J` that includes the solver tolerance and the
-  round-off of the solves. The measured defect is 3.8e-11 against a bound of 1.9e-9 for `silu`, and
-  1.3e-11 against 9.3e-10 for `tanh`. The map is symplectic only for a converged step, so the
-  `Success` assertion is part of the property. With a `residual!` that omits the mirrored chain-rule
-  terms, the same fixtures end `MaxIters`, so the assertion on the outcome fails; the bound on the
-  defect alone does not tell the two residuals apart, because unconverged solves enlarge `e` as
-  well. The gradient testset in the same file checks the residual against the `ForwardDiff` gradient
-  of the discrete action.
+  round-off of the solves. The measured defect is 1.5e-10 against a bound of 1.9e-9 for `silu`, and
+  5.0e-11 against 9.3e-10 for `tanh` (Julia 1.13.5, `GeometricIntegratorsBase` 0.8.2). The map is
+  symplectic only for a converged step, so the `Success` assertion is part of the property. With a
+  `residual!` that omits the mirrored chain-rule terms, the same fixtures end `MaxIters`, so the
+  assertion on the outcome fails; the bound on the defect alone does not tell the two residuals
+  apart, because unconverged solves enlarge `e` as well. The gradient testset in the same file
+  checks the residual against the `ForwardDiff` gradient of the discrete action.
 - **`NestedSymbolicBasis` and `VISE` on one `θ` are tested.** The new file
   `test/vise/nested_symbolic_basis.jl`, in the group `core`, runs in `Float64` and `Float32`. A
   shared chain and two chains per degree of freedom reproduce `CoupledHarmonicOscillator` with

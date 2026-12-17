@@ -136,15 +136,15 @@ end
 end
 
 # The one-step map of a converged variational step is symplectic. With one degree of freedom
-# JᵀΩJ - Ω = (det J - 1) Ω, so the defect is |det J - 1|. J is a central difference with the
-# step ε; its error e per entry (truncation, and the solver tolerance and round-off of the
-# solves divided by ε) is estimated by the difference to the central difference with 2ε,
-# which is three times the truncation error plus the noise of both. For |Eᵢⱼ| ≤ e,
-# |det(J + E) - det J| ≤ e Σ|Jᵢⱼ| + 2e², which is at most e Σ|(J + E)ᵢⱼ| + 6e² in terms of
-# the computed J + E, and that is the bound. The fixtures (S = 4, Gauss 2,
-# the steps below) are ones at which every Newton solve ends `Success`; the test asserts it,
-# because the property holds only for a converged step. With the residual that omits the
-# mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
+# JᵀΩJ - Ω = (det J - 1) Ω, so the defect is |det J - 1|. The computed J = J₀ + E is a central
+# difference with the step ε of the exact Jacobian J₀, det J₀ = 1. The error e per entry of E
+# (truncation, and the solver tolerance and round-off of the solves divided by ε) is estimated
+# by the difference to the central difference with 2ε, which is three times the truncation
+# error plus the noise of both. For |Eᵢⱼ| ≤ e, |det J - det J₀| ≤ e Σ|J₀ᵢⱼ| + 2e², which is at
+# most e Σ|Jᵢⱼ| + 6e² in terms of the computed J, and that is the bound. The fixtures (S = 4,
+# Gauss 2, the steps below) are ones at which every Newton solve ends `Success`; the test
+# asserts it, because the property holds only for a converged step. With a residual that omits
+# the mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
 # separate the two residuals, because the unconverged solves inflate e as well.
 @testset "ShallowNetAutodiffReversible symplecticity" begin
     params = (ω = 0.7, ϵ = 0.6, ϕ = 0.9)
