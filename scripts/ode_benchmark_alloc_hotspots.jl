@@ -12,8 +12,7 @@
 using GeometricIntegrators
 using GeometricIntegratorsBase
 using GeometricIntegratorsBase: GeometricIntegrator, current, initial_guess!,
-                                integrate!, integrate_step!, nlsolution, residual!,
-                                reset!, solutionstep, solve_step!
+                                nlsolution, reset!, solutionstep
 using GeometricSolutions
 using GeometricSolutions: timesteps
 using JLD2
@@ -60,6 +59,8 @@ function run_allocation_hotspot_audit(;
         runs_dir::String = DEFAULT_ODE_RUNS,
         results_dir::String = DEFAULT_ODE_RESULTS
 )
+    mkpath(runs_dir)
+    mkpath(results_dir)
     BLAS.set_num_threads(1)
     catalog, _ = build_ode_problem_catalog()
     sp = catalog[:harmonic_oscillator]

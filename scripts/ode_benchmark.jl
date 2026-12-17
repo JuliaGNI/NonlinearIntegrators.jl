@@ -1,8 +1,9 @@
 # Comprehensive ODE Physics, Structure-Preservation, Activation, Hybrid VISE/NN,
 # TemporalELM, and Allocation/Wall-Clock Benchmark Driver for `NonlinearIntegrators.jl`.
 #
-# Archives run records, Markdown summary tables, and figures under `benchmark-ode/` by default
-# (override with `runs_dir` and `results_dir` keyword arguments).
+# Archives run records under `runs/ode-benchmark/` and Markdown summary tables / figures
+# under `results/ode-benchmark/` by default (override with `runs_dir` and `results_dir`
+# keyword arguments).
 #
 # Usage (from a warm Kaimon session or cold Julia with `--project=...`):
 #   run_tag(:selfcheck)
@@ -14,10 +15,8 @@
 #   run_tag(:perf)
 
 using AbstractNeuralNetworks
-using CairoMakie
 using CompactBasisFunctions
 using ForwardDiff
-using GeometricBase: timestep, timespan
 using GeometricEquations
 using GeometricIntegrators
 using GeometricIntegratorsBase
@@ -28,10 +27,7 @@ using JLD2
 using LinearAlgebra
 using Logging
 using NonlinearIntegrators
-
-Logging.disable_logging(Logging.Warn)
 using Printf
-using Profile
 using QuadratureRules
 using Statistics
 using Symbolics
@@ -39,10 +35,9 @@ using Symbolics
 include(joinpath(@__DIR__, "ode_benchmark_problems.jl"))
 include(joinpath(@__DIR__, "ode_benchmark_diagnostics.jl"))
 
-const DEFAULT_ODE_RUNS = joinpath(@__DIR__, "..", "benchmark-ode", "runs")
-const DEFAULT_ODE_RESULTS = joinpath(@__DIR__, "..", "benchmark-ode", "results")
-const DEFAULT_ODE_FIGURES = joinpath(@__DIR__, "..", "benchmark-ode", "figures")
-const DEFAULT_ODE_ANIMATIONS = joinpath(@__DIR__, "..", "benchmark-ode", "animations")
+const DEFAULT_ODE_RUNS = joinpath(@__DIR__, "..", "runs", "ode-benchmark")
+const DEFAULT_ODE_RESULTS = joinpath(@__DIR__, "..", "results", "ode-benchmark")
+const DEFAULT_ODE_FIGURES = joinpath(@__DIR__, "..", "results", "ode-benchmark", "figures")
 
 # ---- Type-generic activation library (branch-free for Symbolics + ForwardDiff) ----
 
@@ -109,7 +104,6 @@ VISE + neural network ansätze:
 - `:hybrid_fourier_silu` — symbolic cosine backbone + 2-unit phase-embedded SiLU residual
   `∑ a_j silu(u_j cos(ω t) + v_j sin(ω t) + b_j)` (stays bounded for all `t ∈ [0, ∞)`!)
 - `:hybrid_fourier_tanh` — same phase-embedded residual with `tanh`
-- `:hybrid_chain_2d` — shared `NestedSymbolicChain` / coupled 2-DOF hybrid (probes K52/K53 `#157`)
 """
 function build_vise_basis_and_init(problem_id::Symbol, variant::Symbol)
     key = (:vise, problem_id, variant)
@@ -307,8 +301,8 @@ end
 
 """
     run_ode_case(spec, stem, family, label, method_builder;
-                 T, h, solver_kwargs, ref_cache, runs_dir, compute_extra_invariants,
-                 expected_status)
+                 T, h, solver_kwargs, ref_cache, runs_dir, expected_status,
+                 expected_reason, meta, skip_existing)
 
 Run one `(problem, method, T, h)` case, compute all accuracy, energy, invariant,
 kink/branch diagnostics, and archive the record to `joinpath(runs_dir, stem * ".jld2")`.
@@ -359,10 +353,14 @@ function run_ode_case(
         meth = method_builder()
         dofs = method_unknowns_per_step(meth, spec.D)
         t0_wall = time()
-        res = integrate(pr, meth; solver_kwargs...)
+        res = Logging.with_logger(Logging.ConsoleLogger(stderr, Logging.Error)) do
+            integrate(pr, meth; solver_kwargs...)
+        end
         wall_s = time() - t0_wall
         sol = _unpack_sol(res)
-        if res isa Tuple && length(res) >= 2
+        if res isa Tuple && length(res) >= 3
+            internal_vals = res[3]
+        elseif res isa Tuple && length(res) >= 2
             internal_vals = res[2]
         end
         retcode_str = string(sol.retcode)
@@ -691,7 +689,7 @@ function run_study_core(;
                 sp, "core-$(pid)-sn-tanh-s6", :shallownet, "ShallowNet tanh (S=6)",
                 () -> ShallowNet(b_th, GaussLegendreQuadrature(6); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg, ref_cache, runs_dir, skip_existing,
-                expected_status = :unconverged, expected_reason = "Non-polynomial solver floor (Knowledge note)"))
+                expected_status = :unconverged, expected_reason = "Non-polynomial solver floor"))
         push!(recs,
             run_ode_case(
                 sp, "core-$(pid)-sn-silu-s6", :shallownet, "ShallowNet SiLU (S=6)",
@@ -710,7 +708,7 @@ function run_study_core(;
                 :shallownet_rev, "ShallowNetRev SiLU (S=6)",
                 () -> ShallowNetReversible(b_si, GaussLegendreQuadrature(6); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg, ref_cache, runs_dir, skip_existing,
-                expected_status = :unconverged, expected_reason = "Missing mirror chain-rule terms + solver floor"))
+                expected_status = :unconverged, expected_reason = "Non-polynomial solver floor"))
 
         # ShallowNetAutodiff & ShallowNetAutodiffReversible (ReLU^3 S=4, SiLU S=6)
         b_r3_ad = get_shallownet_basis(:relu3, 4; symbolic = false)
@@ -733,7 +731,7 @@ function run_study_core(;
                 :shallownet_ad_rev, "ShallowNetADRev SiLU (S=6)",
                 () -> ShallowNetAutodiffReversible(b_si_ad, GaussLegendreQuadrature(6); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad6, ref_cache, runs_dir, skip_existing,
-                expected_status = :unconverged, expected_reason = "Non-polynomial solver floor + mirror terms"))
+                expected_status = :unconverged, expected_reason = "Non-polynomial solver floor"))
 
         # FreeKnotSpline (S=2 free knots, piecewise Gauss-4) on 1D problems
         # (2D FreeKnotSpline stalls >3 min in nested 4-stage Schur ForwardDiff compilation/solve)
@@ -995,7 +993,7 @@ function run_study_structure(;
         end
     end
     write_summary_markdown(joinpath(results_dir, "summary_longtime.md"),
-        "Long-Time Energy Oscillation vs Secular Drift (T=300–500)", longtime_recs)
+        "Long-Time Energy Oscillation vs Secular Drift (T=150–250)", longtime_recs)
     jldsave(joinpath(runs_dir, "index_structure.jld2");
         struct_rows = struct_rows, longtime_recs = longtime_recs)
     return (; struct_rows, longtime_recs)
@@ -1008,6 +1006,8 @@ function run_study_convergence(;
         results_dir::String = DEFAULT_ODE_RESULTS,
         ref_cache::Dict{Any, Any} = Dict{Any, Any}()
 )
+    mkpath(runs_dir)
+    mkpath(results_dir)
     catalog, _ = build_ode_problem_catalog()
     reg = (regularization_factor = 1e-5, max_iterations = 120)
     b_r3 = get_shallownet_basis(:relu3, 4)
@@ -1115,6 +1115,8 @@ function run_study_activations(;
         results_dir::String = DEFAULT_ODE_RESULTS,
         ref_cache::Dict{Any, Any} = Dict{Any, Any}()
 )
+    mkpath(runs_dir)
+    mkpath(results_dir)
     catalog, _ = build_ode_problem_catalog()
     reg = (regularization_factor = 1e-5, max_iterations = 120)
     recs = Any[]
@@ -1209,6 +1211,8 @@ function run_study_hybrid(;
         results_dir::String = DEFAULT_ODE_RESULTS,
         ref_cache::Dict{Any, Any} = Dict{Any, Any}()
 )
+    mkpath(runs_dir)
+    mkpath(results_dir)
     catalog, _ = build_ode_problem_catalog()
     recs = Any[]
     cases = [

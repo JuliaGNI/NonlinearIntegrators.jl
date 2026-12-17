@@ -6,19 +6,16 @@
 # `run_ode_diagnostics_selfchecks()`.
 
 using ForwardDiff
-using GeometricBase: timestep, timespan
 using GeometricIntegrators
 using GeometricIntegratorsBase
-using GeometricIntegratorsBase: GeometricIntegrator, cache, current, integrate!,
-                                integrate_step!, nlsolution, problem, residual!, reset!,
-                                solutionstep, solver
+using GeometricIntegratorsBase: GeometricIntegrator, current, nlsolution, residual!, reset!,
+                                solutionstep
 using GeometricSolutions
 using GeometricSolutions: timesteps
 import GeometricSolvers
 using LinearAlgebra
 using NonlinearIntegrators
 using Printf
-using Profile
 using QuadratureRules
 using Statistics
 using Test
@@ -116,17 +113,27 @@ function trajectory_errors(
 end
 
 function _unwrap_phase(ϕ::AbstractVector{<:Real})
-    out = Float64.(ϕ)
-    for i in 2:length(out)
-        Δ = out[i] - out[i - 1]
+    n = length(ϕ)
+    out = Vector{Float64}(undef, n)
+    n == 0 && return out
+    shift = 0.0
+    prev = Float64(ϕ[1])
+    out[1] = prev
+    for i in 2:n
+        cur = Float64(ϕ[i]) + shift
+        Δ = cur - prev
         while Δ > π
-            out[i:end] .-= 2π
+            shift -= 2π
+            cur -= 2π
             Δ -= 2π
         end
         while Δ < -π
-            out[i:end] .+= 2π
+            shift += 2π
+            cur += 2π
             Δ += 2π
         end
+        out[i] = cur
+        prev = cur
     end
     return out
 end
@@ -154,10 +161,10 @@ function phase_and_frequency_error(
                            for i in 1:n])
     ϕ_ref = _unwrap_phase([atan(-Float64(p_ref[i][1]) / ws, Float64(q_ref[i][1]) - qc)
                            for i in 1:n])
-    ω_num = _linear_fit(t[1:n], ϕ_num).slope
-    ω_ref = _linear_fit(t[1:n], ϕ_ref).slope
+    ω_num = _linear_fit(@view(t[1:n]), ϕ_num).slope
+    ω_ref = _linear_fit(@view(t[1:n]), ϕ_ref).slope
     rel_freq = abs(ω_num - ω_ref) / max(abs(ω_ref), eps(Float64))
-    max_phase = maximum(abs.(ϕ_num .- ϕ_ref))
+    max_phase = maximum(i -> abs(ϕ_num[i] - ϕ_ref[i]), eachindex(ϕ_num, ϕ_ref))
     return (; rel_freq_err = rel_freq, max_phase_err = max_phase)
 end
 
@@ -240,7 +247,7 @@ function kepler_diagnostics(ts, qs, ps; μ::Float64 = 1.0)
         ϖs[i] = invi.ϖ
     end
     ϖ_unwrapped = _unwrap_phase(ϖs)
-    max_prec = maximum(abs.(ϖ_unwrapped .- ϖ_unwrapped[1]))
+    max_prec = maximum(x -> abs(x - ϖ_unwrapped[1]), ϖ_unwrapped)
     prec_rate = _linear_fit(ts, ϖ_unwrapped).slope
     return (; max_Lz_err = max_Lz, max_e_err = max_e, max_precession = max_prec,
         precession_rate = prec_rate)
@@ -354,12 +361,15 @@ function symplecticity_defect(
 end
 
 """
-    time_reversibility_defect(spec, method_builder, h; nsteps = 4, solver_kwargs = (;))
+    time_reversibility_defect(spec, method_builder, h; nsteps = 4, solver_kwargs = (;),
+                              use_involution = (spec.id != :perturbed_pendulum))
 
-Integrate `nsteps` steps forward with `+h`, then `nsteps` steps backward with `-h`
-(equivalently reversing `p -> -p` for time-reversal-invariant Hamiltonians or using `-h`
-directly when supported). We integrate directly with `timestep = -h` on `(nsteps*h, 0.0)`
-so non-separable systems like PerturbedPendulum are audited faithfully.
+Integrate `nsteps` steps forward with `+h`, then reverse to `t = 0` and return the
+max-norm return defect against `(spec.q0, spec.p0)`. When `use_involution` is `true`
+(the default for time-reversal-invariant Hamiltonians `H(q, -p) = H(q, p)`), the
+backward leg applies the momentum involution `p -> -p` and integrates forward with `+h`.
+When `use_involution` is `false` (default for `:perturbed_pendulum`), the backward leg
+integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`.
 """
 function time_reversibility_defect(
         spec::ODEProblemSpec,
@@ -399,12 +409,12 @@ end
 # ---- 5. Jacobian rank, active-kink, and branch-jump audits -------------------
 
 """
-    jacobian_rank_audit(spec, method_builder, h; solver_kwargs = (;))
+    jacobian_rank_audit(spec, method_builder, h; nsteps = 2, solver_kwargs = (;))
 
-Run one step on `(spec, h)` and inspect the exact ForwardDiff Jacobian of `residual!`
-at the accepted iterate `x_sol`: unknown count, numerical rank (at `√eps`), nullity,
-raw and row-equilibrated condition number, largest singular-value spectral gap (in orders),
-and final residual norm.
+Run `nsteps` steps on `(spec, h)` and inspect the exact ForwardDiff Jacobian of `residual!`
+from the final Newton iteration of the last step: unknown count, numerical rank (at `√eps`),
+nullity, raw and row-equilibrated condition number, largest singular-value spectral gap (in
+orders), and final accepted residual norm (`st.fnorm`).
 """
 function jacobian_rank_audit(
         spec::ODEProblemSpec,
@@ -429,14 +439,17 @@ function jacobian_rank_audit(
     end
     use_svd = (meth isa NonlinearIntegrators.NetworkIntegratorMethod) || (meth isa VISE)
     lin = use_svd ? GeometricSolvers.SVDFactorization() : GeometricSolvers.LUFactorization()
-    glob = use_svd ? GeometricSolvers.Backtracking() : GeometricSolvers.Static()
+    glob = (use_svd || meth isa TemporalELM) ? GeometricSolvers.Backtracking() :
+           GeometricSolvers.Static()
     sv = GeometricSolvers.Newton(; linsolve = lin, globalization = glob, jacobian = rec_jac!)
     int = GeometricIntegrator(pr, meth; solver = sv, solver_kwargs...)
-    integrate(int)
+    last_st = Ref{Any}(nothing)
+    integrate(int; callback = (run, n, st) -> (last_st[] = st))
     J = last_J[]
     x_sol = last_x[]
     n = length(x_sol)
-    res_norm = last_r[]
+    res_norm = (last_st[] !== nothing && hasproperty(last_st[], :fnorm)) ?
+               Float64(last_st[].fnorm) : last_r[]
     if n == 0 || any(!isfinite, J)
         return (; n_unknowns = n, rank = 0, nullity = n, cond_raw = Inf, cond_eq = Inf,
             gap_orders = 0.0, res_norm = res_norm, x_sol = x_sol)

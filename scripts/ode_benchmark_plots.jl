@@ -1,9 +1,9 @@
-# Publication-grade CairoMakie overview and per-chapter figures for
-# `variational-ode-benchmark-report.tex`.
+# Publication-grade CairoMakie overview and per-chapter figures for the
+# `NonlinearIntegrators.jl` ODE benchmark harness.
 #
-# Reads archived `.jld2` records from `benchmark-ode/runs/` and writes:
-# - Multi-panel overview figures (PNG + PDF) to `benchmark-ode/results/`
-# - Per-chapter diagnostic figures (PNG) to `benchmark-ode/figures/`
+# Reads archived `.jld2` records from `runs/ode-benchmark/` and writes:
+# - Multi-panel overview figures (PNG + PDF) to `results/ode-benchmark/`
+# - Per-chapter diagnostic figures (PNG) to `results/ode-benchmark/figures/`
 
 using CairoMakie
 using JLD2
@@ -11,9 +11,9 @@ using LinearAlgebra
 using Printf
 using Statistics
 
-const ODE_RUNS_DIR = joinpath(@__DIR__, "..", "benchmark-ode", "runs")
-const ODE_RESULTS_DIR = joinpath(@__DIR__, "..", "benchmark-ode", "results")
-const ODE_FIGURES_DIR = joinpath(@__DIR__, "..", "benchmark-ode", "figures")
+const ODE_RUNS_DIR = joinpath(@__DIR__, "..", "runs", "ode-benchmark")
+const ODE_RESULTS_DIR = joinpath(@__DIR__, "..", "results", "ode-benchmark")
+const ODE_FIGURES_DIR = joinpath(@__DIR__, "..", "results", "ode-benchmark", "figures")
 
 function _safe_pos(x::Real; floor_val::Float64 = 1e-16)
     (!isfinite(x) || x <= 0.0) ? floor_val : max(Float64(x), floor_val)
@@ -26,6 +26,7 @@ function _load_run(stem::String; runs_dir::String = ODE_RUNS_DIR)
 end
 
 function _save_both(fig, stem::String; dir::String = ODE_RESULTS_DIR)
+    mkpath(dir)
     save(joinpath(dir, stem * ".png"), fig; px_per_unit = 2)
     save(joinpath(dir, stem * ".pdf"), fig)
     return joinpath(dir, stem * ".png")
@@ -34,6 +35,7 @@ end
 const _FAM_COLORS = Dict{Symbol, Any}(
     :vprk => Makie.wong_colors()[1],
     :cgvi => Makie.wong_colors()[1],
+    :temporal_elm => :teal,
     :shallownet => Makie.wong_colors()[2],
     :shallownet_rev => Makie.wong_colors()[3],
     :shallownet_ad => Makie.wong_colors()[4],
@@ -199,10 +201,11 @@ function plot_overview_longtime_and_rank(;
     core_p = joinpath(runs_dir, "index_core.jld2")
     if isfile(core_p)
         crecs = load(core_p)["recs"]
-        fams = [:vprk, :shallownet, :shallownet_rev, :shallownet_ad,
+        fams = [:vprk, :temporal_elm, :shallownet, :shallownet_rev, :shallownet_ad,
             :shallownet_ad_rev, :vise, :hybrid_vise_nn, :free_knot]
         flabels = Dict(
-            :vprk => "VPRKGauss", :shallownet => "ShallowNet", :shallownet_rev => "ShallowNetRev",
+            :vprk => "VPRKGauss", :temporal_elm => "TemporalELM",
+            :shallownet => "ShallowNet", :shallownet_rev => "ShallowNetRev",
             :shallownet_ad => "ShallowNetAD", :shallownet_ad_rev => "ShallowNetADRev",
             :vise => "VISE", :hybrid_vise_nn => "Hybrid VISE+NN", :free_knot => "FreeKnotSpline"
         )
@@ -458,7 +461,7 @@ function plot_overview_perf(;
     ho_p = filter(r -> r.problem == :harmonic_oscillator && r.residual_bytes >= 0, prows)
     yh = collect(1:length(ho_p))
     vals_r = [Float64(r.residual_bytes) for r in ho_p]
-    max_r = max(maximum(vals_r), 100.0)
+    max_r = isempty(vals_r) ? 100.0 : max(maximum(vals_r), 100.0)
     ax3 = Axis(fig[2, 1];
         title = "(c) Hot-Path residual! Allocations per Call (Harmonic Oscillator, D=1)",
         xlabel = "Bytes per residual! call (0 = allocation-free)",
@@ -482,7 +485,7 @@ function plot_overview_perf(;
         xlabel = "Bytes / step", xscale = log10,
         yticks = (ya, [r.label for r in ho_all]),
         yreversed = true,
-        limits = ((1e3, max(maximum(vb) * 18.0, 1e8)), nothing)
+        limits = ((1e3, isempty(vb) ? 1e8 : max(maximum(vb) * 18.0, 1e8)), nothing)
     )
     cb = [get(_FAM_COLORS, r.family, :gray) for r in ho_all]
     scatter!(ax4, vb, ya; color = cb, markersize = 11)
@@ -502,6 +505,7 @@ function plot_chapter_figures(;
         runs_dir::String = ODE_RUNS_DIR,
         figures_dir::String = ODE_FIGURES_DIR
 )
+    mkpath(figures_dir)
     # Helper: 2-panel trajectory/phase portrait + Hamiltonian error
     function _two_panel_1d(
             out_stem, title_str, stems_labels; q_comp = 1, symp_ref = nothing)
@@ -647,7 +651,7 @@ function plot_chapter_figures(;
             ("core-morse_oscillator-rk4", "RK4", :dot)
         ])
 
-    # Ch4: Reversible variants (mirror-term bug diagnosis) on Perturbed Pendulum
+    # Ch4: Reversible variants on Perturbed Pendulum
     _two_panel_1d("ch4_reversible_perturbed_pendulum",
         "Reversible Variants — Perturbed Pendulum (h = 0.5)",
         [

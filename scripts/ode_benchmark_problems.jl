@@ -5,7 +5,6 @@
 # regimes (chaotic Hénon–Heiles, high-eccentricity Kepler e=0.7 & e=0.9, Double Pendulum,
 # strongly anharmonic Morse oscillator) and a 16-DOF Toda lattice scaling benchmark.
 
-using GeometricBase
 using GeometricEquations
 using GeometricIntegrators
 using GeometricProblems

@@ -1,6 +1,6 @@
 # Single-command driver to regenerate all ODE benchmark studies, allocation hotspot
 # audits, Markdown summary tables, and CairoMakie figures into
-# `benchmark-ode/{runs,results,figures}/` (override via keyword arguments).
+# `runs/ode-benchmark/` and `results/ode-benchmark/` (override via keyword arguments).
 #
 # Run with `--project=scripts`:
 #   include("scripts/run_all_ode_benchmarks.jl")
@@ -28,6 +28,6 @@ function run_all_ode(;
     run_tag(:convergence; runs_dir, results_dir, ref_cache)
     run_tag(:activations; runs_dir, results_dir, ref_cache)
     run_tag(:core; runs_dir, results_dir, ref_cache)
-    generate_all_ode_figures()
+    generate_all_ode_figures(; runs_dir, results_dir, figures_dir)
     return 0
 end
