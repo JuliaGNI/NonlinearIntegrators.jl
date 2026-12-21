@@ -17,6 +17,7 @@ if "core" in GROUPS
     @safetestset "Inference and allocations" include("quality/inference_and_allocations.jl")
     @safetestset "Plots" include("plots.jl")
     @safetestset "ShallowNet accuracy" include("integration/shallownet_accuracy.jl")
+    @safetestset "ReLU³ CGVI collapse" include("integration/relu3_cgvi_collapse.jl")
     @safetestset "Reversible variational gradient" include("nvi/reversible_variational_gradient.jl")
     @safetestset "Sub-step predictor" include("nvi/network_integrator_core.jl")
     @safetestset "Ensemble members" include("integration/ensemble.jl")

@@ -462,6 +462,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **Minimal-width `ReLU³` shallow-network integrators are tested for collapse to cubic Galerkin
+  (`CGVINodal`).** The new file `test/integration/relu3_cgvi_collapse.jl`, in the group `core`,
+  verifies on a 20-step `HarmonicOscillator` (`m = 1.7`, `k = 0.85`, `q₀ = [0.6]`, `p₀ = [0.35]`,
+  `h = 1.0`) that `ShallowNet` (`S = 4`, `ReLU³`, `R = 4` and `8`) and `ShallowNetReversible`
+  (`S = 4`, `ReLU³`, `R = 8`) end `ReturnCode.Success` at `Float64` and match
+  `CGVINodal(Lagrange(nodes(LobattoLegendreQuadrature(Float64, 4))),
+  GaussLegendreQuadrature(Float64, 4))` within `tol = 20 * 6e-13 = 1.2e-11` (from `ShallowNet`'s
+  default `f_abstol`), with measured maxima of `2.83e-15`–`4.44e-15` in `q` and
+  `3.66e-15`–`5.44e-15` in `p` (Julia 1.13.5, `GeometricIntegrators` 0.21.2). `CGVI` on four
+  Gauss–Legendre nodes agrees with `CGVINodal` within `3.55e-15` in `q` and `5.22e-15` in `p`, while
+  `CGVINodal`'s discretisation error against the exact flow (`5.37e-6` in `q`, `6.36e-6` in `p`)
+  sits far above `tol`, so the bound isolates ansatz-space equivalence on `ℙ₃` rather than proximity
+  to the analytic solution. Two negative controls fail the same bound in both `q` and `p`: widening
+  to `S = 5` (`ReLU³`, `R = 8`, `ReturnCode.Success`) gives `6.04e-7` in `q` and `7.32e-7` in `p`,
+  and replacing `ReLU³` with `tanh` (`S = 4`, `R = 8`) gives `1.15e-4` in `q` and `7.77e-5` in `p`.
+  `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency with `[compat]` `0.21`,
+  matching `GeometricIntegratorsBase` `0.8.4` and `julia` `1.13` in `Project.toml` (which is
+  unchanged).
 - **The solver defaults are tested on runs that converge only with them.** In
   `test/nvi/network_integrators_unit.jl`, one step of the `S = 6` `ShallowNet` run above ends
   `SUCCESS` below its `f_abstol` of 6e-13 (with `√eps`: `LINESEARCH_FAILED` at 6.7e-7), and 10
