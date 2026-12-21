@@ -465,20 +465,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Minimal-width `ReLU³` shallow-network integrators are tested for collapse to cubic Galerkin
   (`CGVINodal`).** The new file `test/integration/relu3_cgvi_collapse.jl`, in the group `core`,
   verifies on a 20-step `HarmonicOscillator` (`m = 1.7`, `k = 0.85`, `q₀ = [0.6]`, `p₀ = [0.35]`,
-  `h = 1.0`) that `ShallowNet` (`S = 4`, `ReLU³`, `R = 4` and `8`) and `ShallowNetReversible`
+  `h = 0.8`) that `ShallowNet` (`S = 4`, `ReLU³`, `R = 4` and `8`) and `ShallowNetReversible`
   (`S = 4`, `ReLU³`, `R = 8`) end `ReturnCode.Success` at `Float64` and match
   `CGVINodal(Lagrange(nodes(LobattoLegendreQuadrature(Float64, 4))),
   GaussLegendreQuadrature(Float64, 4))` within `tol = 20 * 6e-13 = 1.2e-11` (from `ShallowNet`'s
-  default `f_abstol`), with measured maxima of `2.83e-15`–`4.44e-15` in `q` and
-  `3.66e-15`–`5.44e-15` in `p` (Julia 1.13.5, `GeometricIntegrators` 0.21.2). `CGVI` on four
-  Gauss–Legendre nodes agrees with `CGVINodal` within `3.55e-15` in `q` and `5.22e-15` in `p`, while
-  `CGVINodal`'s discretisation error against the exact flow (`5.37e-6` in `q`, `6.36e-6` in `p`)
-  sits far above `tol`, so the bound isolates ansatz-space equivalence on `ℙ₃` rather than proximity
-  to the analytic solution. As a negative control, widening to `S = 5` (`ReLU³`, `R = 8`) still
-  ends `ReturnCode.Success` on every step yet fails the same bound in both `q` (`6.04e-7`) and `p`
-  (`7.32e-7`). `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency with
-  `[compat]` `0.21`, matching `GeometricIntegratorsBase` `0.8.4` and `julia` `1.13` in
-  `Project.toml` (which is unchanged).
+  default `f_abstol`), with measured maxima of `1.67e-15`–`2.89e-15` in `q` and
+  `1.80e-15`–`2.89e-15` in `p` (Julia 1.13.5, `GeometricIntegrators` 0.21.2,
+  `GeometricIntegratorsBase` 0.8.4). `CGVI` on four Gauss–Legendre nodes completes all 20
+  accepted steps (`stats.naccept == nsteps`, with `retcode` unasserted because its default
+  `f_abstol = 8 eps(Float64)` can end `ReturnCode.Stalled` just above that floor) and agrees with
+  `CGVINodal` within `2.75e-15` in `q` and `3.94e-15` in `p`, while `CGVINodal`'s discretisation
+  error against the exact flow (`1.25e-6` in `q`, `1.34e-6` in `p`) sits far above `tol`, so the
+  bound isolates ansatz-space equivalence on `ℙ₃` rather than proximity to the analytic solution. As
+  a negative control, widening to `S = 5` (`ReLU³`, `R = 8`) still ends `ReturnCode.Success` on
+  every step yet fails the same bound in both `q` (`3.05e-8`) and `p` (`3.83e-8`).
+  `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency with `[compat]` `0.21`,
+  matching `GeometricIntegratorsBase` `0.8.4` and `julia` `1.13` in `Project.toml` (which is
+  unchanged).
 - **The solver defaults are tested on runs that converge only with them.** In
   `test/nvi/network_integrators_unit.jl`, one step of the `S = 6` `ShallowNet` run above ends
   `SUCCESS` below its `f_abstol` of 6e-13 (with `√eps`: `LINESEARCH_FAILED` at 6.7e-7), and 10

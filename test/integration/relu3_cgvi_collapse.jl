@@ -1,11 +1,13 @@
 # Equivalence of the minimal-width ReLU³ shallow-network variational integrator and the cubic
 # polynomial Galerkin variational integrator (`CGVINodal` / `CGVI` on four nodes).
 #
-# Four `ReLU³` neurons whose knots fall outside the normalised step interval `[0, 1]` are four
-# pure cubics on `[0, 1]`, so their span is `ℙ₃` — the exact trial space of cubic Galerkin
-# integrators. Because the discrete action depends only on the ansatz space and not on its
-# parametrisation, the discrete Euler–Lagrange equations have the same solution, independently of
-# the Gauss–Legendre quadrature order `R ≥ 4` (which integrates the cubic-ansatz action exactly).
+# Four `ReLU³` neurons that are active on `[0, 1]` (`wᵢ t + bᵢ > 0`) with distinct knots outside
+# `[0, 1]` restrict to four linearly independent cubics on `[0, 1]`, spanning `ℙ₃` — the trial
+# space of cubic Galerkin integrators. Because the discrete action depends only on the ansatz
+# space and not on its parametrisation, the discrete Euler–Lagrange equations have the same
+# solution. For a quadratic Lagrangian (`HarmonicOscillator`), the cubic-ansatz integrand has
+# degree 6, so any Gauss–Legendre quadrature with `R ≥ 4` (exact up to degree `2R - 1 ≥ 7`)
+# integrates the discrete action exactly and yields the same solution independently of `R`.
 #
 # A control that breaks the minimal-width hypothesis must fail the same trajectory-agreement bound:
 # increasing the width to `S = 5` widens the trial space beyond `ℙ₃` (with `R = 8` resolving the
@@ -17,12 +19,12 @@ using GeometricIntegrators: CGVI, CGVINodal
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
 
 @testset "ReLU³ S = 4 collapses to cubic Galerkin (CGVINodal)" begin
-    # Non-unit mass, stiffness and non-zero initial momentum, with `ω = √0.5` so `ω h ≈ 0.707`
-    # lies in the converging range at `h = 1.0`.
+    # Non-unit mass, stiffness, timestep and non-zero initial momentum, with `ω = √0.5` so
+    # `ω h ≈ 0.566` lies in the converging range at `h = 0.8`.
     params = (m = 1.7, k = 0.85, ω = sqrt(0.85 / 1.7))
     q₀ = [0.6]
     p₀ = [0.35]
-    h = 1.0
+    h = 0.8
     nsteps = 20
     T = nsteps * h
 
@@ -37,8 +39,12 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
     sol_nodal = integrate(prob, cgvi_nodal)
     sol_cgvi = integrate(prob, cgvi)
 
+    # `sol_nodal` is the reference for the network integrators. `sol_cgvi` uses `CGVI`'s default
+    # `f_abstol = 8 eps(Float64)`, so its Newton solve can finish `ReturnCode.Stalled` just above
+    # that floor while still matching `sol_nodal` to round-off; its `retcode` is not asserted.
     @test sol_nodal.retcode == ReturnCode.Success
     @test sol_nodal.stats.naccept == nsteps
+    @test sol_cgvi.stats.naccept == nsteps
 
     q_nodal = collect(sol_nodal.q[:, 1])
     p_nodal = collect(sol_nodal.p[:, 1])
@@ -53,7 +59,7 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
     # default `f_abstol` in `Float64` is `6e-13` (and `ShallowNetReversible`'s is `5e-13`;
     # `CGVINodal`'s is `8 eps(Float64)`). Accumulated over `nsteps = 20` steps of a linear
     # oscillator, two methods solving the same discrete Euler–Lagrange equations agree within
-    # `nsteps * 6e-13 = 1.2e-11`, far below the step discretisation error (`~5e-6`).
+    # `nsteps * 6e-13 = 1.2e-11`, far below the step discretisation error (`~1e-6`).
     tol = nsteps * 6e-13
 
     # Both polynomial Galerkin formulations share the same trial space and quadrature rule.
