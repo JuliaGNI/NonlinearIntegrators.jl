@@ -223,11 +223,10 @@ All of these predate the move to GeometricOptimizers; none is a regression.
 - kind: docs
 - found: 2026-08-16
 
-### K11 · `DenseNet`'s `TrainingMethod` passes the whole `NeuralNetwork` to `mse_loss`
+### K11 · `DenseNet`'s `TrainingMethod` passes the whole `NeuralNetwork` to `mae_loss`
 
-- location: —
-- evidence: where
-  `ShallowNet` passes the bare model, so the loss closure captures more than it needs. Both
+- location: `src/nvi/densenet.jl` `loss(p) = mae_loss(network_inputs, labels, PNN,`
+- evidence: `ShallowNet` passes the bare model, so the loss closure captures more than it needs. Both
   work; they should agree.
 - kind: defect
 - found: 2026-08-16
@@ -683,24 +682,13 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ## Dead code and documentation
 
-### K21 · `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` have drifted apart in two spots where they should read identically.
+### K21 · `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` spell the accumulator of `update!` in two ways.
 
-- location: `src/nvi/shallownet_autodiff.jl:434`
-- evidence: The two integrators are near-copies of each other, so
-  every gratuitous difference is a place a reader has to stop and work out whether it is
-  meaningful. Neither of these is:
-
-  - `update!` initialises its accumulator as `zero(eltype(sol.p))` in
-    `src/nvi/shallownet_autodiff.jl:434` and as `zero(DT)` in
-    `src/nvi/shallownet_autodiff_reversible.jl:443`. Same type, two spellings; `zero(DT)` is
-    the one that says where the type comes from.
-  - The two `show_status ? println(...)` residual dumps at the end of `residual!` are live in
-    `shallownet_autodiff_reversible.jl:428-429` and commented out in
-    `shallownet_autodiff.jl:419-420`. `show_status` defaults to `false`, so nothing prints
-    either way, but the pair should agree on whether the facility exists.
-
-  Both surfaced while reviewing the `*_anstaz_*` → `*_ansatz_*` rename, which read the two
-  files side by side.
+- location: `src/nvi/shallownet_autodiff.jl` `z = zero(eltype(sol.p))`
+- evidence: The two integrators are near-copies of each other, so every gratuitous difference is a
+  place where a reader has to stop and work out whether it is meaningful. The other file has
+  `src/nvi/shallownet_autodiff_reversible.jl` `z = zero(DT)`. Same type, two spellings; `zero(DT)`
+  is the one that says where the type comes from.
 - kind: defect
 - found: 2026-08-14
 
@@ -894,7 +882,7 @@ Unless an entry says otherwise, its numbers are one step of the pendulum `L = v�
 with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and `μ` the
 `regularization_factor`.
 
-### K73 · The default seed of `ShallowNetAutodiff`, `OGA1dNormalized`, starts the step solve where it stalls; `OGA1d` does not.
+### K73 · With `μ = 0`, the default seed of `ShallowNetAutodiff`, `OGA1dNormalized`, starts the step solve where it stalls; `OGA1d` does not.
 
 - location: `src/nvi/shallownet_autodiff.jl` `initial_guess_method::IPMT = OGA1dNormalized(),`
 - evidence: ReLU³, `S = 4`, `μ = 0`. With `R = 8` the default ends `STALLED` at a residual of 1.1e-10
@@ -958,12 +946,13 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: defect
 - found: 2026-12-21, audit
 
-### K79 · A run of `FreeKnotSpline` reports `Success` whatever its inner solves return.
+### K79 · A run of `FreeKnotSpline` that completes reports `Success`, also where an inner solve ends with another return code.
 
 - location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
 - evidence: `integrate_step!` returns `nothing`, so `sol.stats` holds 0 iterations and no failure.
   `dense_newton` accepts a residual up to 10 000 times its tolerance after a return code other than
-  `SUCCESS`. The worst status of the inner solves as return value closes it.
+  `SUCCESS`; above that level the step throws. The worst status of the inner solves as return value
+  closes it.
 - kind: defect
 - found: 2026-12-21, audit
 
@@ -998,7 +987,7 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: docs
 - found: 2026-12-21, audit
 
-### K83 · The benchmark sets `TemporalELM` with `:chebykan`, of polynomial degree 7, beside Gauss methods with 2 to 4 stages only.
+### K83 · The accuracy studies of the benchmark set `TemporalELM` with `:chebykan`, of polynomial degree 7, beside Gauss methods with 2 to 4 stages only.
 
 - location: `scripts/ode_benchmark.jl` `# TemporalELM (ChebyKAN r=6, SiLU r=6 on Gauss-8)`
 - evidence: at `h = 1` the error of one step is 2.4e-15 for `TemporalELM`, 5.2e-9 for
@@ -1019,9 +1008,10 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 ### K85 · The benchmark never records the accuracy of its reference solutions.
 
 - location: `scripts/ode_benchmark_problems.jl` `ref_diff = NaN`
-- evidence: both callers pass `check_refinement = false`. With the check on, the largest difference
-  over the times of the core study is 5.8e-13, on the Morse oscillator, so no result changes. The
-  runs to `T = 150` and 250 are not checked.
+- evidence: both callers in `scripts/ode_benchmark.jl` pass `check_refinement = false`, and no record
+  holds the field `refinement_diff`. With the check on, the largest difference over the times of the
+  core study is 5.8e-13, on the Morse oscillator, so no result changes. The runs to `T = 150` and
+  250 are not checked.
 - kind: missing test
 - found: 2026-12-21, audit
 
@@ -1035,23 +1025,24 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: missing test
 - found: 2026-12-21, audit
 
-### K87 · The docstring of `ShallowNetAutodiff` and two comments of the scripts contradict the code.
+### K87 · The docstrings of `ShallowNetAutodiff` and `reference_solution` contradict the code, and the description of the perturbed pendulum names a term that does not change the motion.
 
 - location: `src/nvi/shallownet_autodiff.jl` `The ansatz and optimisation are otherwise identical to`
 - evidence: the ansatz of `ShallowNetAutodiff` is `(1 − t) q̄ + t q + t (1 − t) N(t)` and not `N(t)`,
   and its default seed differs. `scripts/experiments.jl`
   `panel is measured against. Eighth order at` names order 8 for `Gauss(8)`, which has 8 stages and
-  order 16. `scripts/ode_benchmark_problems.jl` `"VISE benchmark; non-separable` presents the coupling
-  of `PerturbedPendulum` as the perturbation; with a constant `φ` the term linear in `q̇` is a total
-  derivative, and only the term `A² q²/2` changes the motion.
+  order 16. `scripts/ode_benchmark_problems.jl` `"VISE benchmark; non-separable` names only the
+  coupling `q q̇` of `PerturbedPendulum`; with a constant `φ` its term `A q q̇` in the Lagrangian is a
+  total derivative, and only the term `A² q²/2` changes the motion.
 - kind: docs
 - found: 2026-12-21, audit
 
 ### K88 · `box_init_plain` draws typed random numbers, so a `Float32` and a `Float64` `DenseNet` start from different streams.
 
 - location: `src/nvi/utilities.jl` `p = rand(rng, T, input_dim)`
-- evidence: `rand(rng, T, …)` and `randn(rng, T, …)` take another stream for each `T`. An untyped draw
-  that is converted to `T` closes it. Read, not run.
+- evidence: `rand(rng, T, …)` and `randn(rng, T, …)` take another stream for each `T`.
+  `box_init_plain(1, 3, T; rng = Random.Xoshiro(1))` gives the weights 1.079, 3.320 and 11.755 in
+  `Float64` and 1.078, 1.028 and 9.410 in `Float32`. An untyped draw that is converted to `T` closes it.
 - kind: defect
 - found: 2026-12-21, audit
 
@@ -1059,8 +1050,8 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 
 - location: `src/nvi/densenet.jl` `C.X[i][d] = x[D * (i - 1) + d]`
 - evidence: the unknowns are packed per degree of freedom (`src/nvi/densenet.jl`
-  `off = (d - 1) * NP`), and the line reads them as interleaved. No other line reads the array. The removal of the
-  loop closes it.
+  `function densenet_unpack!(`), and the line reads them as interleaved. No line reads the array. The
+  removal of the loop and of the field closes it.
 - kind: dead code
 - found: 2026-12-21, audit
 
