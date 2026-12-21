@@ -954,8 +954,10 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
 - evidence: `integrate_step!` returns `nothing`, so `sol.stats` holds 0 iterations and no failure.
   `dense_newton` accepts a residual up to 10 000 times its tolerance after a return code other than
-  `SUCCESS`; above that level the step throws. The worst status of the inner solves as return value
-  closes it.
+  `SUCCESS` and returns `nothing` above that level. In `descend_knots`, a trial solve returning
+  `nothing` halves the step `s` and can retain the previous accepted state, whereas a `nothing`
+  from the cubic, initial reduced-action, or final full-system solve makes the caller throw. The
+  worst status of the inner solves as return value closes it.
 - kind: defect
 - found: 2026-12-21, audit
 
