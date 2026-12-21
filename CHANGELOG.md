@@ -459,6 +459,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quadrature of at least 8 Gauss–Legendre nodes. With 4 nodes the step solve stops at a residual
   that falls with the step, the error of the quadrature, above the default `f_abstol` of 1.2e-14,
   which was measured with 8 nodes.
+- `KNOWN_ISSUES.md` gives each ID to one entry: the two entries on `VISE` and the coupled oscillator
+  that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
+  leave the file, because the code that they describe is fixed or removed. K73 to K89 are new, from
+  an audit of the seeds, the solver outcomes and the benchmark scripts.
 
 ### Tests
 
@@ -492,7 +496,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test "each coordinate of the coupled oscillator follows the flow on each step" of
   `test/vise/nested_symbolic_basis.jl` compares each coordinate with the flow, within half of the
   exact displacement of `q₂` on step 1, in place of checking only that it changes: a `q₂` that
-  moves away from the flow passed the old check while the defect of `KNOWN_ISSUES.md` K53 stays.
+  moves away from the flow passed the old check while the defect of `KNOWN_ISSUES.md` K72 stays.
 - **`ShallowNetAutodiffReversible` is tested for symplecticity at fixtures where every Newton
   solve converges.** The testset `ShallowNetAutodiffReversible symplecticity` in
   `test/nvi/reversible_variational_gradient.jl` runs one step of `PerturbedPendulum` with `S = 4`
@@ -518,7 +522,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chain's block, and each wrong shape throws its own error. On the coupled problem with its
   default `k = 1`, two steps of the one chain per degree of freedom, from the exact weights of the
   decoupled problem, move `q₁` on each step; that `q₂` moves too is a `@test_broken`, because
-  `VISE` reports `SUCCESS` while `q₂` stops (`KNOWN_ISSUES.md` K53, which predates this release).
+  `VISE` reports `SUCCESS` while `q₂` stops (`KNOWN_ISSUES.md` K72, which predates this release).
   `test/vise/vise_unit.jl` runs its
   accuracy testset in `Float32` too, and its new testset `the restart rule` checks the start of
   the step solve: `init_w` on the first step and after a drift of more than 1 from it, else the

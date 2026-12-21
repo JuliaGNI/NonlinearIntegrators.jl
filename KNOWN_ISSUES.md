@@ -196,22 +196,11 @@
 
 All of these predate the move to GeometricOptimizers; none is a regression.
 
-### K6 · `mse_loss` is not the mean squared error.
+### K7 · No call site passes the boundary penalty `λ` of `mae_loss`.
 
-- location: —
-- evidence: It returns `mean(abs, y_pred - y)`, the mean
-  *absolute* error — as its own docstring says. Renaming it touches every training call site,
-  so it is left alone rather than changed silently; whichever way it is resolved, the name and
-  the formula should agree.
-- kind: defect
-- found: 2026-08-14
-
-### K7 · `mse_loss`'s `μ` keyword is unused
-
-- location: —
-- evidence: , and its `λ` defaults to `0.0`, which switches off the
-  boundary penalty `λ * |NN(x[1], ps) - y[1]|²` that is the only thing `λ` and `μ` are there
-  for. No call site passes either, so the penalty is dead code at present.
+- location: `src/nvi/utilities.jl` `function mae_loss(x, y::AbstractArray{T}, NN, ps; λ = 0) where {T}`
+- evidence: `λ` defaults to `0`, which switches off the penalty `λ * |NN(x[1], ps) - y[1]|²`. The four
+  calls in `src/nvi/shallownet.jl` and `src/nvi/densenet.jl` do not pass it, so the penalty is dead code.
 - kind: dead code
 - found: 2026-08-14
 
@@ -234,17 +223,6 @@ All of these predate the move to GeometricOptimizers; none is a regression.
 - kind: docs
 - found: 2026-08-16
 
-### K10 · `box_init_plain` defaults to `Float32`
-
-- location: —
-- evidence: and the three LSGD call sites take that default,
-  so a `Float64` DenseNet is seeded from `Float32` random draws that are then widened on
-  assignment. The suite's no-silent-upcast gate does not catch it, being a downcast of the
-  *seed* rather than of the solution. It should take the working precision, as
-  `simpson_quadrature` and the OGA dictionaries do.
-- kind: defect
-- found: 2026-08-14
-
 ### K11 · `DenseNet`'s `TrainingMethod` passes the whole `NeuralNetwork` to `mse_loss`
 
 - location: —
@@ -265,19 +243,6 @@ All of these predate the move to GeometricOptimizers; none is a regression.
 - kind: defect
 - found: 2026-11-01
 
-## Loops and allocation
-
-### K12 · Four loop-invariant assignments sit inside `for i in 1:S₁`
-
-- location: `src/nvi/densenet.jl`
-- evidence: in
-  `src/nvi/densenet.jl`, in both `initial_params!` methods, in `components!` and in
-  `record_finer_solution!`. Only the `ps[k].L2.W[:, i]` line depends on `i`; the other four
-  slices are rewritten identically `S₁` times. `components!` runs on every residual evaluation,
-  so this is on the Newton path.
-- kind: defect
-- found: 2026-08-14
-
 ## Derivative evaluation
 
 Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
@@ -297,21 +262,6 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   Newton path rather than an order of magnitude. Deliberately out of scope for both updates;
   it needs the derivative bookkeeping in `components!` reindexed, and `unflatten`'s batch
   layout (`m × (n·N)`, column-major) worked into the slicing.
-- kind: defect
-- found: 2026-08-14
-
-### K15 · The autodiff pair computes the velocity with `Zygote` and its parameter gradient with `ForwardDiff`,
-
-- location: `src/nvi/shallownet_autodiff.jl:228`
-- evidence: for the same expression. `VNN_ansatz_zygote`
-  (`src/nvi/shallownet_autodiff.jl:228`) is what fills `V` at the quadrature nodes
-  (`shallownet_autodiff.jl:341`, `shallownet_autodiff_reversible.jl:351`), while
-  `∂VNN_ansatz_∂params` differentiates the `ForwardDiff` version, `VNN_ansatz`
-  (`shallownet_autodiff.jl:230-232`). Both compute `dq_h/dt`. Reverse mode for a
-  scalar-in/scalar-out derivative is the wrong tool, and the mismatch is at odds with the
-  `Autodiff` name, which the 0.3.0 rename introduced to mean `ForwardDiff`. Switching the
-  value to `VNN_ansatz` looks like a one-line change; it is untested and would move the
-  numbers, so it is not one to make blind.
 - kind: defect
 - found: 2026-08-14
 
@@ -433,7 +383,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
-### K52 · On the coupled oscillator, `VISE` with the shared chain fails the step solve on every step.
+### K71 · On the coupled oscillator, `VISE` with the shared chain fails the step solve on every step.
 
 - location: `src/vise/vise.jl`
 - evidence: a review probe ran `VISE` with the shared chain
@@ -449,10 +399,10 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: found late
 - found: 2026-12-13, review of the `NestedSymbolicBasis` branch
 
-### K53 · On the coupled oscillator, `VISE` with one chain or one expression per degree of freedom reports success while `q₂` stops moving.
+### K72 · On the coupled oscillator, `VISE` with one chain or one expression per degree of freedom reports success while `q₂` stops moving.
 
 - location: `src/vise/vise.jl`
-- evidence: the probe of K52, with `NestedSymbolicBasis{T}(dof_chain(), dof_chain())` of
+- evidence: the probe of K71, with `NestedSymbolicBasis{T}(dof_chain(), dof_chain())` of
   `test/vise/nested_symbolic_basis.jl` and with the expression basis
   `W_d[1] cos(W_d[2] t + W_d[3])`, each started at the exact weights of the decoupled problem
   (`test/vise/nested_symbolic_basis.jl` `function dof_start(`). In `Float64` all 10 steps end
@@ -733,56 +683,6 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ## Dead code and documentation
 
-### K18 · `default_iparams` is defined for three integrators and called nowhere.
-
-- location: `src/nvi/shallownet_autodiff.jl:47`
-- evidence: `src/nvi/shallownet_autodiff.jl:47`, `src/nvi/shallownet_reversible.jl:58` and
-  `src/nvi/shallownet_autodiff_reversible.jl:55` each declare it; nothing in `src/`, `test/`,
-  `scripts/`, `benchmark/` or `docs/` reads it. The values duplicate the defaults the
-  constructors already carry, so it is documentation in code form that nothing keeps honest.
-  Either wire it into the constructors as *the* source of the default, or drop it.
-- kind: dead code
-- found: 2026-08-14
-
-### K19 · The four analytic boundary derivatives of the hardcoded ansatz are called nowhere.
-
-- location: `src/nvi/shallownet_autodiff.jl:234-238`
-- evidence: `∂NN_ansatz_∂q̄`, `∂NN_ansatz_∂q`, `∂VNN_ansatz_∂q̄` and `∂VNN_ansatz_∂q`
-  (`src/nvi/shallownet_autodiff.jl:234-238`) return `1-t`, `t`, `-1` and `1` — the exact
-  derivatives of `q_h` and `dq_h/dt` with respect to the two endpoint unknowns — and nothing
-  in `src/`, `test/`, `scripts/`, `benchmark/` or `docs/` reads them. All four are written out
-  by hand elsewhere: `residual!` spells the two `∂/∂q̄` ones into the `p̄` row of the residual
-  (`shallownet_autodiff.jl:390-391`, `shallownet_autodiff_reversible.jl:400-401`) and
-  `update!` spells the two `∂/∂q` ones into the momentum update
-  (`shallownet_autodiff.jl:437-438`, `shallownet_autodiff_reversible.jl:446-447`, where the
-  `∂VNN/∂q = 1` factor is left implicit). Neither is `components!`, and neither assembles a
-  Jacobian — the solver differentiates one out of `residual!`. Either call the helpers at
-  those four sites or drop them. Surfaced while renaming `*_anstaz_*` to `*_ansatz_*`, which
-  had to touch all four.
-
-  Two details that bear on which way it goes. Their signature is the reason nothing calls
-  them: all four take `(ps, S, activation, t, q̄, q)` and read only `t`, so at the four sites
-  above a six-argument call would replace an expression as short as `1 - t`, five of whose
-  arguments are there to be discarded. Reviving them means fixing the signature first. And
-  `∂NN_ansatz_∂q̄` is written `one(t) .- t`, broadcasting where its three scalar siblings do
-  not — harmless on a scalar `t`, but it is the kind of drift a definition nothing exercises
-  accumulates.
-- kind: dead code
-- found: 2026-08-14
-
-### K20 · `src/nvi/shallownet_autodiff_reversible.jl:218-244` is a commented-out duplicate
-
-- location: `src/nvi/shallownet_autodiff_reversible.jl:218-244`
-- evidence: of the
-  ansatz definitions that live, uncommented, in `shallownet_autodiff.jl:212-238`. It is
-  already stale: it still spells the boundary factors `1.0 - t` where the live copy uses
-  `one(t) - t`, so it predates the precision-generic refactor and would silently upcast if
-  it were ever uncommented. It also has to be hand-edited to keep it in step — the
-  `*_anstaz_*` rename did exactly that, for a block no compiler checks. It should be deleted;
-  the reversible integrator gets these functions from the module, not from this block.
-- kind: dead code
-- found: 2026-08-14
-
 ### K21 · `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` have drifted apart in two spots where they should read identically.
 
 - location: `src/nvi/shallownet_autodiff.jl:434`
@@ -986,6 +886,183 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
   almost nothing.
 - kind: missing test
 - found: 2026-08-15
+
+## Seeds, solver outcomes and benchmark scripts
+
+Unless an entry says otherwise, its numbers are one step of the pendulum `L = v²/2 + 0.5 cos q` with
+`q₀ = 0.5`, `p₀ = 0.3`, `h = 0.5`, on Gauss–Legendre nodes, against RK4 with 4000 sub-steps, at `bf7c71d`
+with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and `μ` the
+`regularization_factor`.
+
+### K73 · The default seed of `ShallowNetAutodiff`, `OGA1dNormalized`, starts the step solve where it stalls; `OGA1d` does not.
+
+- location: `src/nvi/shallownet_autodiff.jl` `initial_guess_method::IPMT = OGA1dNormalized(),`
+- evidence: ReLU³, `S = 4`, `μ = 0`. With `R = 8` the default ends `STALLED` at a residual of 1.1e-10
+  and an error of `q` of 1.7e-6; `OGA1d()` ends `SUCCESS` in 3 iterations at 1.3e-15 with no error
+  in `q`. With `R = 4` the default ends `LINESEARCH_FAILED` at 1.2e-9, and `OGA1d()` `SUCCESS` at
+  4.0e-16. With `R = 4` and `μ = 1e-5`, as in the benchmark, `OGA1d()` fails too, at 4.4e-9. The
+  three sibling methods default to `OGA1d()`. The comment at the default calls the choice a tuned
+  baseline.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K74 · A step of `ShallowNetAutodiffReversible` that ends `Success` is not unique, and the shift `μ` selects the root.
+
+- location: `src/nvi/shallownet_autodiff_reversible.jl`
+  `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
+- evidence: ReLU³, `S = 4`, `R = 8`: `μ = 0` and `μ = 1e-5` both end `SUCCESS` at a residual of at
+  most 9e-15. Their `q` differs by 2e-6 for `h = 0.5` and by 4e-5 for `h = 1`, where the root of
+  `μ = 1e-5` has an error of 7e-13. SiLU, `S = 6`, `R = 6`, `μ = 0`: the residual is 4e-16 and the
+  error of `q` 1.9e-6. A shift of the Newton matrix keeps the equations, so both are roots of one
+  residual. `Success` states a small residual and not the accuracy of the step. Why the second root
+  exists is not determined.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K75 · `initial_trajectory_method = HermiteExtrapolation()` without `initialguess = HermiteExtrapolation()` seeds a network integrator with zeros.
+
+- location: `src/nvi/network_integrator_core.jl`
+  `default_iguess(::NetworkIntegratorMethod) = GeometricIntegratorsBase.NoInitialGuess()`
+- evidence: with this option alone, ReLU³ `ShallowNet` ends the step `STALLED` at a residual of 0.5,
+  with `q = 0` and `p = 1e-15` where the solution is 0.6176 and 0.1664, and the run goes on with a
+  warning. The comment above the default states that the option extrapolates nothing by itself; the
+  docstring of `ShallowNet` and `docs/src/index.md` list it with no condition. An `ArgumentError` for
+  the combination closes it.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K76 · The convergence figures and their archive hold no solver outcome.
+
+- location: `scripts/run_convergence.jl` `result = Logging.with_logger(Logging.NullLogger()) do`
+- evidence: `max_hamiltonian_error` drops the warnings and returns the largest energy error alone, so
+  an unconverged point looks like a converged one. In the audit, steps of `tanh` networks with
+  `S = 6` end `MAXITERS` for `R = 6`, 8 and 12. `sol.retcode` and `sol.stats` in each record, and a
+  mark in the figure, close it. The script is read, not run.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K77 · The tables of `scripts/ode_benchmark.jl` do not show how many steps failed or by how much.
+
+- location: `scripts/ode_benchmark.jl` `st_s = r.status == r.expected_status ? string(r.status) :`
+- evidence: a row holds the status, and the expected status when they differ. It has no number of
+  failed steps, no residual and no `expected_reason`, so a run with one failed step and a run with
+  only failed steps look the same. `sol.stats` holds both numbers. Two columns close it.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K78 · The structure table of `scripts/ode_benchmark.jl` prints `ok` for a row whose step solves did not converge.
+
+- location: `scripts/ode_benchmark.jl` `status = isempty(errs) ? :ok : :failed, expected_status = :ok,`
+- evidence: `:ok` means that nothing threw. The number of unconverged solves is in the column
+  `Unconv.` of the same row. The status `:unconverged` for a nonzero count closes it.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K79 · A run of `FreeKnotSpline` reports `Success` whatever its inner solves return.
+
+- location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
+- evidence: `integrate_step!` returns `nothing`, so `sol.stats` holds 0 iterations and no failure.
+  `dense_newton` accepts a residual up to 10 000 times its tolerance after a return code other than
+  `SUCCESS`. The worst status of the inner solves as return value closes it.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K80 · The example under "Getting started" in the documentation does not converge.
+
+- location: `docs/src/index.md` `basis  = ShallowNetBasis{Float64}(tanh, 8)`
+- evidence: with its options, but 1000 iterations in place of 10 000, each of the first 3 steps fails
+  at a residual of up to 4.3e-10, and the run ends `InternalLineSearchFailed`. ReLU³ with `S = 4` and
+  8 nodes converges on the pendulum in 3 iterations.
+- kind: docs
+- found: 2026-12-21, audit
+
+### K81 · No constructor of a network integrator compares the number of ansatz parameters with the number of conditions that the quadrature gives.
+
+- location: `src/nvi/shallownet.jl` `struct ShallowNet{`
+- evidence: a rule of `R` nodes sees a trajectory in one degree of freedom through `R` values and `R`
+  slopes, so at most `2R + 2` directions with both end points, or `2R + 1` with one fixed end. The
+  benchmark has `S = 6`, `R = 6` with 18 parameters against 14, and the documentation 24 against 18.
+  The count is not the only cause of a stall: `tanh` with `S = 6` and `R = 12` satisfies the bound and
+  ends at 3.6e-8 after 1000 iterations, and ReLU³ converges beyond the bound, because its tangent
+  space has dimension 4. A warning and a sentence in the docstrings close it.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K82 · The documentation does not say that `TemporalELM` with `:chebykan` is a polynomial method.
+
+- location: `src/elm/temporal_elm_basis.jl` `Orthonormalised bubble feature basis on normalised slab time`
+- evidence: the span with `r` features equals the polynomials of degree `r + 1` to 7e-14 for `r = 3`
+  and 6e-12 for `r = 6`. One step with `r = 6` on 8 nodes agrees with the continuous Galerkin
+  integrator of degree 7 on 8 nodes to 7e-16 for `h` from 0.5 to 4. `docs/src/` does not name
+  `TemporalELM`. A sentence in the docstring closes it.
+- kind: docs
+- found: 2026-12-21, audit
+
+### K83 · The benchmark sets `TemporalELM` with `:chebykan`, of polynomial degree 7, beside Gauss methods with 2 to 4 stages only.
+
+- location: `scripts/ode_benchmark.jl` `# TemporalELM (ChebyKAN r=6, SiLU r=6 on Gauss-8)`
+- evidence: at `h = 1` the error of one step is 2.4e-15 for `TemporalELM`, 5.2e-9 for
+  `VPRKGauss(4)` and 1.8e-15 for `VPRKGauss(7)`. Rows of `VPRKGauss(7)` or of the Galerkin integrator
+  of degree 7 close it.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K84 · The rows of `VISE` on the harmonic oscillator start the step solve near the parameters of the exact solution, and no label says so.
+
+- location: `scripts/ode_benchmark.jl` `[-0.5000433, 0.70535007, -1.567814033]`
+- evidence: the exact parameters are the amplitude 0.5, the frequency 0.70711 and the phase −π/2, up
+  to the sign. The hybrid variant starts at `[0.5, sqrt(0.5), 0.0, …]`. A label, or a second row from
+  perturbed parameters, closes it.
+- kind: docs
+- found: 2026-12-21, audit
+
+### K85 · The benchmark never records the accuracy of its reference solutions.
+
+- location: `scripts/ode_benchmark_problems.jl` `ref_diff = NaN`
+- evidence: both callers pass `check_refinement = false`. With the check on, the largest difference
+  over the times of the core study is 5.8e-13, on the Morse oscillator, so no result changes. The
+  runs to `T = 150` and 250 are not checked.
+- kind: missing test
+- found: 2026-12-21, audit
+
+### K86 · The symplecticity test of `ShallowNetAutodiffReversible` has no control that fails, and `ShallowNet` and `ShallowNetReversible` have no such test.
+
+- location: `test/nvi/reversible_variational_gradient.jl`
+  `@testset "ShallowNetAutodiffReversible symplecticity" begin`
+- evidence: a factor 0.999 on `p` gives `|det J − 1| = 1.0e-3`, against 7e-11 to 3e-10 for converged
+  ReLU³ steps of the three methods. Unconverged steps of `ShallowNetReversible` with `tanh` give up to
+  7.7e-4. The factor as a control, and ReLU³ fixtures for the two other methods, close it.
+- kind: missing test
+- found: 2026-12-21, audit
+
+### K87 · The docstring of `ShallowNetAutodiff` and two comments of the scripts contradict the code.
+
+- location: `src/nvi/shallownet_autodiff.jl` `The ansatz and optimisation are otherwise identical to`
+- evidence: the ansatz of `ShallowNetAutodiff` is `(1 − t) q̄ + t q + t (1 − t) N(t)` and not `N(t)`,
+  and its default seed differs. `scripts/experiments.jl`
+  `panel is measured against. Eighth order at` names order 8 for `Gauss(8)`, which has 8 stages and
+  order 16. `scripts/ode_benchmark_problems.jl` `"VISE benchmark; non-separable` presents the coupling
+  of `PerturbedPendulum` as the perturbation; with a constant `φ` the term linear in `q̇` is a total
+  derivative, and only the term `A² q²/2` changes the motion.
+- kind: docs
+- found: 2026-12-21, audit
+
+### K88 · `box_init_plain` draws typed random numbers, so a `Float32` and a `Float64` `DenseNet` start from different streams.
+
+- location: `src/nvi/utilities.jl` `p = rand(rng, T, input_dim)`
+- evidence: `rand(rng, T, …)` and `randn(rng, T, …)` take another stream for each `T`. An untyped draw
+  that is converted to `T` closes it. Read, not run.
+- kind: defect
+- found: 2026-12-21, audit
+
+### K89 · `components!` of `DenseNet` fills `C.X`, which nothing reads, in an order other than that of the unknowns.
+
+- location: `src/nvi/densenet.jl` `C.X[i][d] = x[D * (i - 1) + d]`
+- evidence: the unknowns are packed per degree of freedom (`src/nvi/densenet.jl`
+  `off = (d - 1) * NP`), and the line reads them as interleaved. No other line reads the array. The removal of the
+  loop closes it.
+- kind: dead code
+- found: 2026-12-21, audit
 
 ## Entries about the form of this file
 
