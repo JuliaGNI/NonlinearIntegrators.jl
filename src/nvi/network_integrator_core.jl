@@ -363,13 +363,13 @@ function run_substep_predictor!(
     dt_sub = h / N
     sub_int = pred.int
     sub_ss = pred.solstep
-    sub_prob = GeometricIntegratorsBase.problem(sub_int)
+    sub_prob = GeometricEquations.problem(sub_int)
 
     c0 = GeometricIntegratorsBase.current(sub_ss)
     c0.t = t0
     _reset_state_var!(c0.q, q0)
     _reset_state_var!(c0.p, p0)
-    GeometricIntegratorsBase.compute_vectorfields!(c0, sub_prob)
+    GeometricEquations.compute_vectorfields!(c0, sub_prob)
     GeometricIntegratorsBase.initialize!(sub_ss, sub_prob,
         GeometricIntegratorsBase.default_extrapolation(method(sub_int)))
 

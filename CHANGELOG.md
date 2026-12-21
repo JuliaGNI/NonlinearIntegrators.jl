@@ -462,6 +462,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **Standardised `ExplicitImports` quality tests for the package and its `NonlinearIntegratorsPlots`
+  extension.** Added `test/quality/explicit_imports.jl` in the `core` group (with `ExplicitImports`
+  `1.15` in `test/Project.toml`), running `test_explicit_imports` on `NonlinearIntegrators` and on
+  `NonlinearIntegratorsPlots` with owner-annotated ignore lists for non-public upstream symbols.
+  Removed 16 stale explicit imports from `src/NonlinearIntegrators.jl` and switched `problem` and
+  `compute_vectorfields!` imports and qualified accesses to their owning module
+  `GeometricEquations`.
 - **Minimal-width `ReLU³` shallow-network integrators are tested for collapse to cubic Galerkin
   (`CGVINodal`).** The new file `test/integration/relu3_cgvi_collapse.jl`, in the group `core`,
   verifies on a 20-step `HarmonicOscillator` (`m = 1.7`, `k = 0.85`, `q₀ = [0.6]`, `p₀ = [0.35]`,
