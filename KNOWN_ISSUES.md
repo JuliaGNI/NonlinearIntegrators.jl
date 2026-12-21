@@ -682,7 +682,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ## Dead code and documentation
 
-### K21 · `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` spell the accumulator of `update!` in two ways.
+### K21 · `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` spell the accumulator of `update_solution!` in two ways.
 
 - location: `src/nvi/shallownet_autodiff.jl` `z = zero(eltype(sol.p))`
 - evidence: The two integrators are near-copies of each other, so every gratuitous difference is a
@@ -907,15 +907,18 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: defect
 - found: 2026-12-21, audit
 
-### K75 · `initial_trajectory_method = HermiteExtrapolation()` without `initialguess = HermiteExtrapolation()` seeds a network integrator with zeros.
+### K75 · `initial_trajectory_method = HermiteExtrapolation()` without `initialguess = HermiteExtrapolation()` seeds a `ShallowNetMethod` integrator with zeros.
 
 - location: `src/nvi/network_integrator_core.jl`
   `default_iguess(::NetworkIntegratorMethod) = GeometricIntegratorsBase.NoInitialGuess()`
-- evidence: with this option alone, ReLU³ `ShallowNet` ends the step `STALLED` at a residual of 0.5,
-  with `q = 0` and `p = 1e-15` where the solution is 0.6176 and 0.1664, and the run goes on with a
-  warning. The comment above the default states that the option extrapolates nothing by itself; the
-  docstring of `ShallowNet` and `docs/src/index.md` list it with no condition. An `ArgumentError` for
-  the combination closes it.
+- evidence: with this option alone, `ShallowNetMethod` integrators inherit `NoInitialGuess`, whereas
+  `DenseNet` overrides `default_iguess` (`src/nvi/densenet.jl`
+  `default_iguess(::DenseNet) = MidpointExtrapolation()`) and ends `Unstable` (`maxfnorm = NaN`,
+  0 iterations). For ReLU³ `ShallowNet` (`S = 4`, `R = 4` and `R = 8`), the step ends `Stalled` at
+  `maxfnorm = 0.404`, with `q = 0` and `|p| < 3e-12` where the solution is 0.6176 and 0.1664, and
+  the run goes on with a warning. The comment above the default states that the option extrapolates
+  nothing by itself; the docstring of `ShallowNet` and `docs/src/index.md` list it with no
+  condition. An `ArgumentError` for the combination closes it.
 - kind: defect
 - found: 2026-12-21, audit
 
@@ -972,8 +975,10 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
   slopes, so at most `2R + 2` directions with both end points, or `2R + 1` with one fixed end. The
   benchmark has `S = 6`, `R = 6` with 18 parameters against 14, and the documentation 24 against 18.
   The count is not the only cause of a stall: `tanh` with `S = 6` and `R = 12` satisfies the bound and
-  ends at 3.6e-8 after 1000 iterations, and ReLU³ converges beyond the bound, because its tangent
-  space has dimension 4. A warning and a sentence in the docstrings close it.
+  ends at 3.6e-8 after 1000 iterations, and ReLU³ at `S = 4` with all kinks outside `[0, 1]` (K35)
+  converges beyond the bound, because its tangent space has dimension 4 (at `S = 6`, `R = 6`,
+  interior kinks appear and 21 of 28 benchmark rows end unconverged; K65). A warning and a sentence
+  in the docstrings close it.
 - kind: defect
 - found: 2026-12-21, audit
 
@@ -1025,15 +1030,12 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: missing test
 - found: 2026-12-21, audit
 
-### K87 · The docstrings of `ShallowNetAutodiff` and `reference_solution` contradict the code, and the description of the perturbed pendulum names a term that does not change the motion.
+### K87 · The docstring of `ShallowNetAutodiff` contradicts its ansatz and default seed.
 
 - location: `src/nvi/shallownet_autodiff.jl` `The ansatz and optimisation are otherwise identical to`
-- evidence: the ansatz of `ShallowNetAutodiff` is `(1 − t) q̄ + t q + t (1 − t) N(t)` and not `N(t)`,
-  and its default seed differs. `scripts/experiments.jl`
-  `panel is measured against. Eighth order at` names order 8 for `Gauss(8)`, which has 8 stages and
-  order 16. `scripts/ode_benchmark_problems.jl` `"VISE benchmark; non-separable` names only the
-  coupling `q q̇` of `PerturbedPendulum`; with a constant `φ` its term `A q q̇` in the Lagrangian is a
-  total derivative, and only the term `A² q²/2` changes the motion.
+- evidence: the docstring states that the ansatz and optimisation are identical to `ShallowNet`,
+  whereas the ansatz of `ShallowNetAutodiff` is `(1 − t) q̄ + t q + t (1 − t) N(t)` rather than
+  `N(t)`, and its default `initial_guess_method` is `OGA1dNormalized()` rather than `OGA1d()`.
 - kind: docs
 - found: 2026-12-21, audit
 
@@ -1053,6 +1055,25 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
   `function densenet_unpack!(`), and the line reads them as interleaved. No line reads the array. The
   removal of the loop and of the field closes it.
 - kind: dead code
+- found: 2026-12-21, audit
+
+### K90 · The docstring of `reference_solution` states order 8 for `Gauss(8)`, which has order 16.
+
+- location: `scripts/experiments.jl` `panel is measured against. Eighth order at`
+- evidence: `reference_solution` integrates with `Gauss(8)`, an 8-stage Gauss–Legendre Runge–Kutta
+  method of order 16, whereas its docstring calls it eighth order.
+- kind: docs
+- found: 2026-12-21, audit
+
+### K91 · The benchmark description of `PerturbedPendulum` names only the `q q̇` coupling, which drops out of the Euler–Lagrange equation.
+
+- location: `scripts/ode_benchmark_problems.jl` `"VISE benchmark; non-separable`
+- evidence: the description names only the non-separable `q*q̇` coupling; with constant `φ`, the
+  Lagrangian `v²/2 + ω² cos q + A q v + A² q²/2` (`GeometricProblems` 0.10.4
+  `src/perturbed_pendulum.jl:68`) has `A q q̇ = d/dt(A q²/2)`, which drops out of the
+  Euler–Lagrange equation. Only `A² q²/2` alters the Euler–Lagrange equation, while `A q q̇` shifts
+  the canonical momentum `p = q̇ + A q` and thus `q̇₀ = p₀ − A q₀` for fixed `(q₀, p₀)`.
+- kind: docs
 - found: 2026-12-21, audit
 
 ## Entries about the form of this file

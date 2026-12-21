@@ -462,9 +462,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `KNOWN_ISSUES.md` gives each ID to one entry: the two entries on `VISE` and the coupled oscillator
   that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
   leave the file, because the code that they describe is fixed or removed. K7 and K21 keep only
-  their open half: the unused penalty `λ` of `mae_loss`, and the two spellings in `update!`. K73 to
-  K89 are new, from an audit of the seeds, the solver outcomes, the documentation and the benchmark
-  scripts.
+  their open half: the unused penalty `λ` of `mae_loss`, and the two spellings in
+  `update_solution!`. K73 to K91 are new, from an audit of the seeds, the solver outcomes, the
+  documentation and the benchmark scripts.
 
 ### Tests
 
