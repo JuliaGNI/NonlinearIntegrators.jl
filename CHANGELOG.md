@@ -474,12 +474,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Gauss–Legendre nodes agrees with `CGVINodal` within `3.55e-15` in `q` and `5.22e-15` in `p`, while
   `CGVINodal`'s discretisation error against the exact flow (`5.37e-6` in `q`, `6.36e-6` in `p`)
   sits far above `tol`, so the bound isolates ansatz-space equivalence on `ℙ₃` rather than proximity
-  to the analytic solution. Two negative controls fail the same bound in both `q` and `p`: widening
-  to `S = 5` (`ReLU³`, `R = 8`, `ReturnCode.Success`) gives `6.04e-7` in `q` and `7.32e-7` in `p`,
-  and replacing `ReLU³` with `tanh` (`S = 4`, `R = 8`) gives `1.15e-4` in `q` and `7.77e-5` in `p`.
-  `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency with `[compat]` `0.21`,
-  matching `GeometricIntegratorsBase` `0.8.4` and `julia` `1.13` in `Project.toml` (which is
-  unchanged).
+  to the analytic solution. As a negative control, widening to `S = 5` (`ReLU³`, `R = 8`) still
+  ends `ReturnCode.Success` on every step yet fails the same bound in both `q` (`6.04e-7`) and `p`
+  (`7.32e-7`). `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency with
+  `[compat]` `0.21`, matching `GeometricIntegratorsBase` `0.8.4` and `julia` `1.13` in
+  `Project.toml` (which is unchanged).
 - **The solver defaults are tested on runs that converge only with them.** In
   `test/nvi/network_integrators_unit.jl`, one step of the `S = 6` `ShallowNet` run above ends
   `SUCCESS` below its `f_abstol` of 6e-13 (with `√eps`: `LINESEARCH_FAILED` at 6.7e-7), and 10

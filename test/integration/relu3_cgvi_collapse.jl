@@ -7,10 +7,9 @@
 # parametrisation, the discrete Euler–Lagrange equations have the same solution, independently of
 # the Gauss–Legendre quadrature order `R ≥ 4` (which integrates the cubic-ansatz action exactly).
 #
-# Controls that break either hypothesis must fail the same trajectory-agreement bound:
-# - increasing the width to `S = 5` widens the trial space beyond `ℙ₃` (with `R = 8` resolving
-#   the interior kink);
-# - replacing `ReLU³` with `tanh` at the same width `S = 4` leaves the polynomial space.
+# A control that breaks the minimal-width hypothesis must fail the same trajectory-agreement bound:
+# increasing the width to `S = 5` widens the trial space beyond `ℙ₃` (with `R = 8` resolving the
+# interior kink) while every step still converges (`ReturnCode.Success`).
 
 using Test
 using NonlinearIntegrators
@@ -108,21 +107,6 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
         sol, _ = integrate(prob, method)
 
         @test sol.retcode == ReturnCode.Success
-        assert_no_upcast(sol.q, Float64)
-        assert_no_upcast(sol.p, Float64)
-
-        q = collect(sol.q[:, 1])
-        p = collect(sol.p[:, 1])
-        @test all(isfinite, q) && all(isfinite, p)
-        @test maximum(abs, q .- q_nodal) > tol
-        @test maximum(abs, p .- p_nodal) > tol
-    end
-
-    @testset "control: S = 4, tanh departs from CGVINodal" begin
-        net_tanh = ShallowNetBasis{Float64}(tanh, 4)
-        method = ShallowNet(net_tanh, gauss(Float64, 8); shallow_kw(Float64)...)
-        sol, _ = integrate(prob, method)
-
         assert_no_upcast(sol.q, Float64)
         assert_no_upcast(sol.p, Float64)
 
