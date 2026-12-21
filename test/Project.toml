@@ -24,6 +24,8 @@ ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 GeometricBase = "9a0b12b7-583b-4f04-aa1f-d8551b6addc9"
 # For the assertion in `plots.jl` that names the problem type of a solution.
 GeometricEquations = "c85262ba-a08a-430a-b926-d29770767bf2"
+# For the ReLU³ / cubic Galerkin collapse test against `CGVI` and `CGVINodal`.
+GeometricIntegrators = "dcce2d33-59f6-5b8d-9047-0defad88ae06"
 GeometricIntegratorsBase = "71212ab4-08a2-48eb-a02b-4cbad0e9c44a"
 GeometricProblems = "18cb22b4-ad41-5c80-9c5f-710df63fbdc9"
 GeometricSolutions = "7843afe4-64f4-4df4-9231-049495c56661"
@@ -59,6 +61,9 @@ Aqua = "0.8.18"
 # fneg") in the `network_inputs` testset.
 BFloat16s = "0.6.1"
 CairoMakie = "0.15"
+# 0.21 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.8, which
+# `NonlinearIntegrators` requires.
+GeometricIntegrators = "0.21"
 GeometricProblems = "0.10.1"
 InteractiveUtils = "1"
 # On Julia 1.12, JLD2 0.4.28 (the oldest release the resolve admits), 0.4.46 to 0.4.53 and 0.5.0
