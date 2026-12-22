@@ -47,6 +47,7 @@ missing figure stays distinguishable from a failed run.
 | `archives.jl` | where output goes, the archive schema and its reader/writer, the option parser, reporting. Deps: JLD2 and Printf. `include`d by everything; no *work* happens at top level, though the two output-directory `Ref`s do execute, so including it twice in one session resets a `--runs-dir` already set. |
 | `experiments.jl` | the registry — problems, ansätze, initial weights, quadrature orders, configurations, per-family solver options — and the diagnostics that need `GeometricIntegrators`. Also `include`d, and inert in the same sense: it defines the registry and runs nothing. |
 | `basis_fits.jl` | separable trigonometric least squares, an allocation-free periodogram, `odd_harmonic_fit`, `lattice_fit`. Used by `run_fourier.jl`. |
+| `solver_outcome.jl` | the return code, the failed step solves and the largest residual of one run. Used by `run_convergence.jl` and `ode_benchmark.jl`. |
 | `run_vise.jl` | the symbolic-ansatz integrator, 11 runs over 3 problems — `h ∈ {1, 2, 5}` for each, and `h = 10` for the two where it works — plus a summary table |
 | `run_nvi.jl` | the network integrators — shallow and dense — at every time step |
 | `run_fourier.jl` | global Fourier and lattice ansätze fitted to a whole trajectory; no time step |
