@@ -239,7 +239,7 @@ end
         bound = abs(qref(1)[2] - qref(0)[2]) / 2
         follows(d) = all(n -> abs(sol.q[n][d] - qref(n)[d]) < bound, 1:nsteps)
         @test follows(1)
-        @test_broken follows(2)  # issue #157, KNOWN_ISSUES.md K53
+        @test_broken follows(2)  # issue #157, KNOWN_ISSUES.md K72
     end
 
     @testset "θ is the concatenation of the chains' flat vectors" begin
