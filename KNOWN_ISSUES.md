@@ -961,15 +961,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: defect
 - found: 2026-12-21, audit
 
-### K80 · The example under "Getting started" in the documentation does not converge.
-
-- location: `docs/src/index.md` `basis  = ShallowNetBasis{Float64}(tanh, 8)`
-- evidence: with its options, but 1000 iterations in place of 10 000, each of the first 3 steps fails
-  at a residual of up to 4.3e-10, and the run ends `InternalLineSearchFailed`. ReLU³ with `S = 4` and
-  8 nodes converges on the pendulum in 3 iterations.
-- kind: docs
-- found: 2026-12-21, audit
-
 ### K81 · No constructor of a network integrator compares the number of ansatz parameters with the number of conditions that the quadrature gives.
 
 - location: `src/nvi/shallownet.jl` `struct ShallowNet{`
@@ -982,16 +973,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
   interior kinks appear and 21 of 28 benchmark rows end unconverged; K65). A warning and a sentence
   in the docstrings close it.
 - kind: defect
-- found: 2026-12-21, audit
-
-### K82 · The documentation does not say that `TemporalELM` with `:chebykan` is a polynomial method.
-
-- location: `src/elm/temporal_elm_basis.jl` `Orthonormalised bubble feature basis on normalised slab time`
-- evidence: the span with `r` features equals the polynomials of degree `r + 1` to 7e-14 for `r = 3`
-  and 6e-12 for `r = 6`. One step with `r = 6` on 8 nodes agrees with the continuous Galerkin
-  integrator of degree 7 on 8 nodes to 7e-16 for `h` from 0.5 to 4. `docs/src/` does not name
-  `TemporalELM`. A sentence in the docstring closes it.
-- kind: docs
 - found: 2026-12-21, audit
 
 ### K83 · The accuracy studies of the benchmark set `TemporalELM` with `:chebykan`, of polynomial degree 7, beside Gauss methods with 2 to 4 stages only.
@@ -1022,25 +1003,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: missing test
 - found: 2026-12-21, audit
 
-### K86 · The symplecticity test of `ShallowNetAutodiffReversible` has no control that fails, and `ShallowNet` and `ShallowNetReversible` have no such test.
-
-- location: `test/nvi/reversible_variational_gradient.jl`
-  `@testset "ShallowNetAutodiffReversible symplecticity" begin`
-- evidence: a factor 0.999 on `p` gives `|det J − 1| = 1.0e-3`, against 7e-11 to 3e-10 for converged
-  ReLU³ steps of the three methods. Unconverged steps of `ShallowNetReversible` with `tanh` give up to
-  7.7e-4. The factor as a control, and ReLU³ fixtures for the two other methods, close it.
-- kind: missing test
-- found: 2026-12-21, audit
-
-### K87 · The docstring of `ShallowNetAutodiff` contradicts its ansatz and default seed.
-
-- location: `src/nvi/shallownet_autodiff.jl` `The ansatz and optimisation are otherwise identical to`
-- evidence: the docstring states that the ansatz and optimisation are identical to `ShallowNet`,
-  whereas the ansatz of `ShallowNetAutodiff` is `(1 − t) q̄ + t q + t (1 − t) N(t)` rather than
-  `N(t)`, and its default `initial_guess_method` is `OGA1dNormalized()` rather than `OGA1d()`.
-- kind: docs
-- found: 2026-12-21, audit
-
 ### K88 · `box_init_plain` draws typed random numbers, so a `Float32` and a `Float64` `DenseNet` start from different streams.
 
 - location: `src/nvi/utilities.jl` `p = rand(rng, T, input_dim)`
@@ -1048,34 +1010,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
   `box_init_plain(1, 3, T; rng = Random.Xoshiro(1))` gives the weights 1.079, 3.320 and 11.755 in
   `Float64` and 1.078, 1.028 and 9.410 in `Float32`. An untyped draw that is converted to `T` closes it.
 - kind: defect
-- found: 2026-12-21, audit
-
-### K89 · `components!` of `DenseNet` fills `C.X`, which nothing reads, in an order other than that of the unknowns.
-
-- location: `src/nvi/densenet.jl` `C.X[i][d] = x[D * (i - 1) + d]`
-- evidence: the unknowns are packed per degree of freedom (`src/nvi/densenet.jl`
-  `function densenet_unpack!(`), and the line reads them as interleaved. No line reads the array. The
-  removal of the loop and of the field closes it.
-- kind: dead code
-- found: 2026-12-21, audit
-
-### K90 · The docstring of `reference_solution` states order 8 for `Gauss(8)`, which has order 16.
-
-- location: `scripts/experiments.jl` `panel is measured against. Eighth order at`
-- evidence: `reference_solution` integrates with `Gauss(8)`, an 8-stage Gauss–Legendre Runge–Kutta
-  method of order 16, whereas its docstring calls it eighth order.
-- kind: docs
-- found: 2026-12-21, audit
-
-### K91 · The benchmark description of `PerturbedPendulum` names only the `q q̇` coupling, which drops out of the Euler–Lagrange equation.
-
-- location: `scripts/ode_benchmark_problems.jl` `"VISE benchmark; non-separable`
-- evidence: the description names only the non-separable `q*q̇` coupling; with constant `φ`, the
-  Lagrangian `v²/2 + ω² cos q + A q v + A² q²/2` (`GeometricProblems` 0.10.4
-  `src/perturbed_pendulum.jl:68`) has `A q q̇ = d/dt(A q²/2)`, which drops out of the
-  Euler–Lagrange equation. Only `A² q²/2` alters the Euler–Lagrange equation, while `A q q̇` shifts
-  the canonical momentum `p = q̇ + A q` and thus `q̇₀ = p₀ − A q₀` for fixed `(q₀, p₀)`.
-- kind: docs
 - found: 2026-12-21, audit
 
 ## Entries about the form of this file
