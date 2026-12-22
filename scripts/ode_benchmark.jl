@@ -1136,7 +1136,8 @@ function run_study_structure(;
     struct_rows = Any[]
 
     # The rows of which at least one audited solve ends unconverged. On Kepler's problem that is
-    # 1 of the 12 solves of `snadrev-relu3`, which stalls with a residual near round-off.
+    # 1 of the 12 solves of `snadrev-relu3`, which stalls with a residual of 1.3e-14. So near
+    # round-off, the status of that row can differ between machines and optimisation levels.
     expected_unconverged = Set([
         "struct-perturbed_pendulum-hybrid", "struct-kepler_e07-snadrev-relu3"])
     for pid in (:harmonic_oscillator, :perturbed_pendulum, :henon_heiles_qp, :kepler_e07),
