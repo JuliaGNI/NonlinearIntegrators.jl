@@ -33,6 +33,7 @@ problem from [GeometricProblems.jl](https://github.com/JuliaGNI/GeometricProblem
 
 ```julia
 using NonlinearIntegrators
+using GeometricIntegrators
 using QuadratureRules
 using GeometricProblems.HarmonicOscillator
 
@@ -42,8 +43,9 @@ prob = HarmonicOscillator.lodeproblem(
     timespan = (0.0, 10.0), timestep = 0.1)
 
 # 2. Build the basis and quadrature rule
-basis  = ShallowNetBasis{Float64}(tanh, 8)
-quad   = GaussLegendreQuadrature(Float64, 8)
+relu3(x) = max(zero(x), x)^3
+basis  = ShallowNetBasis{Float64}(relu3, 4)
+quad   = GaussLegendreQuadrature(Float64, 4)
 
 # 3. Construct the integrator
 method = ShallowNet(basis, quad;
@@ -51,10 +53,11 @@ method = ShallowNet(basis, quad;
     dict_amount   = 400)
 
 # 4. Integrate
-sol, _ = integrate(prob, method;
-    regularization_factor = 1e-5,
-    max_iterations        = 10000)
+sol, _ = integrate(prob, method)
 ```
+
+With a smooth activation such as `tanh`, the step solves can stop at a residual above the
+tolerance, and `sol.retcode` then shows a value other than `Success`.
 
 ## API reference
 

@@ -141,17 +141,50 @@ end
 # (truncation, and the solver tolerance and round-off of the solves divided by ε) is estimated
 # by the difference to the central difference with 2ε, which is three times the truncation
 # error plus the noise of both. For |Eᵢⱼ| ≤ e, |det J - det J₀| ≤ e Σ|J₀ᵢⱼ| + 2e², which is at
-# most e Σ|Jᵢⱼ| + 6e² in terms of the computed J, and that is the bound. The fixtures (S = 4,
-# Gauss 2, the steps below) are ones at which every Newton solve ends `Success`; the test
-# asserts it, because the property holds only for a converged step. With a residual that omits
-# the mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
-# separate the two residuals, because the unconverged solves inflate e as well. The solves use
+# most e Σ|Jᵢⱼ| + 6e² in terms of the computed J, and that is the bound. The `silu` and `tanh`
+# fixtures (S = 4, Gauss 2, the steps below) are ones at which every Newton solve ends `Success`;
+# the test asserts it, because the property holds only for a converged step. With a residual that
+# omits the mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
+# separate the two residuals, because the unconverged solves inflate e as well. Their solves use
 # the SVD cut `√eps`: with the default cut `eps^(2/3)` the `tanh` fixture ends
 # `InternalLineSearchFailed` at a residual norm of 3e-12 (`KNOWN_ISSUES.md` K63).
-@testset "ShallowNetAutodiffReversible symplecticity" begin
+#
+# `determinant_defect` returns the defect and its bound for one step of `meth`, and whether every
+# solve ended `Success`. `factor` multiplies the momentum of the map, and `kwargs` go to
+# `integrate`.
+function determinant_defect(meth, h; factor = 1.0, kwargs...)
     params = (ω = 0.7, ϵ = 0.6, ϕ = 0.9)
     z0 = [0.43, 0.27]
     ε = 1e-4
+    retcodes = []
+
+    function one_step(z)
+        p_loc = PerturbedPendulum.lodeproblem(
+            [z[1]], [z[2]]; timespan = (0.0, h), timestep = h, parameters = params)
+        sol, _ = integrate(p_loc, meth; max_iterations = 200, kwargs...)
+        push!(retcodes, sol.retcode)
+        return [sol.q[end][1], factor * sol.p[end][1]]
+    end
+
+    function central_difference(δ)
+        J = zeros(2, 2)
+        for j in 1:2
+            zp = copy(z0)
+            zp[j] += δ
+            zm = copy(z0)
+            zm[j] -= δ
+            J[:, j] = (one_step(zp) .- one_step(zm)) ./ (2 * δ)
+        end
+        return J
+    end
+
+    J = central_difference(ε)
+    e = maximum(abs.(J .- central_difference(2 * ε)))
+    return (; defect = abs(det(J) - 1), bound = e * sum(abs, J) + 6 * e^2,
+        converged = all(==(ReturnCode.Success), retcodes))
+end
+
+@testset "ShallowNetAutodiffReversible symplecticity" begin
     solver = NonlinearIntegrators.GeometricSolvers.Newton(;
         linsolve = NonlinearIntegrators.GeometricSolvers.SVDFactorization(;
             rtol = sqrt(eps(Float64))),
@@ -160,32 +193,36 @@ end
         @testset "$(act_name), h = $(h)" begin
             b_ad = ShallowNetBasis{Float64}(σ, 4; symbolic = false)
             meth = ShallowNetAutodiffReversible(b_ad, GaussLegendreQuadrature(2); dict_amount = 200)
-            retcodes = []
+            r = determinant_defect(meth, h; solver)
+            @test r.converged
+            @test r.defect <= r.bound
+        end
+    end
+end
 
-            function one_step(z)
-                p_loc = PerturbedPendulum.lodeproblem(
-                    [z[1]], [z[2]]; timespan = (0.0, h), timestep = h, parameters = params)
-                sol, _ = integrate(p_loc, meth; solver, max_iterations = 200)
-                push!(retcodes, sol.retcode)
-                return [sol.q[end][1], sol.p[end][1]]
-            end
+# The same property with ReLU³ and the default solver. The control multiplies `p` by 0.999, which
+# scales det J by the same factor, so the defect is 1e-3 and must exceed the bound of that map.
+# With 4 nodes the solves of `ShallowNetAutodiffReversible` do not end `Success` here, so it
+# takes 8.
+@testset "ReLU³ symplecticity with a control" begin
+    relu3(z) = max(zero(z), z)^3
+    h = 0.4
+    b_sym = ShallowNetBasis{Float64}(relu3, 4)
+    b_ad = ShallowNetBasis{Float64}(relu3, 4; symbolic = false)
+    for (name, meth) in (
+        ("ShallowNet", ShallowNet(b_sym, GaussLegendreQuadrature(4); dict_amount = 200)),
+        ("ShallowNetReversible",
+        ShallowNetReversible(b_sym, GaussLegendreQuadrature(4); dict_amount = 200)),
+        ("ShallowNetAutodiffReversible",
+        ShallowNetAutodiffReversible(b_ad, GaussLegendreQuadrature(8); dict_amount = 200)))
+        @testset "$(name)" begin
+            r = determinant_defect(meth, h)
+            @test r.converged
+            @test r.defect <= r.bound
 
-            function central_difference(δ)
-                J = zeros(2, 2)
-                for j in 1:2
-                    zp = copy(z0)
-                    zp[j] += δ
-                    zm = copy(z0)
-                    zm[j] -= δ
-                    J[:, j] = (one_step(zp) .- one_step(zm)) ./ (2 * δ)
-                end
-                return J
-            end
-
-            J = central_difference(ε)
-            e = maximum(abs.(J .- central_difference(2 * ε)))
-            @test all(==(ReturnCode.Success), retcodes)
-            @test abs(det(J) - 1) <= e * sum(abs, J) + 6 * e^2
+            # Must fail: the map with 0.999 p is not symplectic.
+            control = determinant_defect(meth, h; factor = 0.999)
+            @test control.defect > control.bound
         end
     end
 end

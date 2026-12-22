@@ -26,6 +26,11 @@ Because the trial space is linear in its coefficients and independent of the sta
 map is symplectic by construction (`issymplectic == true`). Newton's method solves the step with
 `LUFactorization()`, and its default `f_abstol` is `7500 eps(T)`, `T` the element type of the
 problem: 1.7e-12 in `Float64` and 8.9e-4 in `Float32`.
+
+With `features = :chebykan` and `r` features, all kept by the rank cut, the trial space is the
+polynomials of degree `r + 1`. The step is then that of the continuous Galerkin variational
+integrator of that degree on the same quadrature rule: degree 7 for the default `r = 6`. A rule
+with fewer than `r` nodes does not keep all the features.
 """
 struct TemporalELM{T, NNODES, BT <: TemporalELMBasis{T, NNODES}} <: LODEMethod
     basis::BT

@@ -9,6 +9,7 @@ if "core" in GROUPS
     @safetestset "Interface conformance" include("quality/interface.jl")
     @safetestset "Basis smoke" include("integration/bases_smoke.jl")
     @safetestset "Method smoke" include("integration/methods_smoke.jl")
+    @safetestset "Documentation example" include("integration/documentation_example.jl")
     @safetestset "Parameter flattening" include("nvi/parameter_flattening_unit.jl")
     @safetestset "DenseNet seeding loops" include("nvi/densenet.jl")
     @safetestset "OGA kernels" include("oga/oga_kernels.jl")

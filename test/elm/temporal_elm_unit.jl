@@ -2,9 +2,10 @@ using Test
 using LinearAlgebra
 using ForwardDiff
 using QuadratureRules
-using CompactBasisFunctions: nbasis
+using CompactBasisFunctions: Lagrange, nbasis
 using NonlinearIntegrators
 using GeometricBase
+using GeometricIntegrators: CGVI
 using GeometricIntegratorsBase
 using GeometricIntegratorsBase: solutionstep, nlsolution, residual!, initial_guess!, current
 using GeometricSolutions: GeometricSolution, ReturnCode, timesteps
@@ -353,11 +354,45 @@ end
             m = TemporalELM(GaussLegendreQuadrature(Float64, 8); features = fam, nfeatures = 6)
             @test all(p -> abs(p - 2) < 0.1, observed_orders_fine(m))
 
-            # Must fail: a constant offset of `Φτ` breaks `Σⱼ bⱼ Φτ[j, m] = 0`, and the error
-            # no longer falls with `h`.
+            # Must fail: adding `0.1 (Φᵀ w)ᵀ` to every row of `Φτ` breaks `Σⱼ wⱼ Φτ[j, m] = 0`
+            # covariantly under orthogonal rotations of the basis, and the method has no order.
+            # The control negates the order criterion while rejecting non-finite outputs.
             inconsistent = deepcopy(m.basis)
-            inconsistent.Φτ .+= 0.1
-            @test all(p -> abs(p - 2) ≥ 0.1, observed_orders_fine(TemporalELM(inconsistent)))
+            w = collect(QuadratureRules.weights(m.basis.quadrature))
+            inconsistent.Φτ .+= 0.1 .* (m.basis.Φ' * w)'
+            orders_inc = observed_orders_fine(TemporalELM(inconsistent))
+            @test all(isfinite, orders_inc)
+            @test any(p -> abs(p - 2) ≥ 0.1, orders_inc)
+        end
+    end
+
+    @testset "`:chebykan` with r features spans the polynomials of degree r + 1" begin
+        # One step of `TemporalELM` against one step of `CGVI` of degree `degree`, both on the 8
+        # nodes of one rule. The two methods hold the same trial space in different bases, so the
+        # steps differ by round-off: at most `4 eps(T)` measured. The step `h = 2` is long enough
+        # that another degree gives another step in `Float64`, by at least `2e4 eps`; in `Float32`
+        # that difference lies within the bound, so the control runs in `Float64` only.
+        function distance_to_cgvi(::Type{T}, r, degree) where {T}
+            rule = GaussLegendreQuadrature(T, 8)
+            prob = PerturbedPendulum.lodeproblem(T[0.43], T[0.27];
+                timespan = (T(0), T(2)), timestep = T(2),
+                parameters = (ω = T(0.7), ϵ = T(0.6), ϕ = T(0.9)))
+            elm, _ = integrate(prob, TemporalELM(rule; features = :chebykan, nfeatures = r))
+            nodes = QuadratureRules.nodes(GaussLegendreQuadrature(T, degree + 1))
+            cgvi = integrate(prob, CGVI(Lagrange(nodes), rule))
+            @test elm.retcode == ReturnCode.Success
+            @test cgvi.retcode == ReturnCode.Success
+            Δq = abs(elm.q[end][1] - cgvi.q[end][1])
+            Δp = abs(elm.p[end][1] - cgvi.p[end][1])
+            return max(Δq, Δp)
+        end
+        for T in (Float64, Float32), r in (3, 5, 6)
+
+            @test distance_to_cgvi(T, r, r + 1) ≤ 32 * eps(T)
+        end
+        # Must fail: `CGVI` of degree 7 has a larger trial space than 3 or 5 features.
+        for r in (3, 5)
+            @test distance_to_cgvi(Float64, r, 7) > 32 * eps(Float64)
         end
     end
 

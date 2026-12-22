@@ -374,6 +374,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     has an `nlsolution`, so `FreeKnotSpline` has its own `initsolver` for it. A GeometricSolvers
     method passed as its `solver` raises `GeometricIntegratorsBase`'s `ErrorException` at the
     first step.
+- **The cache of `DenseNet` has no field `X`.** `components!` copied a part of the unknowns into it
+  on every call, in an order other than theirs, and nothing read it. The results of `DenseNet` do
+  not change. This fixes K89.
 
 ### Fixed
 
@@ -485,6 +488,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quadrature of at least 8 Gauss–Legendre nodes. With 4 nodes the step solve stops at a residual
   that falls with the step, the error of the quadrature, above the default `f_abstol` of 1.2e-14,
   which was measured with 8 nodes.
+- **The example under "Getting started" of the documentation runs as written, and every step ends
+  `Success`.** It loads `GeometricIntegrators`, which exports `integrate`, and uses ReLU³ with 4
+  neurons on 4 Gauss–Legendre nodes with the default solver options. Before, `integrate` was not in
+  scope, and with it in scope the `tanh` steps with 8 neurons did not converge. The page states that
+  a smooth activation can stop above the tolerance and that `sol.retcode` shows it. This fixes K80.
+- The docstring of `TemporalELM` states that with `:chebykan` and `r` features, all kept by the rank
+  cut, the trial space is the polynomials of degree `r + 1`, so the step is that of the continuous
+  Galerkin variational integrator of that degree, 7 for the default `r = 6`. This fixes K82.
+- The docstring of `ShallowNetAutodiff` gives its ansatz `(1 - t) q̄ + t q + t (1 - t) N(t)`, which
+  differs from the `N(t)` of `ShallowNet`, and its default seed `OGA1dNormalized()`. Before, it
+  called the ansatz identical to that of `ShallowNet`. This fixes K87.
+- In `scripts/`, the docstring of `reference_solution` states order 16 for `Gauss(8)`, where it
+  stated order 8 (K90), and the description of `:perturbed_pendulum` states that the term `A q q̇`
+  is a total derivative, so only `A² q²/2` changes the equation of motion, and that `A q q̇` sets the
+  initial velocity `p0 - A q0` (K91).
 - `KNOWN_ISSUES.md` gives each ID to one entry: the two entries on `VISE` and the coupled oscillator
   that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
   leave the file, because the code that they describe is fixed or removed. K7 and K21 keep only
@@ -494,6 +512,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **The order control of `TemporalELM` with an inconsistent basis is basis-covariant and negates
+  the order criterion.** In `test/elm/temporal_elm_unit.jl`, the control perturbs `inconsistent.Φτ`
+  by `0.1 .* (m.basis.Φ' * w)'` instead of the constant offset `0.1`, breaking the consistency
+  condition `Σⱼ wⱼ Φτ[j, m] = 0` covariantly under orthogonal rotations of the basis so the
+  test no longer depends on the singular vectors returned by the SVD. It also asserts
+  `all(isfinite, orders_inc)` and `any(p -> abs(p - 2) ≥ 0.1, orders_inc)` in place of
+  `all(p -> abs(p - 2) ≥ 0.1, ...)`, negating the second-order criterion without requiring both
+  step-size ratios to leave `[1.9, 2.1]` at once and failing on non-finite results.
+- **The symplecticity of the ReLU³ steps is tested with a control that fails.** The testset
+  `ReLU³ symplecticity with a control` in `test/nvi/reversible_variational_gradient.jl` runs one
+  step of `PerturbedPendulum` at `h = 0.4` with 4 neurons, for `ShallowNet` and
+  `ShallowNetReversible` on 4 Gauss–Legendre nodes and `ShallowNetAutodiffReversible` on 8. Every
+  solve ends `Success`, and `|det J − 1|` is within the bound of the `silu` and `tanh` cases, about
+  1.9e-9; the same map with `0.999 p` in place of `p` has a defect of 1e-3 and exceeds it. Before,
+  `ShallowNet` and `ShallowNetReversible` had no such test, and that of
+  `ShallowNetAutodiffReversible` had no control. This fixes K86.
+- **The documented example and the polynomial space of `TemporalELM` are tested.** The new file
+  `test/integration/documentation_example.jl`, in the group `core`, reads the code block from
+  `docs/src/index.md`, runs it, and compares `q` with `cos(√½ t)`. It fails on the old page. A
+  testset of `test/elm/temporal_elm_unit.jl` compares one step with `:chebykan` and 3, 5 and 6
+  features with one step of `CGVI` of degree 4, 6 and 7 on the same 8 nodes: they agree to
+  `32 eps(T)` in `Float64` and `Float32` (at most `4 eps(T)` measured), and `CGVI` of degree 7
+  differs from the steps with 3 and 5 features in `Float64`. No test covers the removal of the
+  unread field of K89, because it changes no result.
 - **Standardised `ExplicitImports` quality tests for the package and its `NonlinearIntegratorsPlots`
   extension.** Added `test/quality/explicit_imports.jl` in the `core` group (with `ExplicitImports`
   `1.15` in `test/Project.toml`), running `test_explicit_imports` on `NonlinearIntegrators` and on
