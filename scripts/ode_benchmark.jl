@@ -32,6 +32,7 @@ using QuadratureRules
 using Statistics
 using Symbolics
 
+include(joinpath(@__DIR__, "solver_outcome.jl"))
 include(joinpath(@__DIR__, "ode_benchmark_problems.jl"))
 include(joinpath(@__DIR__, "ode_benchmark_diagnostics.jl"))
 
@@ -299,6 +300,13 @@ function build_vise_basis_and_init(problem_id::Symbol, variant::Symbol)
     end
 end
 
+# The label of a `VISE` or hybrid row on `problem_id`. On the oscillator the ansatz holds the
+# exact solution and `build_vise_basis_and_init` starts near its parameters, which are the
+# amplitude 0.5, the frequency √0.5 and, for the sine, the phase −π/2, up to the sign.
+function vise_label(problem_id::Symbol, label::String)
+    problem_id == :harmonic_oscillator ? "$label, start near the exact solution" : label
+end
+
 # ---- Method DOF calculator ---------------------------------------------------
 
 function method_unknowns_per_step(meth, D::Int)
@@ -515,6 +523,12 @@ Run one `(problem, method, T, h)` case, compute all accuracy, energy, invariant,
 kink/branch diagnostics, and archive the record to `joinpath(runs_dir, stem * ".jld2")`.
 Never throws on solver failure; records exact `status` and error message. A row expected
 `:failed` names the text that its error message contains in `expected_error`.
+
+The record holds the outcome of the step solves: `retcode`, the failed solves `n_failed` of the
+`n_solves` planned ones, and the largest absolute residual norm `max_residual`. A run without
+solver statistics, which is one that threw or one of `FreeKnotSpline`, has `n_failed = -1` and
+`max_residual = NaN`. `refinement_diff` is the difference in `q` that the check of the reference
+solution gives (`compute_reference`).
 """
 function run_ode_case(
         spec::ODEProblemSpec,
@@ -544,11 +558,11 @@ function run_ode_case(
     # Reference oracle (cached per (problem, T_exact, h))
     ref_key = (spec.id, T_exact, h)
     ref = get!(ref_cache, ref_key) do
-        compute_reference(spec, ts_grid; check_refinement = false)
+        compute_reference(spec, ts_grid; check_refinement = length(ts_grid) > 1)
     end
 
     status = :ok
-    retcode_str = "Success"
+    outcome = (; retcode = "Success", NO_SOLVER_STATS...)
     err_msg = ""
     dofs = 0
     qs = Vector{Vector{Float64}}()
@@ -593,12 +607,11 @@ function run_ode_case(
             stage_mats = res[2]
             internal_vals = res[2]
         end
-        retcode_str = string(sol.retcode)
+        outcome = run_outcome(meth, sol)
         ts, qs, ps = _extract_qp(sol)
         if any(q -> any(!isfinite, q), qs) || any(p -> any(!isfinite, p), ps)
             status = :diverged
-        elseif !(sol.retcode == GeometricSolutions.ReturnCode.Success ||
-                 occursin("Success", retcode_str))
+        elseif outcome.retcode != "Success"
             status = :unconverged
         end
         if status != :diverged && !isempty(qs)
@@ -615,7 +628,7 @@ function run_ode_case(
         end
     catch e
         status = :failed
-        retcode_str = string(typeof(e))
+        outcome = (; retcode = string(typeof(e)), NO_SOLVER_STATS...)
         err_msg = sprint(showerror, e)
     end
 
@@ -683,7 +696,9 @@ function run_ode_case(
         expected_status = expected_status,
         expected_reason = expected_reason,
         expected_error = expected_error,
-        retcode = retcode_str,
+        outcome...,
+        n_solves = nsteps,
+        refinement_diff = ref.refinement_diff,
         err_msg = err_msg,
         wall_s = wall_s,
         max_abs_err = traj.max_abs_err,
@@ -728,7 +743,9 @@ function run_ode_case(
     return rec
 end
 
-# Run Predictor-IM10 or RK4 control with the exact same archive schema
+# Run Predictor-IM10 or RK4 control with the exact same archive schema. The outcome of the
+# predictor is that of its `VPRKGauss(1)` run; RK4 solves nothing, so its return code is its
+# status and it has no solver statistics.
 function run_control_case(
         spec::ODEProblemSpec,
         stem::String,
@@ -747,15 +764,18 @@ function run_control_case(
     T_exact = nsteps * h
     ts_grid = [k * h for k in 0:nsteps]
     ref = get!(ref_cache, (spec.id, T_exact, h)) do
-        compute_reference(spec, ts_grid; check_refinement = false)
+        compute_reference(spec, ts_grid; check_refinement = length(ts_grid) > 1)
     end
     t0 = time()
     ctrl = kind == :predictor_im10 ? predictor_control(spec, T_exact, h; substeps = 10) :
            rk4_control(spec, T_exact, h)
     wall_s = time() - t0
     ts, qs, ps = ctrl.ts, ctrl.qs, ctrl.ps
+    is_pred = kind == :predictor_im10
     status = (any(q -> any(!isfinite, q), qs) || any(p -> any(!isfinite, p), ps)) ?
-             :diverged : :ok
+             :diverged : is_pred && ctrl.retcode != "Success" ? :unconverged : :ok
+    outcome = is_pred ? (; ctrl.retcode, ctrl.n_failed, ctrl.max_residual, ctrl.n_solves) :
+              (; retcode = string(status), NO_SOLVER_STATS..., n_solves = nsteps)
     traj = trajectory_errors(qs, ref.qs)
     Hs = [spec.hamiltonian(ts[k], qs[k], ps[k]) for k in eachindex(ts)]
     ed = energy_oscillation_and_drift(ts, Hs)
@@ -769,7 +789,7 @@ function run_control_case(
     kepler_prec_rate = NaN
     hh_q2_sec = Float64[]
     hh_p2_sec = Float64[]
-    if status == :ok
+    if status != :diverged
         if spec.id == :harmonic_oscillator
             pf = phase_and_frequency_error(
                 ts, qs, ps, ref.qs, ref.ps; q_center = 0.0, ω_scale = sqrt(0.5))
@@ -799,7 +819,7 @@ function run_control_case(
         family = kind, label = lbl, D = spec.D, T = T_exact, h = h, nsteps = nsteps,
         dofs = spec.D, canonical_dofs = 2 * spec.D,
         status = status, expected_status = :ok, expected_reason = "",
-        retcode = string(status), err_msg = "", wall_s = wall_s,
+        outcome..., refinement_diff = ref.refinement_diff, err_msg = "", wall_s = wall_s,
         max_abs_err = traj.max_abs_err, max_rel_err = traj.max_rel_err,
         l2_rel_err = traj.l2_rel_err, final_abs_err = traj.final_abs_err,
         H_max_rel_err = ed.max_rel_err, H_osc = ed.osc_amplitude,
@@ -826,6 +846,16 @@ end
 
 _fmt_e(x::Real) = isnan(x) ? "—" : isinf(x) ? "Inf" : @sprintf("%.2e", Float64(x))
 
+# The cells of the failed solves and of the largest residual. Both are "—" for a run without
+# solver statistics and for a record without these fields. A residual that is not a number in a
+# run with statistics is a result, so it prints as `NaN`.
+_has_solver_stats(r) = get(r, :n_failed, -1) >= 0
+_fmt_failed(r) = _has_solver_stats(r) ? "$(r.n_failed)/$(r.n_solves)" : "—"
+function _fmt_residual(r)
+    _has_solver_stats(r) || return "—"
+    return isnan(r.max_residual) ? "NaN" : _fmt_e(r.max_residual)
+end
+
 function write_summary_markdown(path::String, title::String, recs::Vector)
     open(path, "w") do io
         println(io, "# ", title)
@@ -833,8 +863,11 @@ function write_summary_markdown(path::String, title::String, recs::Vector)
         println(io, _env_line(recs))
         println(io)
         println(io,
-            "| Stem | Problem | Method | DOFs | h | Status | Max q err | H max rel | H osc | H drift slope | Extra inv |")
-        println(io, "|:--|:--|:--|--:|--:|:--|--:|--:|--:|--:|--:|")
+            "Failed solves counts the step solves that did not converge, of all planned ones. Max residual is the largest absolute residual norm that a step solve returned. Both are \"—\" for a run without solver statistics. Ref. diff is the largest absolute difference in `q` between the reference and its check: a run with half the step, or, for an exact solution, a run of `VPRKGauss(8)` on the first grid times.")
+        println(io)
+        println(io,
+            "| Stem | Problem | Method | DOFs | h | Status | Retcode | Failed solves | Max residual | Max q err | Ref. diff | H max rel | H osc | H drift slope | Extra inv |")
+        println(io, "|:--|:--|:--|--:|--:|:--|:--|--:|--:|--:|--:|--:|--:|--:|--:|")
         for r in recs
             extra = if !isnan(r.toda_lax_err)
                 "Lax=" * _fmt_e(r.toda_lax_err)
@@ -848,7 +881,9 @@ function write_summary_markdown(path::String, title::String, recs::Vector)
             st_s = r.status == r.expected_status ? string(r.status) :
                    string(r.status) * " (exp:" * string(r.expected_status) * ")"
             println(io, "| `", r.stem, "` | ", r.problem, " | ", r.label, " | ", r.dofs,
-                " | ", r.h, " | ", st_s, " | ", _fmt_e(r.max_abs_err), " | ",
+                " | ", r.h, " | ", st_s, " | ", r.retcode, " | ", _fmt_failed(r), " | ",
+                _fmt_residual(r), " | ", _fmt_e(r.max_abs_err), " | ",
+                _fmt_e(get(r, :refinement_diff, NaN)), " | ",
                 _fmt_e(r.H_max_rel_err), " | ", _fmt_e(r.H_osc), " | ",
                 _fmt_e(r.H_drift_slope), " | ", extra, " |")
         end
@@ -911,6 +946,11 @@ function run_study_core(;
         push!(recs,
             run_ode_case(
                 sp, "core-$(pid)-vprk4", :vprk, "VPRKGauss(4)", () -> VPRKGauss(4);
+                T = T_nl, h = h, ref_cache, runs_dir, skip_existing))
+        # polynomial degree 7, as TemporalELM ChebyKAN (r=6)
+        push!(recs,
+            run_ode_case(
+                sp, "core-$(pid)-vprk7", :vprk, "VPRKGauss(7)", () -> VPRKGauss(7);
                 T = T_nl, h = h, ref_cache, runs_dir, skip_existing))
         push!(recs,
             run_control_case(sp, "core-$(pid)-pred-im10", :predictor_im10;
@@ -1019,19 +1059,33 @@ function run_study_core(;
                           "Multi-DOF VISE / single-cosine expressivity limit" :
                           pid == :pendulum ? "K67" : ""
             push!(recs,
-                run_ode_case(sp, "core-$(pid)-vise-single", :vise, "VISE (single-term)",
+                run_ode_case(sp, "core-$(pid)-vise-single", :vise,
+                    vise_label(pid, "VISE (single-term)"),
                     () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v);
                     T = T_nl, h = h, solver_kwargs = (max_iterations = 120,), ref_cache,
                     runs_dir, skip_existing,
                     expected_status = isempty(vise_reason) ? :ok : :unconverged,
                     expected_reason = vise_reason))
+            # the same run from two other starts: the outcome depends on the start
+            if pid == :harmonic_oscillator
+                for (tag, factor, status, reason) in (("x1p1", 1.1, :ok, ""),
+                    ("x0p9", 0.9, :unconverged, "The outcome depends on the start"))
+                    push!(recs,
+                        run_ode_case(sp, "core-$(pid)-vise-single-$(tag)", :vise,
+                            "VISE (single-term), start $(factor) × the one near the exact solution",
+                            () -> VISE(nb_v, GaussLegendreQuadrature(8), factor .* init_v);
+                            T = T_nl, h = h, solver_kwargs = (max_iterations = 120,), ref_cache,
+                            runs_dir, skip_existing, expected_status = status,
+                            expected_reason = reason))
+                end
+            end
 
             # the hybrid ends every step `Success` on the oscillator only
             nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
             hybrid_ok = pid == :harmonic_oscillator
             push!(recs,
                 run_ode_case(sp, "core-$(pid)-hybrid-fourier-silu",
-                    :hybrid_vise_nn, "Hybrid VISE+SiLU (Fourier)",
+                    :hybrid_vise_nn, vise_label(pid, "Hybrid VISE+SiLU (Fourier)"),
                     () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h);
                     T = T_nl, h = h, solver_kwargs = (max_iterations = 120,), ref_cache,
                     runs_dir, skip_existing,
@@ -1059,11 +1113,16 @@ end
 
 # ---- Study 2: Canonical Symplecticity, Time-Reversibility, Jacobian Rank & Long-Time Drift ----
 
+# `problems_subset` selects among the problems of the study, and `longtime = false` leaves out
+# the long-time runs and keeps their summary file as it is.
 function run_study_structure(;
         runs_dir::String = DEFAULT_ODE_RUNS,
         results_dir::String = DEFAULT_ODE_RESULTS,
-        ref_cache::Dict{Any, Any} = Dict{Any, Any}()
+        ref_cache::Dict{Any, Any} = Dict{Any, Any}(),
+        problems_subset::Union{Nothing, Vector{Symbol}} = nothing,
+        longtime::Bool = true
 )
+    selected(pid) = problems_subset === nothing || pid in problems_subset
     mkpath(runs_dir)
     mkpath(results_dir)
     catalog, _ = build_ode_problem_catalog()
@@ -1076,15 +1135,28 @@ function run_study_structure(;
 
     struct_rows = Any[]
 
-    # A row whose diagnostic throws gets `status = :failed` and the messages in `err_msg`;
-    # `n_unconverged` counts the solves of the symplecticity and reversibility audits whose
-    # `retcode` is not `Success`. The kink audit applies to ReLU^k networks only.
+    # The rows of which at least one audited solve ends unconverged. On Kepler's problem that is
+    # 1 of the 12 solves of `snadrev-relu3`, which stalls with a residual of 1.3e-14. So near
+    # round-off, the status of that row can differ between machines and optimisation levels.
+    expected_unconverged = Set([
+        "struct-perturbed_pendulum-hybrid", "struct-kepler_e07-snadrev-relu3"])
+    for pid in (:harmonic_oscillator, :perturbed_pendulum, :henon_heiles_qp, :kepler_e07),
+        tag in ("sn-tanh", "sn-silu", "snrev-tanh", "snad-relu3", "snadrev-tanh")
+
+        push!(expected_unconverged, "struct-$(pid)-$(tag)")
+    end
+
+    # `structure_status` gives the status of a row, whose `err_msg` holds the messages of the
+    # diagnostics that threw. `n_unconverged` counts the solves of the symplecticity and
+    # reversibility audits whose `retcode` is not `Success`, `retcode` is that of the first of
+    # them, or `Success`, and `n_failed` and `max_residual` are the largest of one audited solve.
+    # The kink audit applies to ReLU^k networks only.
     function audit_one(
             pid::Symbol, stem::String, family::Symbol, label::String, meth_fn, h::Float64;
             sk = (;), do_rank::Bool = true, do_kink::Bool = occursin("ReLU", label),
             eps_fd::Float64 = 1e-6)
         sp = catalog[pid]
-        unconverged = Ref(0)
+        outcomes = Any[]
         errs = String[]
         s_def = NaN
         det_e = NaN
@@ -1101,7 +1173,7 @@ function run_study_structure(;
         kink_ext = -1
         kink_dead = -1
         try
-            sm = canonical_step_map(sp, meth_fn, h; solver_kwargs = sk, unconverged)
+            sm = canonical_step_map(sp, meth_fn, h; solver_kwargs = sk, outcomes)
             sd = symplecticity_defect(sm, sp.q0, sp.p0; eps_fd = eps_fd)
             s_def, det_e = sd.defect, sd.det_err
         catch e
@@ -1111,14 +1183,14 @@ function run_study_structure(;
         end
         try
             rev4 = time_reversibility_defect(
-                sp, meth_fn, h; nsteps = 4, solver_kwargs = sk, unconverged)
+                sp, meth_fn, h; nsteps = 4, solver_kwargs = sk, outcomes)
         catch e
             rev4 = Inf
             push!(errs, "rev4: " * sprint(showerror, e))
         end
         try
             rev20 = time_reversibility_defect(
-                sp, meth_fn, h; nsteps = 20, solver_kwargs = sk, unconverged)
+                sp, meth_fn, h; nsteps = 20, solver_kwargs = sk, outcomes)
         catch e
             rev20 = Inf
             push!(errs, "rev20: " * sprint(showerror, e))
@@ -1140,12 +1212,14 @@ function run_study_structure(;
                 push!(errs, "rank: " * sprint(showerror, e))
             end
         end
+        worst = worst_outcome(outcomes)
         row = (;
             stem, problem = pid, family, label, h, symp_defect = s_def, det_err = det_e,
             rev4, rev20, n_unknowns = rk_n, rank = rk_r, nullity = rk_null,
             cond_raw, cond_eq, gap_orders = gap, res_norm = rnorm,
-            kink_int, kink_ext, kink_dead, n_unconverged = unconverged[],
-            status = isempty(errs) ? :ok : :failed, expected_status = :ok,
+            kink_int, kink_ext, kink_dead, worst...,
+            status = structure_status(errs, worst.n_unconverged),
+            expected_status = stem in expected_unconverged ? :unconverged : :ok,
             err_msg = join(errs, "; "))
         push!(struct_rows, row)
         return row
@@ -1154,6 +1228,7 @@ function run_study_structure(;
     # Audit on Harmonic Oscillator (h=0.5), Perturbed Pendulum (h=0.5), Hénon–Heiles QP (h=0.5), Kepler e=0.7 (h=0.1)
     for (pid, h) in ((:harmonic_oscillator, 0.5), (:perturbed_pendulum, 0.5),
         (:henon_heiles_qp, 0.5), (:kepler_e07, 0.1))
+        selected(pid) || continue
         audit_one(pid, "struct-$(pid)-vprk2", :vprk, "VPRKGauss(2)", () -> VPRKGauss(2), h)
         audit_one(pid, "struct-$(pid)-vprk3", :vprk, "VPRKGauss(3)", () -> VPRKGauss(3), h)
         audit_one(
@@ -1185,10 +1260,12 @@ function run_study_structure(;
             () -> ShallowNetAutodiffReversible(b_th_ad, GaussLegendreQuadrature(4); dict_amount = 400), h; sk = reg)
         if pid in (:harmonic_oscillator, :perturbed_pendulum)
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
-            audit_one(pid, "struct-$(pid)-vise", :vise, "VISE (single-term)",
+            audit_one(
+                pid, "struct-$(pid)-vise", :vise, vise_label(pid, "VISE (single-term)"),
                 () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v), h)
             nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
-            audit_one(pid, "struct-$(pid)-hybrid", :hybrid_vise_nn, "Hybrid VISE+SiLU",
+            audit_one(pid, "struct-$(pid)-hybrid", :hybrid_vise_nn,
+                vise_label(pid, "Hybrid VISE+SiLU"),
                 () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h), h)
             audit_one(pid, "struct-$(pid)-freeknot", :free_knot, "FreeKnotSpline (S=2)",
                 () -> FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4)), h; do_rank = false)
@@ -1201,7 +1278,7 @@ function run_study_structure(;
                 label = "RK4 (control)", h, symp_defect = sd_rk.defect, det_err = sd_rk.det_err,
                 rev4 = NaN, rev20 = NaN, n_unknowns = 0, rank = 0, nullity = 0,
                 cond_raw = NaN, cond_eq = NaN, gap_orders = NaN, res_norm = NaN,
-                kink_int = -1, kink_ext = -1, kink_dead = -1, n_unconverged = 0,
+                kink_int = -1, kink_ext = -1, kink_dead = -1, worst_outcome([])...,
                 status = :ok, expected_status = :ok, err_msg = ""))
     end
 
@@ -1209,12 +1286,16 @@ function run_study_structure(;
     longtime_recs = Any[]
     for (pid, T_lt, h_lt) in ((:perturbed_pendulum, 250.0, 0.5), (
         :henon_heiles_qp, 150.0, 0.5))
+        longtime && selected(pid) || continue
         sp = catalog[pid]
         push!(longtime_recs,
             run_ode_case(sp, "lt-$(pid)-vprk2", :vprk, "VPRKGauss(2)", () -> VPRKGauss(2);
                 T = T_lt, h = h_lt, ref_cache, runs_dir))
         push!(longtime_recs,
             run_ode_case(sp, "lt-$(pid)-vprk3", :vprk, "VPRKGauss(3)", () -> VPRKGauss(3);
+                T = T_lt, h = h_lt, ref_cache, runs_dir))
+        push!(longtime_recs,
+            run_ode_case(sp, "lt-$(pid)-vprk7", :vprk, "VPRKGauss(7)", () -> VPRKGauss(7);
                 T = T_lt, h = h_lt, ref_cache, runs_dir))
         push!(longtime_recs,
             run_ode_case(
@@ -1273,23 +1354,26 @@ function run_study_structure(;
         println(io, _env_line(longtime_recs))
         println(io)
         println(io,
-            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual.")
+            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual. First retcode is that of the first of them, \"—\" where there is none. Max residual is the largest absolute residual norm of all audited solves, \"—\" for a method without solver statistics.")
         println(io)
         println(io,
-            "| Problem | Method | h | Status | Unconv. | Symp defect | |det-1| | Rev(4) | Rev(20) | Rank/N | Gap (dec) | Cond(eq) | Res norm | Kinks (int/ext/dead) |")
-        println(io, "|:--|:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|:--|")
+            "| Problem | Method | h | Status | Unconv. | First retcode | Max residual | Symp defect | |det-1| | Rev(4) | Rev(20) | Rank/N | Gap (dec) | Cond(eq) | Res norm | Kinks (int/ext/dead) |")
+        println(io, "|:--|:--|--:|:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|:--|")
         for r in struct_rows
             ks = r.kink_int >= 0 ? "$(r.kink_int)/$(r.kink_ext)/$(r.kink_dead)" : "—"
             rks = r.n_unknowns > 0 ? "$(r.rank)/$(r.n_unknowns)" : "—"
+            st_s = r.status == r.expected_status ? string(r.status) :
+                   string(r.status) * " (exp:" * string(r.expected_status) * ")"
             println(io, "| ", r.problem, " | ", r.label,
-                " | ", r.h, " | ", r.status, " | ", r.n_unconverged,
+                " | ", r.h, " | ", st_s, " | ", r.n_unconverged,
+                " | ", r.n_unconverged == 0 ? "—" : r.retcode, " | ", _fmt_residual(r),
                 " | ", _fmt_e(r.symp_defect),
                 " | ", _fmt_e(r.det_err), " | ", _fmt_e(r.rev4), " | ", _fmt_e(r.rev20),
                 " | ", rks, " | ", _fmt_e(r.gap_orders), " | ", _fmt_e(r.cond_eq),
                 " | ", _fmt_e(r.res_norm), " | ", ks, " |")
         end
     end
-    write_summary_markdown(joinpath(results_dir, "summary_longtime.md"),
+    longtime && write_summary_markdown(joinpath(results_dir, "summary_longtime.md"),
         "Long-Time Energy Oscillation vs Secular Drift (T=150–250)", longtime_recs)
     jldsave(joinpath(runs_dir, "index_structure.jld2");
         struct_rows = struct_rows, longtime_recs = longtime_recs)
@@ -1298,10 +1382,12 @@ end
 
 # ---- Study 3: h-Refinement Convergence & Large-Step Stability Cliff ----------
 
+# `problems_subset` selects among the problems of the ladder.
 function run_study_convergence(;
         runs_dir::String = DEFAULT_ODE_RUNS,
         results_dir::String = DEFAULT_ODE_RESULTS,
-        ref_cache::Dict{Any, Any} = Dict{Any, Any}()
+        ref_cache::Dict{Any, Any} = Dict{Any, Any}(),
+        problems_subset::Union{Nothing, Vector{Symbol}} = nothing
 )
     mkpath(runs_dir)
     mkpath(results_dir)
@@ -1334,6 +1420,7 @@ function run_study_convergence(;
     ]
 
     for (pid, T_c, hs) in ladders
+        problems_subset === nothing || pid in problems_subset || continue
         sp = catalog[pid]
         for h in hs
             hs_tag = replace(@sprintf("%.4g", h), "." => "p")
@@ -1352,6 +1439,15 @@ function run_study_convergence(;
                 run_ode_case(sp, "conv-$(pid)-vprk4-h$(hs_tag)", :vprk,
                     "VPRKGauss(4)", () -> VPRKGauss(4);
                     T = T_c, h = h, ref_cache, runs_dir))
+            # one of the two steps of h = 5 on Hénon–Heiles ends at the iteration cap
+            vprk7_unconverged = pid == :henon_heiles_qp && h == 5.0
+            push!(recs,
+                run_ode_case(sp, "conv-$(pid)-vprk7-h$(hs_tag)", :vprk,
+                    "VPRKGauss(7)", () -> VPRKGauss(7);
+                    T = T_c, h = h, ref_cache, runs_dir,
+                    expected_status = vprk7_unconverged ? :unconverged : :ok,
+                    expected_reason = vprk7_unconverged ? "Step beyond the solver's range" :
+                                      ""))
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-elm-chebykan-h$(hs_tag)",
                     :temporal_elm, "TemporalELM ChebyKAN (r=6)",
@@ -1400,7 +1496,8 @@ function run_study_convergence(;
                 vise_unconverged = pid == :morse_oscillator && h == 2.0
                 push!(recs,
                     run_ode_case(
-                        sp, "conv-$(pid)-vise-h$(hs_tag)", :vise, "VISE (single-term)",
+                        sp, "conv-$(pid)-vise-h$(hs_tag)", :vise,
+                        vise_label(pid, "VISE (single-term)"),
                         () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v);
                         T = T_c, h = h, ref_cache, runs_dir,
                         expected_status = vise_unconverged ? :unconverged : :ok,
@@ -1408,7 +1505,7 @@ function run_study_convergence(;
                 nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
                 push!(recs,
                     run_ode_case(sp, "conv-$(pid)-hybrid-h$(hs_tag)",
-                        :hybrid_vise_nn, "Hybrid VISE+SiLU",
+                        :hybrid_vise_nn, vise_label(pid, "Hybrid VISE+SiLU"),
                         () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h);
                         T = T_c, h = h, ref_cache, runs_dir,
                         expected_status = hybrid_conv ? :ok : :unconverged))
@@ -1633,12 +1730,14 @@ function run_study_perf(;
             (; stem, problem = pid, D = sp.D, family, label, dofs, h, nsteps,
                 median_ms = p.median_ms_per_step, min_ms = p.min_ms_per_step,
                 bytes_per_step = p.min_bytes_per_step, residual_bytes = p.residual_bytes,
-                iters_last = p.iters_last, retcode = p.retcode, status = :ok,
+                iters_last = p.iters_last, retcode = p.retcode, n_failed = p.n_failed,
+                n_solves = nsteps, max_residual = p.max_residual, status = :ok,
                 expected_status = :ok, err_msg = "", env = ode_environment())
         catch e
             (; stem, problem = pid, D = sp.D, family, label, dofs, h, nsteps,
                 median_ms = NaN, min_ms = NaN, bytes_per_step = NaN, residual_bytes = -1,
-                iters_last = -1, retcode = string(typeof(e)), status = :failed,
+                iters_last = -1, retcode = string(typeof(e)), NO_SOLVER_STATS...,
+                n_solves = nsteps, status = :failed,
                 expected_status = :ok, err_msg = sprint(showerror, e),
                 env = ode_environment())
         end
@@ -1697,14 +1796,17 @@ function run_study_perf(;
         end
         if pid == :harmonic_oscillator
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
-            bench_one(pid, "perf-$(pid)-vise", :vise, "VISE (single-term)",
+            bench_one(
+                pid, "perf-$(pid)-vise", :vise, vise_label(pid, "VISE (single-term)"),
                 () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v), h; nsteps = ns, nrepeats = nr, sk = (max_iterations = 100,))
-            bench_one(pid, "perf-$(pid)-vise-vprk2", :vise, "VISE (VPRKGauss(2)x2)",
+            bench_one(pid, "perf-$(pid)-vise-vprk2", :vise,
+                vise_label(pid, "VISE (VPRKGauss(2)x2)"),
                 () -> VISE(nb_v, GaussLegendreQuadrature(8), init_v;
                     extrapolation_integrator = VPRKGauss(2), extrapolation_substep = 2),
                 h; nsteps = ns, nrepeats = nr, sk = (max_iterations = 100,))
             nb_h, init_h = build_vise_basis_and_init(pid, :hybrid_fourier_silu)
-            bench_one(pid, "perf-$(pid)-hybrid", :hybrid_vise_nn, "Hybrid VISE+SiLU",
+            bench_one(pid, "perf-$(pid)-hybrid", :hybrid_vise_nn,
+                vise_label(pid, "Hybrid VISE+SiLU"),
                 () -> VISE(nb_h, GaussLegendreQuadrature(8), init_h), h; nsteps = ns, nrepeats = nr, sk = (max_iterations = 100,))
             bench_one(pid, "perf-$(pid)-freeknot", :free_knot, "FreeKnotSpline (S=2)",
                 () -> FreeKnotSpline(2; quadrature = Q4), h; nsteps = 3, nrepeats = 3)
@@ -1744,14 +1846,15 @@ function run_study_perf(;
         println(io, _env_line(perf_rows))
         println(io)
         println(io,
-            "Method: `BLAS.set_num_threads(1)`, one prebuilt integrator per row, warmed before timing. Per-step figures are one N-step run divided by N (median ms and minimum bytes over repeats); they include the per-run cost of solution storage and run setup, so rows compare per step only at equal N. A retcode other than `Success` means the timed runs contain unconverged steps.")
+            "Method: `BLAS.set_num_threads(1)`, one prebuilt integrator per row, warmed before timing. Per-step figures are one N-step run divided by N (median ms and minimum bytes over repeats); they include the per-run cost of solution storage and run setup, so rows compare per step only at equal N. A retcode other than `Success` means the timed runs contain unconverged steps. Failed steps and Max residual are the largest number of failed steps and the largest absolute residual norm of one timed run; both are \"—\" for a method without solver statistics.")
         println(io)
         println(io,
-            "| Problem | D | Method | DOFs | N | Retcode | Median ms/step | Min ms/step | Bytes/step | `residual!` bytes | Last iters |")
-        println(io, "|:--|--:|:--|--:|--:|:--|--:|--:|--:|--:|--:|")
+            "| Problem | D | Method | DOFs | N | Retcode | Failed steps | Max residual | Median ms/step | Min ms/step | Bytes/step | `residual!` bytes | Last iters |")
+        println(io, "|:--|--:|:--|--:|--:|:--|--:|--:|--:|--:|--:|--:|--:|")
         for r in perf_rows
             println(io, "| ", r.problem, " | ", r.D, " | ", r.label, " | ", r.dofs, " | ",
-                r.nsteps, " | ", r.retcode, " | ",
+                r.nsteps, " | ", r.retcode, " | ", _fmt_failed(r), " | ",
+                _fmt_residual(r), " | ",
                 isnan(r.median_ms) ? "—" : @sprintf("%.3f", r.median_ms), " | ",
                 isnan(r.min_ms) ? "—" : @sprintf("%.3f", r.min_ms), " | ",
                 isnan(r.bytes_per_step) ? "—" : @sprintf("%.0f", r.bytes_per_step), " | ",

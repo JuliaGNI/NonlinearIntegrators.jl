@@ -125,7 +125,16 @@ end
 #   "weights"                                converged ansatz weights per step (VISE only)
 #
 # and for a `"convergence"` run: "timesteps", "errors", "labels", "linestyles", "title",
-# "reference_orders".
+# "reference_orders", and, one vector per series with one entry per step size,
+#
+#   "retcodes"                               the return code of the run, "Success" where every
+#                                            step solve converged; the exception's name for a run
+#                                            that threw
+#   "failed_steps"                           the step solves that failed; -1 for a run that threw
+#   "max_residuals"                          the largest absolute residual norm of a step solve;
+#                                            NaN for a run that threw
+#
+# The archives of `run_oga_seeds.jl` have none of these three, and no "linestyles".
 
 archive_path(stem) = joinpath(RUNS_DIR[], stem * ".jld2")
 

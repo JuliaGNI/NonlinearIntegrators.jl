@@ -26,6 +26,20 @@ import NonlinearIntegrators.Diagnostics as NIP
 # The diagnostics this extension does not duplicate.
 import GeometricProblems.Diagnostics as GPD
 
+# The error series of a `plot_convergence` figure, in order, and which of the points of each has
+# an open marker, one filled with the background of the axis.
+convergence_axis(fig) = only(filter(c -> c isa Axis, fig.content))
+convergence_series(fig) = filter(p -> p isa ScatterLines, convergence_axis(fig).scene.plots)
+function open_markers(fig)
+    background = Makie.to_color(convergence_axis(fig).backgroundcolor[])
+    map(convergence_series(fig)) do series
+        markers = only(filter(p -> p isa Scatter, series.plots))
+        fills = Makie.to_color(markers.color[])
+        fills isa AbstractVector ? fills .== background :
+        fill(fills == background, length(markers[1][]))
+    end
+end
+
 @testset "$(rpad("Plotting", 80))" begin
     params = HarmonicOscillator.default_parameters(Float64)
     h = 0.1
@@ -318,6 +332,29 @@ import GeometricProblems.Diagnostics as GPD
             reference_orders = ()) isa Figure
 
         @test_throws ArgumentError NIP.plot_convergence(hs, errs; labels = ["one label"])
+
+        # A marked point is open: filled with the background. The first series has a point that
+        # is not drawn before the marked one, so a mark that is not moved with its point shows.
+        gap = [[NaN, 0.04, 0.16, 0.64], hs .^ 3]
+        marked = NIP.plot_convergence(hs, gap; labels = ["a", "b"],
+            unconverged = [[true, false, true, false], falses(4)])
+        @test open_markers(marked) == [[false, true, false], falses(4)]
+        @test open_markers(NIP.plot_convergence(hs, gap; labels = ["a", "b"])) ==
+              [falses(3), falses(4)]
+        # the open marker is drawn in the colour of its series
+        a, b = convergence_series(marked)
+        @test Makie.to_color(a.strokecolor[]) == Makie.to_color(a.color[])
+        @test a.strokewidth[] > 0
+        @test b.strokewidth[] == 0
+        # and the legend shows that series with a filled marker
+        entries = last(only(only(filter(c -> c isa Legend, marked.content)).entrygroups[]))
+        marker = only(filter(e -> e isa MarkerElement, first(entries).elements))
+        @test Makie.to_color(marker.attributes[:markercolor][]) == Makie.to_color(a.color[])
+
+        @test_throws r"^ArgumentError: series \"b\" has 3 convergence marks against 4 errors" NIP.plot_convergence(
+            hs, gap; labels = ["a", "b"], unconverged = [falses(4), falses(3)])
+        @test_throws r"^ArgumentError: 1 vectors of convergence marks against 2 series" NIP.plot_convergence(
+            hs, gap; labels = ["a", "b"], unconverged = [falses(4)])
     end
 
     @testset "figures from an archive" begin
@@ -387,6 +424,17 @@ import GeometricProblems.Diagnostics as GPD
             "reference_orders" => [2, 4])
         @test first.(NIP.figures(convergence)) == ["harmonic-oscillator-convergence-nvi"]
         @test last(only(NIP.figures(convergence))) isa Figure
+        # an archive without the solver outcome, as `run_oga_seeds.jl` writes it, has no marks
+        @test open_markers(last(only(NIP.figures(convergence)))) == [falses(3), falses(3)]
+
+        # Each point whose return code is not `Success` is marked.
+        outcome = merge(convergence,
+            Dict{String, Any}(
+                "retcodes" => [["Success", "MaxIters", "Success"], fill("Success", 3)],
+                "failed_steps" => [[0, 4, 0], zeros(Int, 3)],
+                "max_residuals" => [[1e-15, 1e-6, 1e-15], fill(1e-15, 3)]))
+        @test open_markers(last(only(NIP.figures(outcome)))) ==
+              [[false, true, false], falses(3)]
 
         # A configuration that failed at every step contributes no line, so it is named in the
         # title — the difference between an omission and a result.

@@ -3,9 +3,10 @@
 # measurement helpers for the NonlinearIntegrators.jl ODE benchmark.
 #
 # `run_ode_diagnostics_selfchecks()` checks the energy, Kepler, Toda, symplecticity,
-# reversibility, Jacobian-rank and performance helpers and the expected-status check
-# `ode_unexpected`; the energy, Kepler, Toda, symplecticity, unconverged-solve and
-# expected-error checks each include a negative control.
+# reversibility, Jacobian-rank and performance helpers, the expected-status check
+# `ode_unexpected`, the solver outcome in the records and the summary table, and the status of
+# a structure row; the energy, Kepler, Toda, symplecticity, unconverged-solve, expected-error
+# and solver-outcome checks each include a negative control.
 
 using ForwardDiff
 using GeometricIntegrators
@@ -307,25 +308,52 @@ function _unpack_sol(res)
     res isa Tuple ? res[1] : res
 end
 
-_converged(sol) = sol.retcode == GeometricSolutions.ReturnCode.Success
+# The counts of a run that has no solver statistics.
+const NO_SOLVER_STATS = (; n_failed = -1, max_residual = NaN)
 
-# One-step map `z = (q, p) ↦ Φ_h(z)`. Each solve whose `retcode` is not `Success`
-# increments `unconverged`, so a caller can tell a defect of converged steps from one
-# of steps that stopped at the iteration cap.
+# The `solver_outcome` of a run of `method`. `FreeKnotSpline` runs no solver of the integrator,
+# so its statistics are zero whatever its inner solves did: the method decides, not the counts.
+function run_outcome(method, result)
+    outcome = solver_outcome(result)
+    return method isa FreeKnotSpline ? (; outcome..., NO_SOLVER_STATS...) : outcome
+end
+
+# The outcome of several runs of one method: the return code of the first run that did not end
+# `Success`, the number of such runs, and the largest `n_failed` and `max_residual` of one run.
+function worst_outcome(outcomes)
+    failed = filter(o -> o.retcode != "Success", outcomes)
+    return (;
+        retcode = isempty(failed) ? "Success" : first(failed).retcode,
+        n_unconverged = length(failed),
+        n_failed = maximum(o -> o.n_failed, outcomes; init = -1),
+        max_residual = isempty(outcomes) ? NaN : maximum(o -> o.max_residual, outcomes)
+    )
+end
+
+# The status of a structure row: `errs` holds the messages of the diagnostics that threw, and
+# `n_unconverged` counts the audited solves whose `retcode` is not `Success`.
+function structure_status(errs, n_unconverged::Int)
+    return !isempty(errs) ? :failed : n_unconverged != 0 ? :unconverged : :ok
+end
+
+# One-step map `z = (q, p) ↦ Φ_h(z)`. The `run_outcome` of each solve goes to `outcomes`, so a
+# caller can tell a defect of converged steps from one of steps that stopped at the iteration
+# cap.
 function canonical_step_map(
         spec::ODEProblemSpec,
         method_builder,
         h::Float64;
         solver_kwargs = (;),
-        unconverged::Ref{Int} = Ref(0)
+        outcomes::Vector = Any[]
 )
     D = spec.D
     function step_map(z::AbstractVector{Float64})
         q0 = z[1:D]
         p0 = z[(D + 1):(2D)]
         pr = spec.build_lode(q0, p0; timespan = (0.0, h), timestep = h)
-        sol = _unpack_sol(integrate(pr, method_builder(); solver_kwargs...))
-        _converged(sol) || (unconverged[] += 1)
+        meth = method_builder()
+        sol = _unpack_sol(integrate(pr, meth; solver_kwargs...))
+        push!(outcomes, run_outcome(meth, sol))
         return vcat(collect(Float64, sol.q[end]), collect(Float64, sol.p[end]))
     end
     return step_map
@@ -372,15 +400,15 @@ end
 """
     time_reversibility_defect(spec, method_builder, h; nsteps = 4, solver_kwargs = (;),
                               use_involution = (spec.id != :perturbed_pendulum),
-                              unconverged = Ref(0))
+                              outcomes = Any[])
 
 Integrate `nsteps` steps forward with `+h`, then reverse to `t = 0` and return the
 max-norm return defect against `(spec.q0, spec.p0)`. When `use_involution` is `true`
 (the default for time-reversal-invariant Hamiltonians `H(q, -p) = H(q, p)`), the
 backward leg applies the momentum involution `p -> -p` and integrates forward with `+h`.
 When `use_involution` is `false` (default for `:perturbed_pendulum`), the backward leg
-integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. Each leg whose
-`retcode` is not `Success` increments `unconverged`.
+integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The `run_outcome` of
+each leg goes to `outcomes`.
 """
 function time_reversibility_defect(
         spec::ODEProblemSpec,
@@ -389,12 +417,17 @@ function time_reversibility_defect(
         nsteps::Int = 4,
         solver_kwargs = (;),
         use_involution::Bool = (spec.id != :perturbed_pendulum),
-        unconverged::Ref{Int} = Ref(0)
+        outcomes::Vector = Any[]
 )
+    # one leg: the solution of `prob`, with its outcome recorded
+    function leg(prob)
+        meth = method_builder()
+        sol = _unpack_sol(integrate(prob, meth; solver_kwargs...))
+        push!(outcomes, run_outcome(meth, sol))
+        return sol
+    end
     T = nsteps * h
-    pr_fwd = spec.build_lode(spec.q0, spec.p0; timespan = (0.0, T), timestep = h)
-    sol_fwd = _unpack_sol(integrate(pr_fwd, method_builder(); solver_kwargs...))
-    _converged(sol_fwd) || (unconverged[] += 1)
+    sol_fwd = leg(spec.build_lode(spec.q0, spec.p0; timespan = (0.0, T), timestep = h))
     q_mid = collect(Float64, sol_fwd.q[end])
     p_mid = collect(Float64, sol_fwd.p[end])
     if any(!isfinite, q_mid) || any(!isfinite, p_mid)
@@ -403,17 +436,14 @@ function time_reversibility_defect(
     if use_involution
         # Exact ρ-reversibility test for time-reversible H(q, -p) = H(q, p):
         # integrate forward with +h from (q_mid, -p_mid), then flip p back.
-        pr_bwd = spec.build_lode(q_mid, -p_mid; timespan = (0.0, T), timestep = h)
-        sol_bwd = _unpack_sol(integrate(pr_bwd, method_builder(); solver_kwargs...))
+        sol_bwd = leg(spec.build_lode(q_mid, -p_mid; timespan = (0.0, T), timestep = h))
         q_end = collect(Float64, sol_bwd.q[end])
         p_end = -collect(Float64, sol_bwd.p[end])
     else
-        pr_bwd = spec.build_lode(q_mid, p_mid; timespan = (T, 0.0), timestep = -h)
-        sol_bwd = _unpack_sol(integrate(pr_bwd, method_builder(); solver_kwargs...))
+        sol_bwd = leg(spec.build_lode(q_mid, p_mid; timespan = (T, 0.0), timestep = -h))
         q_end = collect(Float64, sol_bwd.q[end])
         p_end = collect(Float64, sol_bwd.p[end])
     end
-    _converged(sol_bwd) || (unconverged[] += 1)
     if any(!isfinite, q_end) || any(!isfinite, p_end)
         return Inf
     end
@@ -584,7 +614,8 @@ end
 Run the exact warm-start predictor used by `ShallowNet*` (`substeps` substeps of
 `ImplicitMidpoint()` per macrostep `h`, default `10`) on the same `LODEProblem` and
 downsample to the macrostep grid. Comparing a nonlinear VI against this control shows
-whether the variational nonlinear solve actually improves on its own seed.
+whether the variational nonlinear solve actually improves on its own seed. The result
+holds the `solver_outcome` of this run and `n_solves`, its number of substeps.
 """
 function predictor_control(spec::ODEProblemSpec, T::Float64, h::Float64; substeps::Int = 10)
     h_sub = h / substeps
@@ -596,7 +627,7 @@ function predictor_control(spec::ODEProblemSpec, T::Float64, h::Float64; substep
     qs = [q_all[1 + (k - 1) * substeps] for k in 1:n_mac]
     ps = [p_all[1 + (k - 1) * substeps] for k in 1:n_mac]
     return (; ts, qs, ps, ts_fine = ts_all, qs_fine = q_all, ps_fine = p_all,
-        retcode = sol.retcode)
+        solver_outcome(sol)..., n_solves = (n_mac - 1) * substeps)
 end
 
 """
@@ -714,7 +745,9 @@ compare per step only at equal `nsteps`.
   - `residual_bytes` (minimum `@allocated` of one `residual!` call on the warm cache),
   - `iters_last` (Newton iteration count on the last step, where available),
   - `retcode` (the first retcode other than `Success` of the timed runs, else `Success`;
-    otherwise the timings include unconverged steps).
+    otherwise the timings include unconverged steps),
+  - `n_failed`, `max_residual` (the largest number of failed steps and the largest residual
+    of one timed run; `-1` and `NaN` for a method without solver statistics).
 """
 function measure_step_performance(
         spec::ODEProblemSpec,
@@ -735,7 +768,7 @@ function measure_step_performance(
 
     times_ms = Vector{Float64}(undef, nrepeats)
     bytes_run = Vector{Int}(undef, nrepeats)
-    retcode = "Success"
+    outcomes = Any[]
     for r in 1:nrepeats
         GC.gc()
         t_el = @elapsed begin
@@ -745,9 +778,9 @@ function measure_step_performance(
             bytes_run[r] = b_al
         end
         times_ms[r] = 1e3 * t_el / nsteps
-        rc = string(_unpack_sol(_PERF_SINK[]).retcode)
-        retcode == "Success" && (retcode = rc)
+        push!(outcomes, run_outcome(meth, _PERF_SINK[]))
     end
+    worst = worst_outcome(outcomes)
 
     # Isolated `residual!` allocation check
     res_bytes = -1
@@ -782,7 +815,9 @@ function measure_step_performance(
         min_bytes_per_step = minimum(bytes_run) / nsteps,
         residual_bytes = res_bytes,
         iters_last = iters_last,
-        retcode = retcode
+        retcode = worst.retcode,
+        n_failed = worst.n_failed,
+        max_residual = worst.max_residual
     )
 end
 
@@ -836,18 +871,24 @@ function run_ode_diagnostics_selfchecks()
         s_vp = symplecticity_defect(step_vp, ho.q0, ho.p0)
         @test s_vp.defect < 1e-10
         @test s_vp.det_err < 1e-10
-        unc_vp = Ref(0)
+        legs_vp = Any[]
         rev_vp = time_reversibility_defect(
-            ho, () -> VPRKGauss(2), 0.5; nsteps = 4, unconverged = unc_vp)
+            ho, () -> VPRKGauss(2), 0.5; nsteps = 4, outcomes = legs_vp)
         @test rev_vp < 1e-13
-        @test unc_vp[] == 0
+        @test worst_outcome(legs_vp).n_unconverged == 0
+        @test worst_outcome(legs_vp).retcode == "Success"
 
-        # Negative control: a solve capped at one Newton iteration is counted as unconverged
+        # Negative control: a solve capped at one Newton iteration is counted as unconverged,
+        # in the two legs of the reversibility audit and in each run of the step map
         pp = catalog[:perturbed_pendulum]
-        unc_cap = Ref(0)
-        time_reversibility_defect(pp, () -> VPRKGauss(2), 0.5; nsteps = 4,
-            solver_kwargs = (max_iterations = 1,), unconverged = unc_cap)
-        @test unc_cap[] > 0
+        solves_cap = Any[]
+        capped = (solver_kwargs = (max_iterations = 1,), outcomes = solves_cap)
+        time_reversibility_defect(pp, () -> VPRKGauss(2), 0.5; nsteps = 4, capped...)
+        @test worst_outcome(solves_cap).n_unconverged == 2
+        @test worst_outcome(solves_cap).retcode == "MaxIters"
+        @test worst_outcome(solves_cap).n_failed == 4
+        canonical_step_map(pp, () -> VPRKGauss(2), 0.5; capped...)(vcat(pp.q0, pp.p0))
+        @test worst_outcome(solves_cap).n_unconverged == 3
 
         # Negative control: RK4 on nonlinear PerturbedPendulum is NOT symplectic (h=1.0 -> O(h^5))
         step_rk4 = rk4_step_map(pp, 1.0)
@@ -871,6 +912,12 @@ function run_ode_diagnostics_selfchecks()
         @test perf_vp.median_ms_per_step > 0.0
         @test perf_vp.residual_bytes >= 0
         @test perf_vp.retcode == "Success"
+        @test perf_vp.n_failed == 0
+        perf_cap = measure_step_performance(pp, () -> VPRKGauss(2), 0.5; nsteps = 4,
+            nrepeats = 1, solver_kwargs = (max_iterations = 1,))
+        @test perf_cap.retcode == "MaxIters"
+        @test perf_cap.n_failed == 4
+        @test perf_cap.max_residual > perf_vp.max_residual
 
         # 7. A row expected `:failed` matches only its expected error; negative controls: another
         # error, and a stale marking on a row that ends `:ok`
@@ -881,5 +928,105 @@ function run_ode_diagnostics_selfchecks()
         @test isempty(ode_unexpected([failed_row(:failed, msg_expected)]))
         @test length(ode_unexpected([failed_row(:failed, msg_other)])) == 1
         @test length(ode_unexpected([failed_row(:ok, "")])) == 1
+
+        # 8. The solver outcome in a record and in its row of the summary: a free run, and as
+        # negative control a run whose steps all stop at one Newton iteration
+        mktempdir() do dir
+            run_case(stem; kwargs...) = run_ode_case(pp, stem, :vprk, "VPRKGauss(2)",
+                () -> VPRKGauss(2); T = 5.0, h = 0.5, runs_dir = dir, kwargs...)
+            free = run_case("free")
+            cap = run_case("capped"; solver_kwargs = (max_iterations = 1,),
+                expected_status = :unconverged)
+            threw = run_case("threw"; solver_kwargs = (no_such_option = 1,),
+                expected_status = :failed)
+            rk4 = run_control_case(pp, "rk4", :rk4; T = 5.0, h = 0.5, runs_dir = dir)
+            pred = run_control_case(
+                pp, "pred", :predictor_im10; T = 5.0, h = 0.5, runs_dir = dir)
+            # a residual that is not a number, and a record without the outcome fields
+            no_number = merge(cap, (; max_residual = NaN))
+            bare = NamedTuple(k => v
+            for (k, v) in pairs(free)
+            if k ∉ (:n_failed, :n_solves, :max_residual, :refinement_diff))
+
+            path = write_summary_markdown(joinpath(dir, "summary.md"), "Self-check",
+                Any[free, cap, threw, rk4, pred, no_number, bare])
+            table = [strip.(split(l, "|")[2:(end - 1)])
+                     for l in readlines(path) if startswith(l, "|")]
+            column(name) = [row[findfirst(==(name), table[1])] for row in table[3:end]]
+            @test column("Failed solves") ==
+                  ["0/10", "10/10", "—", "—", "0/100", "10/10", "—"]
+            @test column("Retcode")[[1, 2, 4, 5]] ==
+                  ["Success", "MaxIters", "ok", "Success"]
+            @test column("Max residual") ==
+                  [_fmt_e(free.max_residual), _fmt_e(cap.max_residual), "—", "—",
+                _fmt_e(pred.max_residual), "NaN", "—"]
+            @test column("Ref. diff") ==
+                  [fill(_fmt_e(free.refinement_diff), 6); "—"]
+            @test cap.max_residual > 1e3 * free.max_residual
+            @test all(r -> r.refinement_diff < 1e-11, (free, cap, threw, rk4, pred))
+            @test (cap.status, threw.status, rk4.status, pred.status) ==
+                  (:unconverged, :failed, :ok, :ok)
+            @test threw.retcode != "Success"
+
+            # Negative control: a predictor whose own step solves fail
+            pred_fails = run_control_case(
+                pp, "pred-fails", :predictor_im10; T = 300.0, h = 100.0, runs_dir = dir)
+            @test pred_fails.status == :unconverged
+            @test pred_fails.retcode == "MaxIters"
+            @test 0 < pred_fails.n_failed <= pred_fails.n_solves == 30
+            @test isfinite(pred_fails.max_phase_err)
+
+            # Singleton grids (`nsteps == 0`) on an exact-solution problem skip the reference
+            # refinement check instead of indexing `ts[2]`
+            rk4_zero = run_control_case(
+                ho, "rk4-zero", :rk4; T = 0.0, h = 0.5, runs_dir = dir)
+            rk4_short = run_control_case(
+                ho, "rk4-short", :rk4; T = 0.2, h = 0.5, runs_dir = dir)
+            ode_zero = run_ode_case(
+                ho, "ode-zero", :vprk, "VPRKGauss(2)", () -> VPRKGauss(2);
+                T = 0.0, h = 0.5, runs_dir = dir, expected_status = :failed)
+            @test (rk4_zero.status, rk4_short.status) == (:ok, :ok)
+            @test (rk4_zero.n_solves, rk4_short.n_solves, ode_zero.n_solves) == (0, 0, 0)
+            @test (rk4_zero.refinement_diff, rk4_short.refinement_diff,
+                ode_zero.refinement_diff) == (0.0, 0.0, 0.0)
+            @test ode_zero.status == :failed
+            @test isfile(joinpath(dir, "ode-zero.jld2"))
+
+            # An empty selection of problems runs nothing, and the summary of the long-time runs
+            # is written with these runs only
+            study(; kwargs...) = run_study_structure(; runs_dir = dir, results_dir = dir,
+                problems_subset = Symbol[], kwargs...)
+            longtime_summary = joinpath(dir, "summary_longtime.md")
+            @test isempty(study(; longtime = false).struct_rows)
+            @test !isfile(longtime_summary)
+            @test isempty(study().longtime_recs)
+            @test isfile(longtime_summary)
+            @test isempty(run_study_convergence(; runs_dir = dir, results_dir = dir,
+                problems_subset = Symbol[]))
+        end
+
+        # 9. A method without solver statistics is known by its type: its counts are zero, as
+        # those of a converged run are
+        no_failure = (; retcode = :Success, stats = (; nnonlinconvfail = 0, maxfnorm = 0.0))
+        knots = FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))
+        @test run_outcome(VPRKGauss(2), no_failure).n_failed == 0
+        @test run_outcome(knots, no_failure).n_failed == -1
+        @test isnan(run_outcome(knots, no_failure).max_residual)
+        three = [(; retcode, n_failed, max_residual)
+                 for (retcode, n_failed, max_residual) in (
+            ("Success", 0, 1e-15), ("Stalled", 2, 1e-3), ("MaxIters", 5, 1e-6))]
+        @test worst_outcome(three) ==
+              (; retcode = "Stalled", n_unconverged = 2, n_failed = 5, max_residual = 1e-3)
+        @test isequal(worst_outcome([]),
+            (; retcode = "Success", n_unconverged = 0,
+                n_failed = -1, max_residual = NaN))
+
+        # 10. The status of a structure row, and the labels of the `VISE` rows
+        @test structure_status(String[], 0) == :ok
+        @test structure_status(String[], 1) == :unconverged
+        @test structure_status(["rank: SingularException(1)"], 0) == :failed
+        @test structure_status(["rank: SingularException(1)"], 1) == :failed
+        @test occursin("start near the exact", vise_label(:harmonic_oscillator, "VISE"))
+        @test vise_label(:morse_oscillator, "VISE") == "VISE"
     end
 end

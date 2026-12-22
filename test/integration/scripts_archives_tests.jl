@@ -1,5 +1,6 @@
-# The shared layer under every driver in `scripts/`: the option parser, the archive schema helpers
-# and the failure reporter.
+# The shared layer under every driver in `scripts/`: the option parser, the archive schema helpers,
+# the failure reporter and `solver_outcome`, which reads the return code, the failed steps and the
+# largest residual of a run.
 #
 # Tested here rather than by hand-running a driver because the parser is the one gate between a
 # mistyped flag and a twenty-minute sweep that runs the wrong thing, and because the schema helpers
@@ -11,8 +12,22 @@
 module ScriptsArchivesTests
 
 using Test
+using NonlinearIntegrators
+using GeometricIntegrators: VPRKGauss, integrate
+using GeometricProblems: PerturbedPendulum
+using QuadratureRules: GaussLegendreQuadrature
+import Logging
 
 include(joinpath(@__DIR__, "..", "..", "scripts", "archives.jl"))
+include(joinpath(@__DIR__, "..", "..", "scripts", "solver_outcome.jl"))
+
+# Ten steps of `method` on a nonlinear problem, without the warnings of its failed solves.
+function ten_steps(::Type{T}, method; options...) where {T}
+    prob = PerturbedPendulum.lodeproblem(T[0.5], T[0.0];
+        timespan = (T(0), T(5)), timestep = T(1 // 2),
+        parameters = PerturbedPendulum.default_parameters(T))
+    Logging.with_logger(() -> integrate(prob, method; options...), Logging.NullLogger())
+end
 
 @testset "scripts/archives.jl" begin
     @testset "parse_arguments" begin
@@ -115,6 +130,35 @@ include(joinpath(@__DIR__, "..", "..", "scripts", "archives.jl"))
         message = failure_message(MethodError(sin, (nothing,)))
         @test !occursin('\n', message)
         @test length(message) ≤ 161
+    end
+
+    @testset "solver_outcome ($T)" for T in (Float32, Float64)
+        converged = solver_outcome(ten_steps(T, VPRKGauss(2)))
+        @test converged.retcode == "Success"
+        @test converged.n_failed == 0
+        @test converged.max_residual isa T
+
+        # one Newton iteration ends no step at the zero tolerance
+        capped = solver_outcome(ten_steps(T, VPRKGauss(2);
+            max_iterations = 1, f_abstol = zero(T)))
+        @test capped.retcode == "MaxIters"
+        @test capped.n_failed == 10
+        @test capped.max_residual > 0
+
+        # a network integrator returns a tuple whose first entry is the solution
+        network = ShallowNetAutodiff(ShallowNetBasis{T}(tanh, 2; symbolic = false),
+            GaussLegendreQuadrature(T, 4); dict_amount = 40)
+        result = ten_steps(T, network; max_iterations = 1, f_abstol = zero(T))
+        @test result isa Tuple
+        @test solver_outcome(result) === solver_outcome(first(result))
+        @test solver_outcome(result).n_failed == 10
+
+        @testset "the residual $residual" for residual in (T(NaN), T(Inf))
+            outcome = solver_outcome((; retcode = :Unstable,
+                stats = (; naccept = 3, nnonlinconvfail = 1, maxfnorm = residual)))
+            @test outcome ===
+                  (; retcode = "Unstable", n_failed = 1, max_residual = residual)
+        end
     end
 end
 
