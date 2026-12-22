@@ -177,17 +177,16 @@ end
 
 # ---- the default residual tolerance -------------------------------------------
 #
-# The four ShallowNet families take a default `f_abstol` about an order of magnitude above the
-# largest residual floor measured on the oscillator over 2 and 10 steps and on the coupled
-# oscillator over 3 steps (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`;
-# `nothing` marks `ShallowNetAutodiff` in `Float64` (K53). It, every other element type and
+# The four ShallowNet families take a default `f_abstol` above the largest residual floor measured
+# on the oscillator over 2 and 10 steps and on the coupled oscillator over 3 steps
+# (`scripts/default_tolerance_floor.jl`), in `Float64` and `Float32`. Every other element type and
 # `DenseNet` keep GeometricIntegratorsBase's `max(8, solversize) * eps(T)`.
 @testset "the default f_abstol" begin
     gsoptions(int) = GeometricIntegratorsBase.solver(int).options
     shallownet_f_abstol = Dict(
         "ShallowNet" => (Float64 = 6e-13, Float32 = 5e-4),
         "ShallowNetReversible" => (Float64 = 5e-13, Float32 = 2e-4),
-        "ShallowNetAutodiff" => (Float64 = nothing, Float32 = 6e-4),
+        "ShallowNetAutodiff" => (Float64 = 1.2e-14, Float32 = 2e-5),
         "ShallowNetAutodiffReversible" => (Float64 = 1.2e-14, Float32 = 2e-5))
     framework_f_abstol(m, prob) = max(8, GeometricIntegratorsBase.solversize(m, prob)) *
                                   eps(eltype(prob.ics.q))
@@ -438,9 +437,7 @@ end
     ω = sqrt.([params.k₁, params.k₂] ./ m)
     qref = q₀ .* cos.(ω .* tend) .+ p₀ ./ (m .* ω) .* sin.(ω .* tend)
 
-    # Tolerances follow the same split as the accuracy guards above: the symbolic-derivative
-    # pair is exact to round-off, the autodiff pair is limited by the Newton floor of the
-    # hand-written ansatz.
+    # The tolerances are those of the accuracy guards above. The measured errors are at most 7.1e-14.
     for row in NETWORK_INTEGRATORS
         row.tol === nothing && continue      # DenseNet: no accuracy claim anywhere
         @testset "$(row.name)" begin

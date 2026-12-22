@@ -91,14 +91,13 @@ reimplemented:
 | Integrator | Ansatz | Symmetry | Constructor default |
 |---|---|---|---|
 | `ShallowNet` | — | [`NoSymmetry`](@ref) | [`OGA1d`](@ref) |
-| `ShallowNetAutodiff` | `t(1-t)`, target minus the linear part | [`NoSymmetry`](@ref) | [`OGA1dNormalized`](@ref) |
+| `ShallowNetAutodiff` | `t(1-t)`, target minus the linear part | [`NoSymmetry`](@ref) | [`OGA1d`](@ref) |
 | `ShallowNetReversible` | — | [`MirrorPairs`](@ref) | [`OGA1d`](@ref) |
 | `ShallowNetAutodiffReversible` | `t(1-t)`, target minus the linear part | [`SharedMirrorPairs`](@ref) | [`OGA1d`](@ref) |
 
-`ShallowNetAutodiff` is the odd one out, and deliberately so: its greedy step ranks
-candidates by the normalised inner product where the other three used the raw one. Since that
-choice decides which neurons are picked and hence which basin the Newton solve lands in, each
-integrator keeps the rule it was tuned with rather than inheriting a single shared default.
+All four rank the candidates by the raw inner product by default. The ranking rule decides which
+neurons are picked and hence which basin the Newton solve lands in; `initial_guess_method` selects
+another one, such as that of [`OGA1dNormalized`](@ref).
 
 Two further notes. The two boundary-ansatz integrators differ in where the endpoint of the
 linear part comes from — `ShallowNetAutodiff` uses the last label (i.e. the initial-trajectory

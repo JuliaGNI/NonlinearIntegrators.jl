@@ -249,8 +249,8 @@ into a different — empirically worse — basin. Not scale invariant, which is 
 
 The textbook criterion: it measures how much of the residual the atom *explains*,
 independently of amplitude, which the output weight absorbs anyway. Exact for the first
-atom. Mandatory for [`WeightBiasGrid2d`](@ref) and [`AngularGrid`](@ref). Also
-`ShallowNetAutodiff`'s rule, hence the [`OGA1dNormalized`](@ref) preset.
+atom. Mandatory for [`WeightBiasGrid2d`](@ref) and [`AngularGrid`](@ref). The preset
+[`OGA1dNormalized`](@ref) applies it to the 1-D grid.
 
 *Cost.* ``O(NM)``; the norms are precomputed once per fit.
 
