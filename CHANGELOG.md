@@ -475,7 +475,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   called the ansatz identical to that of `ShallowNet`. This fixes K87.
 - In `scripts/`, the docstring of `reference_solution` states order 16 for `Gauss(8)`, where it
   stated order 8 (K90), and the description of `:perturbed_pendulum` states that the term `A q q̇`
-  is a total derivative and only `A² q²/2` changes the motion (K91).
+  is a total derivative, so only `A² q²/2` changes the equation of motion, and that `A q q̇` sets the
+  initial velocity `p0 - A q0` (K91).
 - `KNOWN_ISSUES.md` gives each ID to one entry: the two entries on `VISE` and the coupled oscillator
   that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
   leave the file, because the code that they describe is fixed or removed. K7 and K21 keep only
