@@ -558,7 +558,7 @@ function run_ode_case(
     # Reference oracle (cached per (problem, T_exact, h))
     ref_key = (spec.id, T_exact, h)
     ref = get!(ref_cache, ref_key) do
-        compute_reference(spec, ts_grid; check_refinement = true)
+        compute_reference(spec, ts_grid; check_refinement = length(ts_grid) > 1)
     end
 
     status = :ok
@@ -764,7 +764,7 @@ function run_control_case(
     T_exact = nsteps * h
     ts_grid = [k * h for k in 0:nsteps]
     ref = get!(ref_cache, (spec.id, T_exact, h)) do
-        compute_reference(spec, ts_grid; check_refinement = true)
+        compute_reference(spec, ts_grid; check_refinement = length(ts_grid) > 1)
     end
     t0 = time()
     ctrl = kind == :predictor_im10 ? predictor_control(spec, T_exact, h; substeps = 10) :
@@ -1354,7 +1354,7 @@ function run_study_structure(;
         println(io, _env_line(longtime_recs))
         println(io)
         println(io,
-            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual. First retcode is that of the first of them, \"—\" where there is none. Max residual is the largest absolute residual norm of all audited solves,\"—\" for a method without solver statistics.")
+            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual. First retcode is that of the first of them, \"—\" where there is none. Max residual is the largest absolute residual norm of all audited solves, \"—\" for a method without solver statistics.")
         println(io)
         println(io,
             "| Problem | Method | h | Status | Unconv. | First retcode | Max residual | Symp defect | |det-1| | Rev(4) | Rev(20) | Rank/N | Gap (dec) | Cond(eq) | Res norm | Kinks (int/ext/dead) |")
@@ -1362,8 +1362,10 @@ function run_study_structure(;
         for r in struct_rows
             ks = r.kink_int >= 0 ? "$(r.kink_int)/$(r.kink_ext)/$(r.kink_dead)" : "—"
             rks = r.n_unknowns > 0 ? "$(r.rank)/$(r.n_unknowns)" : "—"
+            st_s = r.status == r.expected_status ? string(r.status) :
+                   string(r.status) * " (exp:" * string(r.expected_status) * ")"
             println(io, "| ", r.problem, " | ", r.label,
-                " | ", r.h, " | ", r.status, " | ", r.n_unconverged,
+                " | ", r.h, " | ", st_s, " | ", r.n_unconverged,
                 " | ", r.n_unconverged == 0 ? "—" : r.retcode, " | ", _fmt_residual(r),
                 " | ", _fmt_e(r.symp_defect),
                 " | ", _fmt_e(r.det_err), " | ", _fmt_e(r.rev4), " | ", _fmt_e(r.rev20),

@@ -108,7 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   convergence rows and the ReLU³ seed-ablation rows run without the `regularization_factor`
   shift.
   Two more rows are expected `:unconverged` and cite no entry: `VPRKGauss(7)` on Hénon–Heiles at
-  `h = 5`, where one of two steps ends at the iteration cap, and `VISE` with the single-cosine
+  `h = 5`, where one of two steps ends at the iteration cap, and `VISE` with the single-sine
   ansatz on the oscillator from 0.9 times its usual start.
 - **The ODE benchmark and the convergence study record and show the outcome of the step solves.**
   - Each record of `run_ode_case` and `run_control_case` holds `retcode`, the failed solves

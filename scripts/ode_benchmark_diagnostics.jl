@@ -976,6 +976,22 @@ function run_ode_diagnostics_selfchecks()
             @test 0 < pred_fails.n_failed <= pred_fails.n_solves == 30
             @test isfinite(pred_fails.max_phase_err)
 
+            # Singleton grids (`nsteps == 0`) on an exact-solution problem skip the reference
+            # refinement check instead of indexing `ts[2]`
+            rk4_zero = run_control_case(
+                ho, "rk4-zero", :rk4; T = 0.0, h = 0.5, runs_dir = dir)
+            rk4_short = run_control_case(
+                ho, "rk4-short", :rk4; T = 0.2, h = 0.5, runs_dir = dir)
+            ode_zero = run_ode_case(
+                ho, "ode-zero", :vprk, "VPRKGauss(2)", () -> VPRKGauss(2);
+                T = 0.0, h = 0.5, runs_dir = dir, expected_status = :failed)
+            @test (rk4_zero.status, rk4_short.status) == (:ok, :ok)
+            @test (rk4_zero.n_solves, rk4_short.n_solves, ode_zero.n_solves) == (0, 0, 0)
+            @test (rk4_zero.refinement_diff, rk4_short.refinement_diff,
+                ode_zero.refinement_diff) == (0.0, 0.0, 0.0)
+            @test ode_zero.status == :failed
+            @test isfile(joinpath(dir, "ode-zero.jld2"))
+
             # An empty selection of problems runs nothing, and the summary of the long-time runs
             # is written with these runs only
             study(; kwargs...) = run_study_structure(; runs_dir = dir, results_dir = dir,
