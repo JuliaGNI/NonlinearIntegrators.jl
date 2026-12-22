@@ -281,7 +281,8 @@ function build_ode_problem_catalog()
         ),
         (t, q, p) -> GeometricProblems.PerturbedPendulum.hamiltonian(t, q, p, pp_params),
         nothing,
-        "VISE benchmark; non-separable q*q̇ coupling, ω=0.5, ε=0.5, φ=π/3, q0=0.5, p0=0."
+        "VISE benchmark; the term A q q̇ of the Lagrangian, with constant A, is a total derivative, " *
+        "so only A² q²/2 changes the motion; ω=0.5, ε=0.5, φ=π/3, q0=0.5, p0=0."
     )
 
     # 4. Hénon–Heiles (quasi-periodic, NVI & VISE)
