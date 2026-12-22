@@ -468,6 +468,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **The order control of `TemporalELM` with an inconsistent basis negates the order criterion.** In
+  `test/elm/temporal_elm_unit.jl`, the control asserts that the two observed orders are not both
+  within 0.1 of 2, in place of asserting that neither is. The inconsistent method has no order, and
+  its two values depend on the signs of the singular vectors that the SVD returns: on Julia
+  1.14.0-rc1, `:swish` gives 2.068 and −1.818. The order criterion rejects this pair, but a control
+  that demands both values outside the band fails on it.
 - **Standardised `ExplicitImports` quality tests for the package and its `NonlinearIntegratorsPlots`
   extension.** Added `test/quality/explicit_imports.jl` in the `core` group (with `ExplicitImports`
   `1.15` in `test/Project.toml`), running `test_explicit_imports` on `NonlinearIntegrators` and on
