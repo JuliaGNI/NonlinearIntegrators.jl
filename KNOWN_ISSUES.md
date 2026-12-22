@@ -635,7 +635,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, sweep of the harness
 
-### K67 · `VISE` with the single-cosine ansatz ends two rows of the benchmark `MaxIters`: the convergence row on the Morse oscillator at `h = 2` and the core row on the pendulum.
+### K67 · `VISE` with the single-cosine ansatz and the start of `build_vise_basis_and_init` ends two rows of the benchmark `MaxIters`: the convergence row on the Morse oscillator at `h = 2` and the core row on the pendulum.
 
 - location: `src/vise/vise.jl`
 - evidence: `VISE(nb, GaussLegendreQuadrature(8), init)` with the basis and start of
@@ -922,33 +922,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - kind: defect
 - found: 2026-12-21, audit
 
-### K76 · The convergence figures and their archive hold no solver outcome.
-
-- location: `scripts/run_convergence.jl` `result = Logging.with_logger(Logging.NullLogger()) do`
-- evidence: `max_hamiltonian_error` drops the warnings and returns the largest energy error alone, so
-  an unconverged point looks like a converged one. In the audit, steps of `tanh` networks with
-  `S = 6` end `MAXITERS` for `R = 6`, 8 and 12. `sol.retcode` and `sol.stats` in each record, and a
-  mark in the figure, close it. The script is read, not run.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K77 · The tables of `scripts/ode_benchmark.jl` do not show how many steps failed or by how much.
-
-- location: `scripts/ode_benchmark.jl` `st_s = r.status == r.expected_status ? string(r.status) :`
-- evidence: a row holds the status, and the expected status when they differ. It has no number of
-  failed steps, no residual and no `expected_reason`, so a run with one failed step and a run with
-  only failed steps look the same. `sol.stats` holds both numbers. Two columns close it.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K78 · The structure table of `scripts/ode_benchmark.jl` prints `ok` for a row whose step solves did not converge.
-
-- location: `scripts/ode_benchmark.jl` `status = isempty(errs) ? :ok : :failed, expected_status = :ok,`
-- evidence: `:ok` means that nothing threw. The number of unconverged solves is in the column
-  `Unconv.` of the same row. The status `:unconverged` for a nonzero count closes it.
-- kind: defect
-- found: 2026-12-21, audit
-
 ### K79 · A run of `FreeKnotSpline` that completes reports `Success`, also where an inner solve ends with another return code.
 
 - location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
@@ -992,34 +965,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
   integrator of degree 7 on 8 nodes to 7e-16 for `h` from 0.5 to 4. `docs/src/` does not name
   `TemporalELM`. A sentence in the docstring closes it.
 - kind: docs
-- found: 2026-12-21, audit
-
-### K83 · The accuracy studies of the benchmark set `TemporalELM` with `:chebykan`, of polynomial degree 7, beside Gauss methods with 2 to 4 stages only.
-
-- location: `scripts/ode_benchmark.jl` `# TemporalELM (ChebyKAN r=6, SiLU r=6 on Gauss-8)`
-- evidence: at `h = 1` the error of one step is 2.4e-15 for `TemporalELM`, 5.2e-9 for
-  `VPRKGauss(4)` and 1.8e-15 for `VPRKGauss(7)`. Rows of `VPRKGauss(7)` or of the Galerkin integrator
-  of degree 7 close it.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K84 · The rows of `VISE` on the harmonic oscillator start the step solve near the parameters of the exact solution, and no label says so.
-
-- location: `scripts/ode_benchmark.jl` `[-0.5000433, 0.70535007, -1.567814033]`
-- evidence: the exact parameters are the amplitude 0.5, the frequency 0.70711 and the phase −π/2, up
-  to the sign. The hybrid variant starts at `[0.5, sqrt(0.5), 0.0, …]`. A label, or a second row from
-  perturbed parameters, closes it.
-- kind: docs
-- found: 2026-12-21, audit
-
-### K85 · The benchmark never records the accuracy of its reference solutions.
-
-- location: `scripts/ode_benchmark_problems.jl` `ref_diff = NaN`
-- evidence: both callers in `scripts/ode_benchmark.jl` pass `check_refinement = false`, and no record
-  holds the field `refinement_diff`. With the check on, the largest difference over the times of the
-  core study is 5.8e-13, on the Morse oscillator, so no result changes. The runs to `T = 150` and
-  250 are not checked.
-- kind: missing test
 - found: 2026-12-21, audit
 
 ### K86 · The symplecticity test of `ShallowNetAutodiffReversible` has no control that fails, and `ShallowNet` and `ShallowNetReversible` have no such test.

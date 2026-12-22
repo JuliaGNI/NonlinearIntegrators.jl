@@ -107,6 +107,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single-cosine ansatz for the pendulum fixes its centre at π; and the `ShallowNet` ReLU³ S=6
   convergence rows and the ReLU³ seed-ablation rows run without the `regularization_factor`
   shift.
+  Two more rows are expected `:unconverged` and cite no entry: `VPRKGauss(7)` on Hénon–Heiles at
+  `h = 5`, where one of two steps ends at the iteration cap, and `VISE` with the single-cosine
+  ansatz on the oscillator from 0.9 times its usual start.
+- **The ODE benchmark and the convergence study record and show the outcome of the step solves.**
+  - Each record of `run_ode_case` and `run_control_case` holds `retcode`, the failed solves
+    `n_failed` of the planned `n_solves`, the largest absolute residual norm `max_residual` and
+    `refinement_diff`, and the summary tables print them (K77). A run without solver statistics,
+    which is one that threw, one of `FreeKnotSpline` or one of RK4, holds `-1` and `NaN` and
+    prints "—". The predictor records its own `VPRKGauss(1)` run, and its row ends `:unconverged`
+    where a solve of that run fails. The performance table prints the failed steps and the
+    residual too.
+  - A structure row with an unconverged solve ends `:unconverged` in place of `:ok`, and its
+    table prints the first unconverged return code and the largest residual (K78). The study
+    states which rows it expects to end so. `run_study_structure` takes `problems_subset` and
+    `longtime`, and `run_study_convergence` takes `problems_subset`.
+  - An archive of `run_convergence.jl` holds `retcodes`, `failed_steps` and `max_residuals`, and
+    the convergence figure draws each point whose run did not end `Success` with an open marker,
+    through the new keyword `unconverged` of `Diagnostics.plot_convergence` (K76). An archive
+    without these keys still gives its figure, with filled markers only.
+  - The core, long-time and convergence studies have rows of `VPRKGauss(7)`, whose polynomial
+    degree is that of `TemporalELM` with `:chebykan` and 6 features (K83).
+  - The labels of the `VISE` and hybrid rows on the oscillator say that the step solve starts near
+    the exact solution, and two core rows start at 1.1 and 0.9 times that start (K84).
+  - Every reference solution is checked: `refinement_diff` is its difference in `q` from a run
+    with half the step, or, for an exact solution, from a run of `VPRKGauss(8)` on the first grid
+    times (K85).
 - **`TemporalELMBasis` and `TemporalELM` variational ODE integrator.** `TemporalELMBasis`
   builds extreme-learning-machine features of the normalised slab time `τ ∈ [0, 1]`, each
   multiplied by the bubble envelope `4τ(1 - τ)` so that it vanishes at both ends of the slab,
