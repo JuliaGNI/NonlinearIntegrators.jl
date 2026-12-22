@@ -353,12 +353,15 @@ end
             m = TemporalELM(GaussLegendreQuadrature(Float64, 8); features = fam, nfeatures = 6)
             @test all(p -> abs(p - 2) < 0.1, observed_orders_fine(m))
 
-            # Must fail: a constant offset of `Φτ` breaks `Σⱼ bⱼ Φτ[j, m] = 0`, and the method has
-            # no order. Its two values depend on the signs of the singular vectors behind the
-            # basis, and one of them can be near 2 by chance, so the control negates the criterion.
+            # Must fail: adding `0.1 (Φᵀ w)ᵀ` to every row of `Φτ` breaks `Σⱼ wⱼ Φτ[j, m] = 0`
+            # covariantly under orthogonal rotations of the basis, and the method has no order.
+            # The control negates the order criterion while rejecting non-finite outputs.
             inconsistent = deepcopy(m.basis)
-            inconsistent.Φτ .+= 0.1
-            @test !all(p -> abs(p - 2) < 0.1, observed_orders_fine(TemporalELM(inconsistent)))
+            w = collect(QuadratureRules.weights(m.basis.quadrature))
+            inconsistent.Φτ .+= 0.1 .* (m.basis.Φ' * w)'
+            orders_inc = observed_orders_fine(TemporalELM(inconsistent))
+            @test all(isfinite, orders_inc)
+            @test any(p -> abs(p - 2) ≥ 0.1, orders_inc)
         end
     end
 
