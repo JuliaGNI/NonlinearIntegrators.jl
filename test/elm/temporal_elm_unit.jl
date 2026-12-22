@@ -377,6 +377,7 @@ end
             nodes = QuadratureRules.nodes(GaussLegendreQuadrature(T, degree + 1))
             cgvi = integrate(prob, CGVI(Lagrange(nodes), rule))
             @test elm.retcode == ReturnCode.Success
+            @test cgvi.retcode == ReturnCode.Success
             Δq = abs(elm.q[end][1] - cgvi.q[end][1])
             Δp = abs(elm.p[end][1] - cgvi.p[end][1])
             return max(Δq, Δp)

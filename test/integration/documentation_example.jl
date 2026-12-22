@@ -4,7 +4,9 @@
 
 using Test
 
-page = read(joinpath(@__DIR__, "..", "..", "docs", "src", "index.md"), String)
+page = replace(
+    read(joinpath(@__DIR__, "..", "..", "docs", "src", "index.md"), String),
+    "\r\n" => "\n")
 section = page[first(findfirst("## Getting started", page)):end]
 code = String(match(r"```julia\n(.*?)```"s, section).captures[1])
 
@@ -20,6 +22,9 @@ sol = getglobal(scope, :sol)
     @test sol.t[end] ≈ 10
     # The oscillator has the frequency √k with k = 1/2, and starts at q = 1, p = 0. The largest
     # distance to the exact solution is 3e-12 over the 100 steps.
-    @test maximum(abs(sol.q[n][1] - cos(sqrt(0.5) * sol.t[n]))
+    ω = sqrt(0.5)
+    @test maximum(abs(sol.q[n][1] - cos(ω * sol.t[n]))
+    for n in 0:(length(sol.t) - 1)) < 1e-5
+    @test maximum(abs(sol.p[n][1] + ω * sin(ω * sol.t[n]))
     for n in 0:(length(sol.t) - 1)) < 1e-5
 end
