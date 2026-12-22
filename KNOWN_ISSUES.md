@@ -249,10 +249,12 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 
 ### K14 · The compiled kernels are still called once per quadrature node.
 
-- location: `src/nvi/shallownet.jl:274-293`
+- location: `src/nvi/shallownet.jl` `for j in eachindex(quad_nodes)`
 - evidence: `components!` evaluates
-  `DQDθ`/`DVDθ` node by node — the loops at `src/nvi/shallownet.jl:274-293`,
-  `src/nvi/shallownet_reversible.jl:223-242` and `src/nvi/densenet.jl:486-498` — which is
+  `DQDθ`/`DVDθ` node by node — the loops at `src/nvi/shallownet.jl`
+  `for j in eachindex(quad_nodes)`, `src/nvi/shallownet_reversible.jl`
+  `for j in eachindex(quad_nodes)` and `src/nvi/densenet.jl`
+  `for j in eachindex(quad_nodes)` — which is
   `2R + 2` calls per dimension per Newton iteration, sixteen of them at the benchmark's
   `R = 8`. `SymbolicNeuralNetworks` evaluates a whole batch through one in-place kernel and a
   single allocation, so the same work is two calls if the nodes are passed as one batch. The
@@ -966,7 +968,8 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
 - location: `src/nvi/shallownet.jl` `struct ShallowNet{`
 - evidence: a rule of `R` nodes sees a trajectory in one degree of freedom through `R` values and `R`
   slopes, so at most `2R + 2` directions with both end points, or `2R + 1` with one fixed end. The
-  benchmark has `S = 6`, `R = 6` with 18 parameters against 14, and the documentation 24 against 18.
+  benchmark has `S = 6`, `R = 6` with 18 parameters against 14, the example of the docstring of
+  `ShallowNet` 24 against 18, and the example of `docs/src/index.md` 12 against 10.
   The count is not the only cause of a stall: `tanh` with `S = 6` and `R = 12` satisfies the bound and
   ends at 3.6e-8 after 1000 iterations, and ReLU³ at `S = 4` with all kinks outside `[0, 1]` (K35)
   converges beyond the bound, because its tangent space has dimension 4 (at `S = 6`, `R = 6`,
