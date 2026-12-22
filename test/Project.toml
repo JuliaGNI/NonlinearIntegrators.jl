@@ -20,6 +20,7 @@ BFloat16s = "ab4f0b2a-ad5b-11e8-123f-65d77653426b"
 # display, so it is the backend that works in CI.
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 CompactBasisFunctions = "a09551c4-f815-4143-809e-dd1986753ba7"
+ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 GeometricBase = "9a0b12b7-583b-4f04-aa1f-d8551b6addc9"
 # For the assertion in `plots.jl` that names the problem type of a solution.
@@ -61,6 +62,7 @@ Aqua = "0.8.18"
 # fneg") in the `network_inputs` testset.
 BFloat16s = "0.6.1"
 CairoMakie = "0.15"
+ExplicitImports = "1.15"
 # 0.21 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.8, which
 # `NonlinearIntegrators` requires.
 GeometricIntegrators = "0.21"
