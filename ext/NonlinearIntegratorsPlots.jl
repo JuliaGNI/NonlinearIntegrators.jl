@@ -440,6 +440,9 @@ have to be on the same axes at once.
   - `colors = nothing`: one per series. Worth passing whenever there are more series than the seven
     of `Makie.wong_colors()`: the cycle then wraps, and in a figure whose whole point is one family
     against another, a solid blue and a dashed blue read as related when they are not.
+  - `unconverged = nothing`: one vector of `Bool` per series, one entry per error. A point marked
+    `true` comes from a run with a failed step solve and is drawn with an open marker; the others
+    are filled.
   - `reference_orders = (2, 4, 6)`: dotted `h^p` guides, anchored to the largest error plotted so
     they bound the data from above rather than run through it.
 
@@ -459,6 +462,7 @@ function Diagnostics.plot_convergence(timesteps, errors;
         labels,
         linestyles = nothing,
         colors = nothing,
+        unconverged = nothing,
         reference_orders = (2, 4, 6),
         xlabel = nothing,
         ylabel = nothing,
@@ -472,6 +476,9 @@ function Diagnostics.plot_convergence(timesteps, errors;
                             "series."))
     colors === nothing || length(colors) == length(errors) ||
         throw(ArgumentError("$(length(colors)) colours against $(length(errors)) series."))
+    unconverged === nothing || length(unconverged) == length(errors) ||
+        throw(ArgumentError("$(length(unconverged)) vectors of convergence marks against " *
+                            "$(length(errors)) series."))
 
     steps_of(i) = eltype(timesteps) <: AbstractVector ? timesteps[i] : timesteps
     colour_of(i) = colors === nothing ? series_colour(i) : colors[i]
@@ -496,14 +503,28 @@ function Diagnostics.plot_convergence(timesteps, errors;
         e = collect(errors[i])
         length(h) == length(e) || throw(ArgumentError(
             "series \"$(labels[i])\" has $(length(e)) errors against $(length(h)) time steps."))
+        marks = unconverged === nothing ? falses(length(e)) : unconverged[i]
+        length(marks) == length(e) || throw(ArgumentError(
+            "series \"$(labels[i])\" has $(length(marks)) convergence marks against " *
+            "$(length(e)) errors."))
         # Dropped, not masked, as in `GeometricProblems.Diagnostics.plot_convergence`: here `h` and
         # `ε` are the two ends of one point, so a point with no plottable error has no `h` either.
         keep = findall(k -> isfinite(e[k]) && e[k] > 0, eachindex(e))
         isempty(keep) && continue
-        scatterlines!(ax, h[keep], e[keep];
+        # The legend shows each series with a filled marker, whatever its points are.
+        series = scatterlines!(ax, h[keep], e[keep];
             color = colour_of(i),
             linestyle = linestyles === nothing ? :solid : linestyles[i],
-            label = labels[i])
+            label = labels[i] => (; markercolor = colour_of(i), strokewidth = 0))
+        # An open marker is filled with the background, which covers the line under it, and
+        # outlined in the colour and the width of that line.
+        if any(marks[keep])
+            colour = Makie.to_color(colour_of(i))
+            background = Makie.to_color(ax.backgroundcolor[])
+            series.markercolor = [m ? background : colour for m in marks[keep]]
+            series.strokecolor = colour
+            series.strokewidth = series.linewidth[]
+        end
     end
 
     all_h = reduce(vcat, [collect(steps_of(i)) for i in eachindex(errors)])
@@ -635,10 +656,15 @@ function _convergence_figure(data)
     title = data["title"] *
             (isempty(absent) ? "" : "\nno solve completed for: " * join(absent, ", "))
 
+    # An archive without return codes says nothing about its solves, so no point is marked.
+    unconverged = haskey(data, "retcodes") ?
+                  [codes .!= "Success" for codes in data["retcodes"]] : nothing
+
     Diagnostics.plot_convergence(data["timesteps"], data["errors"];
         labels = data["labels"],
         linestyles = styles,
         colors = styles === nothing ? nothing : _convergence_colours(styles),
+        unconverged = unconverged,
         reference_orders = Tuple(get(data, "reference_orders", (2, 4, 6))),
         title = title)
 end
@@ -658,7 +684,8 @@ its keys drive this: `"kind"`, which selects the shape of figure, and `"stem"`, 
     window, over `t ∈ [0, window]`, named `<stem>-t<window>`.
   - `"convergence"` — several error series against the time step, through
     [`plot_convergence`](@ref), with the reference slopes the study recorded in
-    `"reference_orders"`.
+    `"reference_orders"`. Where the archive has `"retcodes"`, each point whose return code is not
+    `Success` has an open marker.
 
 # Why the caller does the saving
 

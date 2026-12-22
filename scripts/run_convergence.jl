@@ -28,14 +28,17 @@
 # the default has to be said in the caption.
 
 include(joinpath(@__DIR__, "experiments.jl"))
+include(joinpath(@__DIR__, "solver_outcome.jl"))
 
 using Logging
 
 """
     max_hamiltonian_error(build_method, problem_fn, hamiltonian, timestep, final_time; options)
 
-The maximum relative Hamiltonian error of one integrator at one step size, or `NaN` if the run
-failed outright.
+The maximum relative Hamiltonian error `err` of one integrator at one step size, with the
+[`solver_outcome`](@ref) of its run: `(; err, retcode, n_failed, max_residual)`. A run that throws
+has the error `NaN`, the name of its exception as `retcode`, `-1` failed steps and the residual
+`NaN`.
 
 `options` differs between the families, which is why it is an argument rather than a constant. The
 neural runs need [`NVI_SOLVER_OPTIONS`](@ref) and in particular its `regularization_factor`: without
@@ -61,20 +64,25 @@ function max_hamiltonian_error(build_method, problem_fn, hamiltonian, timestep, 
             integrate(prob, build_method(); options...)
         end
         sol = result isa Tuple ? first(result) : result
-        return maximum(relative_invariant_error(sol, hamiltonian, prob.parameters))
+        err = maximum(relative_invariant_error(sol, hamiltonian, prob.parameters))
+        return (; err, solver_outcome(sol)...)
     catch exception
         exception isa InterruptException && rethrow()
         @printf("      failed: %s: %s\n", nameof(typeof(exception)),
             failure_message(exception))
-        return NaN
+        return (; err = NaN, retcode = string(nameof(typeof(exception))), n_failed = -1,
+            max_residual = NaN)
     end
 end
 
-# One series: a label, a line style, and the error at each step.
+# One series: a label, a line style, and the error and the solver outcome at each step size.
 struct Series
     label::String
     linestyle::String
     errors::Vector{Float64}
+    retcodes::Vector{String}
+    failed_steps::Vector{Int}
+    max_residuals::Vector{Float64}
 end
 
 """
@@ -86,16 +94,17 @@ function sweep(
         label, linestyle, build_method, problem::ConvergenceProblem, steps, final_time;
         options = NamedTuple())
     println("    ", label)
-    errors = Float64[]
-    for h in steps
+    runs = map(collect(steps)) do h
         t0 = time()
-        err = max_hamiltonian_error(build_method, problem.problem, problem.hamiltonian,
+        run = max_hamiltonian_error(build_method, problem.problem, problem.hamiltonian,
             h, final_time; options = options)
-        push!(errors, err)
-        @printf("      h = %-8g  max |ΔH/H₀| = %-12.3e  (%.1f s, %d steps)\n",
-            h, err, time() - t0, round(Int, final_time / h))
+        failed = run.n_failed < 0 ? "no solution" : "$(run.n_failed) failed, $(run.retcode)"
+        @printf("      h = %-8g  max |ΔH/H₀| = %-12.3e  (%.1f s, %d steps, %s)\n",
+            h, run.err, time() - t0, round(Int, final_time / h), failed)
+        run
     end
-    Series(label, linestyle, errors)
+    Series(label, linestyle, [r.err for r in runs], [r.retcode for r in runs],
+        [r.n_failed for r in runs], [r.max_residual for r in runs])
 end
 
 # The polynomial Galerkin family. Dashed wherever it appears beside a nonlinear method, so the two
@@ -192,7 +201,10 @@ function run_cell(problem::ConvergenceProblem, integrator::String, steps, final_
         "timesteps" => collect(steps),
         "labels" => [s.label for s in series],
         "linestyles" => [s.linestyle for s in series],
-        "errors" => [s.errors for s in series]
+        "errors" => [s.errors for s in series],
+        "retcodes" => [s.retcodes for s in series],
+        "failed_steps" => [s.failed_steps for s in series],
+        "max_residuals" => [s.max_residuals for s in series]
     )
 
     stem = study_stem(problem.name, "convergence", integrator)

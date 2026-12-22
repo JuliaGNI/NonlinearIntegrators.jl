@@ -444,6 +444,9 @@ function plot_solution end
 *Several* error series against the time step on logarithmic axes, with a reference slope per order.
 Implemented in the `NonlinearIntegratorsPlots` extension.
 
+`unconverged`, one vector of `Bool` per series, marks the points of runs with a failed step solve;
+a marked point has an open marker.
+
 For one series against one expected order, use `GeometricProblems.Diagnostics.plot_convergence`.
 """
 function plot_convergence end
