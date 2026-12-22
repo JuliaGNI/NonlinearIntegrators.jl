@@ -32,8 +32,12 @@ end
 """
     box_init_plain(input_dim, output_dim, ::Type{T}; rng = Random.default_rng())
 
-Draw a "box" initialisation of a `output_dim × input_dim` weight matrix and its bias at
-element type `T`.
+Draw a "box" initialisation of a `output_dim × input_dim` weight matrix and its bias, and return
+them at element type `T`.
+
+The random numbers are drawn untyped, as `Float64`, and the weights are computed from them in
+`Float64` and converted to `T` on assignment. So one state of `rng` gives the same network at
+every `T`, up to the rounding to `T`.
 
 `T` is mandatory. It used to default to `Float32`, and every call site omitted it, so a
 `Float64` network was initialised at single precision and then converted on assignment —
@@ -51,10 +55,11 @@ function box_init_plain(input_dim::Int, output_dim::Int, ::Type{T};
     b = zeros(T, output_dim)
 
     for i in 1:output_dim
-        p = rand(rng, T, input_dim)
-        n = randn(rng, T, input_dim)
+        # untyped draws: `rand(rng, T, …)` takes another stream for each `T`
+        p = rand(rng, input_dim)
+        n = randn(rng, input_dim)
         n ./= norm(n)
-        p_max = map((n_i) -> n_i ≥ 0 ? one(T) : zero(T), n)
+        p_max = map((n_i) -> n_i ≥ 0 ? one(n_i) : zero(n_i), n)
         k = 1 / dot((p_max .- p), n)
         W[i, :] = k * n
         b[i] = k * dot(p, n)
