@@ -14,6 +14,10 @@ Keyword arguments are the same as `ShallowNet`. Only the [`OGA`](@ref)
 seeds are meaningful as `initial_guess_method`; `TrainingMethod` is not specialised
 for this integrator. The basis must have an even number of neurons — they come in
 mirrored pairs.
+
+Per degree of freedom, the ansatz has `2S` parameters, and a quadrature rule of `R` nodes gives
+`2R + 2` conditions. The constructor warns when the parameters outnumber the conditions. A count
+within the bound does not imply that the solve converges.
 """
 struct ShallowNetReversible{T, NNODES, basisType <: Basis{T},
     ET <: Extrapolation,
@@ -40,6 +44,8 @@ struct ShallowNetReversible{T, NNODES, basisType <: Basis{T},
             "got S = $(basis.S). Neurons come in mirrored pairs and only the S/2 independent " *
             "hidden parameters are stored in the nonlinear solution vector."))
         require_symbolic_derivatives(basis, "ShallowNetReversible")
+        warn_parameter_count(
+            "ShallowNetReversible", 2 * basis.S, 2 * nnodes(quadrature) + 2)
 
         common = NetworkIntegratorCore(basis, quadrature;
             extrapolation_substep = extrapolation_substep,

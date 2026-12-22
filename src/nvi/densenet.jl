@@ -14,17 +14,27 @@ than `ShallowNet`, at the cost of a larger parameter space per step.
 - `quadrature::QuadratureRule{T}`
 
 **Keyword arguments:**
-- `initial_trajectory_method` — `IntegratorExtrapolation()` (default), `HermiteExtrapolation()`, or `NoExtrapolation()`
+- `initial_trajectory_method` — `IntegratorExtrapolation()` (default), `HermiteExtrapolation()`, or `NoExtrapolation()`.
+  `HermiteExtrapolation()` needs `initialguess = HermiteExtrapolation()` as a keyword of
+  `integrate` or `GeometricIntegrator`, which throws an `ArgumentError` without it
 - `initial_guess_method` — `LSGD()` (default) or `TrainingMethod()`
 - `extrapolation_substep::Int = 10`
 - `training_epochs::Int = 50000`
 - `record_grid_points::Int = 41`
 
+# Parameters and conditions
+
+Per degree of freedom, the ansatz has the `NP` parameters of the network of the basis,
+`S₁(S + 2) + 2S` for the hidden widths `S₁` and `S`, and a quadrature rule of `R` nodes gives
+`2R + 2` conditions: the values and the slopes at the nodes, and the two end values. The
+constructor warns when the parameters outnumber the conditions. A count within the bound does not
+imply that the solve converges.
+
 # Example
 
 ```julia
-basis  = DenseNetBasis{Float64}(tanh, 8, 8)
-quad   = GaussLegendreQuadrature(Float64, 8)
+basis  = DenseNetBasis{Float64}(tanh, 3, 3)
+quad   = GaussLegendreQuadrature(Float64, 10)
 method = DenseNet(basis, quad; training_epochs = 1000)
 ```
 """
@@ -41,6 +51,7 @@ struct DenseNet{T, NNODES, basisType <: Basis{T},
             initial_guess_method::IPMT = LSGD(),
             record_grid_points::Int = 41) where {T, ET, IPMT}
         require_symbolic_derivatives(basis, "DenseNet")
+        warn_parameter_count("DenseNet", basis.NP, 2 * nnodes(quadrature) + 2)
         common = NetworkIntegratorCore(basis, quadrature;
             extrapolation_substep = extrapolation_substep,
             training_epochs = training_epochs,
@@ -374,8 +385,8 @@ function densenet_lsgd_fit(
         NN, network_inputs, labels, nepochs::Int, S₁::Int, S::Int, k::Int)
     PNN = NeuralNetwork(NN, eltype(network_inputs))
     local PT = eltype(PNN.params.L1.W)
-    # `box_init_plain` takes the element type `PT` of the network, so the weights are drawn at
-    # the precision they are stored in.
+    # `box_init_plain` draws in `Float64` and rounds the weights to the element type `PT` of the
+    # network, so one state of the generator gives the same network at every precision.
     PNN.params.L1.W[:], PNN.params.L1.b[:] = box_init_plain(1, S₁, PT)
     PNN.params.L2.W[:], PNN.params.L2.b[:] = box_init_plain(S₁, S, PT)
     PNN.params.L3.W[:], _ = box_init_plain(S, 1, PT)

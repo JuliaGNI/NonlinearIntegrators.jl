@@ -1,13 +1,130 @@
-# The sub-step predictor of `IntegratorExtrapolation` and `VISE`: it integrates the step
-# `[t₀, t₀ + h]` in `N` sub-steps, each at its own absolute time.
+# The shared code of the network integrators: the sub-step predictor of `IntegratorExtrapolation`
+# and `VISE`, which integrates the step `[t₀, t₀ + h]` in `N` sub-steps, each at its own absolute
+# time; the refusal of a Hermite trajectory without an initial guess that gives one; and the
+# warning of a constructor on more parameters than conditions.
 
 using Logging
 using Test
 using NonlinearIntegrators
 using GeometricIntegratorsBase
-using GeometricEquations: LODEProblem, StateVariable
+using GeometricEquations: EnsembleProblem, LODEProblem, StateVariable, equation
+using QuadratureRules: GaussLegendreQuadrature
 
 const NI = NonlinearIntegrators
+
+# ---- the five network integrators, on one basis per size and element type ----
+
+const BASES = Dict{Any, Any}()
+relu3(x) = max(zero(x), x)^3
+
+# `ShallowNetMethod`s with `S` neurons on `R` nodes; the autodiff pair needs no compiled derivatives
+function shallow(M, ::Type{T}, S, R; kw...) where {T}
+    symbolic = M in (ShallowNet, ShallowNetReversible)
+    basis = get!(BASES, (T, S, symbolic)) do
+        ShallowNetBasis{T}(relu3, S; symbolic)
+    end
+    M(basis, GaussLegendreQuadrature(T, R); dict_amount = 400, kw...)
+end
+
+# a 3×3 `DenseNet` on `R` nodes: 3 + 3, 9 + 3 and 3 parameters in its layers, 21 in all
+function dense(::Type{T}, R; kw...) where {T}
+    basis = get!(BASES, (T, :dense)) do
+        DenseNetBasis{T}(tanh, 3, 3)
+    end
+    DenseNet(basis, GaussLegendreQuadrature(T, R); training_epochs = 3, kw...)
+end
+
+# The five methods with fewer parameters than conditions.
+const METHODS = [
+    ("ShallowNet", (T; kw...) -> shallow(ShallowNet, T, 4, 8; kw...)),
+    ("ShallowNetReversible", (T; kw...) -> shallow(ShallowNetReversible, T, 4, 8; kw...)),
+    ("ShallowNetAutodiff", (T; kw...) -> shallow(ShallowNetAutodiff, T, 4, 8; kw...)),
+    ("ShallowNetAutodiffReversible",
+        (T; kw...) -> shallow(ShallowNetAutodiffReversible, T, 4, 8; kw...)),
+    ("DenseNet", (T; kw...) -> dense(T, 10; kw...))
+]
+
+# One step of 0.5 of the pendulum L = v²/2 + cos(q)/2 from q = 0.5, p = 0.3.
+function pendulum(::Type{T}) where {T}
+    ϑ(p, t, q, v, params) = (p .= v)
+    f(f, t, q, v, params) = (f .= -params.k .* sin.(q))
+    ω(ω, t, q, v, params) = (ω .= 0)
+    l(t, q, v, params) = v[1]^2 / 2 + params.k * cos(q[1])
+    v̄(v, t, q, p, params) = (v .= p)
+    LODEProblem(ϑ, f, ω, l, (T(0), T(0.5)), T(0.5), [T(0.5)], [T(0.3)];
+        v̄ = v̄, f̄ = f, parameters = (k = T(0.5),))
+end
+
+@testset "a Hermite trajectory without a guess that gives one is refused ($name, $T)" for (
+        name, make) in METHODS,
+    T in (Float64, Float32)
+
+    prob = pendulum(T)
+    hermite = make(T; initial_trajectory_method = HermiteExtrapolation())
+    refusal = r"^ArgumentError: initial_trajectory_method = HermiteExtrapolation\(\) .*initialguess"
+
+    # with no `initialguess` the default of the method applies: `MidpointExtrapolation` for
+    # `DenseNet`, `NoInitialGuess` for the others
+    @test_throws refusal GeometricIntegrator(prob, hermite)
+    for guess in (NoInitialGuess(), NoExtrapolation(), MidpointExtrapolation(),
+        EulerExtrapolation())
+        @test_throws refusal GeometricIntegrator(prob, hermite; initialguess = guess)
+    end
+    @test_throws refusal integrate(prob, hermite)
+    start = (q = [T(0.5)], p = [T(0.3)])
+    ensemble = EnsembleProblem(equation(prob), (T(0), T(0.5)), T(0.5), [start, start],
+        [(k = T(0.5),), (k = T(0.4),)])
+    @test_throws refusal integrate(ensemble, hermite)
+end
+
+# `nvi/network_integrators_unit.jl` runs the five methods with both Hermite options, with the
+# default options and with `NoExtrapolation`.
+@testset "a guess that gives a Hermite trajectory is accepted" begin
+    method = shallow(ShallowNetAutodiff, Float64, 4, 8;
+        initial_trajectory_method = HermiteExtrapolation())
+    for guess in (HermiteExtrapolation(), NormalizedHermiteExtrapolation())
+        int = GeometricIntegrator(pendulum(Float64), method; initialguess = guess)
+        @test NI.iguess(int) === guess
+    end
+end
+
+@testset "a constructor warns on more parameters than conditions" begin
+    # (method, constructor, parameters, conditions): `3S` parameters for `ShallowNet` and
+    # `ShallowNetAutodiff`, `2S` for the reversible methods; `2R + 2` conditions on `R` nodes, and
+    # `2R` for the autodiff pair
+    shallow_cases = [
+        (ShallowNet, 6, 6, 18, 14), (ShallowNet, 8, 8, 24, 18), (ShallowNet, 4, 4, 12, 10),
+        (ShallowNet, 4, 5, 12, 12), (ShallowNet, 4, 8, 12, 18),
+        (ShallowNetReversible, 6, 4, 12, 10), (ShallowNetReversible, 6, 5, 12, 12),
+        (ShallowNetAutodiff, 4, 4, 12, 8), (ShallowNetAutodiff, 4, 5, 12, 10),
+        (ShallowNetAutodiff, 4, 6, 12, 12),
+        (ShallowNetAutodiffReversible, 6, 5, 12, 10),
+        (ShallowNetAutodiffReversible, 4, 4, 8, 8)]
+    cases = Any[(string(nameof(M)), "S = $S, R = $R", T -> shallow(M, T, S, R), P, C)
+                for (M, S, R, P, C) in shallow_cases]
+    append!(cases, [("DenseNet", "3×3, R = $R", T -> dense(T, R), 21, 2R + 2)
+                    for R in (9, 10)])
+
+    # `test/helpers/testsetup.jl` disables warnings for the rest of the process, so a file run
+    # before this one hides the warning. Enable it here, and restore that setting after.
+    Logging.disable_logging(Logging.BelowMinLevel)
+    try
+        @testset "$name, $size ($T)" for (name, size, make, P, C) in cases,
+            T in (Float64, Float32)
+
+            if P > C
+                text = Regex("^$name: .*\\b$P parameters .*\\b$C conditions")
+                # one warning per construction, not one per process
+                @test_logs (:warn, text) min_level=Logging.Warn make(T)
+                @test_logs (:warn, text) min_level=Logging.Warn make(T)
+            else
+                @test_logs min_level=Logging.Warn make(T)
+            end
+        end
+    finally
+        Logging.disable_logging(Logging.Warn)
+    end
+end
 
 @testset "sub-step predictor of a time-dependent Lagrangian" begin
     # L = v²/2 + a t q, so ϑ = v and f = a t: the force depends on time only. The implicit
