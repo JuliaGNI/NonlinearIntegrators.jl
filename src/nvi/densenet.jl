@@ -78,7 +78,6 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
     f̃::Vector{ST}
     q0::Vector{ST}
 
-    X::Vector{Vector{ST}}
     Q::Vector{Vector{ST}}
     P::Vector{Vector{ST}}
     V::Vector{Vector{ST}}
@@ -121,7 +120,6 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
         q0 = zeros(ST, D)
 
         # create internal stage vectors
-        X = create_internal_stage_vector(ST, D, S)
         Q = create_internal_stage_vector(ST, D, R)
         P = create_internal_stage_vector(ST, D, R)
         V = create_internal_stage_vector(ST, D, R)
@@ -143,7 +141,7 @@ struct DenseNetCache{ST} <: NetworkIntegratorCache{ST}
         stage_values = zeros(ST, record_grid_points, D)
         network_labels = zeros(ST, N+1, D)
 
-        return new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, q0, X, Q, P, V, F, ps, layout, tmat,
+        return new{ST}(x, q̄, p̄, q̃, p̃, ṽ, f̃, q0, Q, P, V, F, ps, layout, tmat,
             g0_params, g1_params, dqdθc, dvdθc,
             stage_values, network_labels, AuxiliarySlot())
     end
@@ -456,13 +454,6 @@ function GeometricIntegratorsBase.components!(
 
     local DVDθ = method(int).basis.dvdθ
     local DQDθ = method(int).basis.dqdθ
-
-    # copy x to X and bias
-    for i in 1:S
-        for d in 1:D
-            C.X[i][d] = x[D * (i - 1) + d]
-        end
-    end
 
     # copy x to p # momenta
     for k in eachindex(p)

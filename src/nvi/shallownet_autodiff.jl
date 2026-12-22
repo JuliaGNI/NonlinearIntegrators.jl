@@ -3,7 +3,10 @@
 
 Shallow-net variational integrator that computes network derivatives with `ForwardDiff`
 instead of the pre-compiled symbolic derivatives used by `ShallowNet`.
-The ansatz and optimisation are otherwise identical to `ShallowNet`.
+
+On the unit interval `t ∈ [0, 1]` of a step from `q̄` to `q`, the ansatz is
+`(1 - t) q̄ + t q + t (1 - t) N(t)` with the network `N`, so it takes the values `q̄` and `q` at the
+ends for every `N`. `ShallowNet` uses `N(t)` itself as the ansatz.
 
 # Constructor
 
@@ -12,6 +15,8 @@ The ansatz and optimisation are otherwise identical to `ShallowNet`.
 Keyword arguments are the same as `ShallowNet`:
 `initial_trajectory_method`, `initial_guess_method`, `extrapolation_substep`,
 `training_epochs`, `show_status`, `bias_interval`, `dict_amount`, `record_grid_points`.
+The default of `initial_guess_method` is `OGA1dNormalized()`, where that of `ShallowNet` is
+`OGA1d()`.
 """
 struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     ET <: Extrapolation,
