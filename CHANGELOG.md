@@ -486,6 +486,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **The order control of `TemporalELM` with an inconsistent basis is basis-covariant and negates
+  the order criterion.** In `test/elm/temporal_elm_unit.jl`, the control perturbs `inconsistent.Φτ`
+  by `0.1 .* (m.basis.Φ' * w)'` instead of the constant offset `0.1`, breaking the consistency
+  condition `Σⱼ wⱼ Φτ[j, m] = 0` covariantly under orthogonal rotations of the basis so the
+  test no longer depends on the singular vectors returned by the SVD. It also asserts
+  `all(isfinite, orders_inc)` and `any(p -> abs(p - 2) ≥ 0.1, orders_inc)` in place of
+  `all(p -> abs(p - 2) ≥ 0.1, ...)`, negating the second-order criterion without requiring both
+  step-size ratios to leave `[1.9, 2.1]` at once and failing on non-finite results.
 - **The symplecticity of the ReLU³ steps is tested with a control that fails.** The testset
   `ReLU³ symplecticity with a control` in `test/nvi/reversible_variational_gradient.jl` runs one
   step of `PerturbedPendulum` at `h = 0.4` with 4 neurons, for `ShallowNet` and
