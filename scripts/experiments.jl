@@ -650,8 +650,8 @@ const CONVERGENCE_INTEGRATORS = ("cgvi", "nvi", "vise")
     reference_solution(problem_fn, final_time, timestep; substeps = REFERENCE_SUBSTEPS)
 
 A `Gauss(8)` solution on a grid `substeps` times finer than the macro step — the reference every
-panel is measured against. Eighth order at `h/40` is far below the accuracy any of the compared
-integrators reach, which is what lets it stand in for the exact solution where none is known.
+panel is measured against. Its order 16 at `h/40` is what lets it stand in for the exact solution
+where none is known.
 """
 function reference_solution(problem_fn, final_time, timestep; substeps = REFERENCE_SUBSTEPS)
     integrate(problem_fn((0.0, final_time), timestep / substeps), Gauss(8))
