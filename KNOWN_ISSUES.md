@@ -357,30 +357,34 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
-### K53 · The Newton solve of `ShallowNetAutodiff` stops at a residual norm that does not scale with the precision, up to 1.2e-5 in `Float64` and 5.7e-5 in `Float32`.
+### K53 · With the seed `OGA1dNormalized()` on 8 Gauss–Legendre nodes, and with either seed on 4 nodes, the Newton solve of `ShallowNetAutodiff` stops in `Float64` at a residual norm of up to 1.2e-5, far above round-off.
 
 - location: `scripts/default_tolerance_floor.jl`
-- evidence: `scripts/default_tolerance_floor.jl ShallowNetAutodiff floor` (`f_abstol = 0`, a cap of
-  2000), with `GeometricIntegratorsBase` 0.8.1 and GeometricSolvers 0.1.9: in `Float64` every
-  step ends `LINESEARCH_FAILED` or `STALLED` after 4 to 23 iterations at a residual norm of
-  9.8e-8 to 1.24e-5, and in `Float32` every step ends `STALLED` after one iteration at 8.4e-6 to
-  5.7e-5. `ShallowNetAutodiffReversible` shares the ansatz and its parameter gradients
+- evidence: ReLU³ with `S = 4`. The level depends on the seed and on the number of nodes. With the
+  default seed `OGA1d()` on 8 nodes, `scripts/default_tolerance_floor.jl ShallowNetAutodiff floor`
+  (`f_abstol = 0`, a cap of 2000) gives a residual norm of at most 1.5e-15 in `Float64` and 7.8e-7
+  in `Float32`. With `initial_guess_method = OGA1dNormalized()` the cases of the script end at
+  9.8e-8 to 1.24e-5 in `Float64`, after 4 to 23 iterations, and at 8.4e-6 to 5.7e-5 in `Float32`,
+  after one iteration (`GeometricIntegratorsBase` 0.8.1, GeometricSolvers 0.1.9). On the pendulum
+  `L = v²/2 + cos(q)/2` from `q = 0.5`, `p = 0.3`, over 10 steps of 0.5 with `f_abstol = 0` and
+  `regularization_factor = 1e-5`, the largest residual norm is:
+
+  | seed | nodes | `Float64` | `Float32` |
+  |:--|:--|:--|:--|
+  | `OGA1d()` | 8 | 9.3e-16 | 6.0e-7 |
+  | `OGA1d()` | 4 | 2.1e-6 | 5.5e-7 |
+  | `OGA1dNormalized()` | 8 | 3.0e-6 | 1.2e-4 |
+  | `OGA1dNormalized()` | 4 | 1.2e-5 | 6.6e-4 |
+
+  `ShallowNetAutodiffReversible` shares the ansatz and its parameter gradients
   (`src/nvi/shallownet_autodiff_reversible.jl` `The ansatz (`), and the same script gives it
   3.7e-17 to 1.2e-15 in `Float64` and 1.6e-7 to 1.8e-6 in `Float32`. The level of
-  `ShallowNetAutodiff` is therefore not the round-off floor of K16, and its cause is not
-  determined. On the oscillator over 10 steps in `Float32` the level grows from 8.4e-6 at step 1
-  to 2.6e-5 at step 10. In `Float64` the method keeps `GeometricIntegratorsBase`'s default
-  `f_abstol`, so a run reports the failed line search: a default above the level, such as
-  1.2e-4, ends the run `Success` but stops each solve before the level that the line search
-  reaches, and the error of a long run grows. On the oscillator (q0 = 0.5, step 0.1,
-  `regularization_factor = 1e-5`), the error of q at the end with 1.2e-4 and with the default is
-  1.42e-4 and 4.02e-5 after 100 steps, 8.65e-4 and 3.71e-5 after 200 steps, and 4.23e-3 and
-  2.46e-4 after 1000 steps. In `Float32` the default 6e-4 lies above the level, a run ends
-  `Success`, and its error is of the order of that of a run with `f_abstol = 0`: 1.24e-5 and
-  1.20e-5 after 100 steps, 1.18e-6 and 2.73e-6 after 200, 4.61e-6 and 7.86e-6 after 1000 (Julia
-  1.13.5, `GeometricIntegratorsBase` 0.8.1, GeometricSolvers 0.1.9). A run of 2 steps in
-  `Float64` ends at an error of 3.8e-6 with either tolerance, above the bound of
-  `test/integration/step_outcome.jl` `function step_error_bound(`.
+  `ShallowNetAutodiff` is therefore not the round-off floor of K16. Why the solve stops there is
+  open. In `Float32` with `OGA1dNormalized()` on 8 nodes, the level on the oscillator (`q0 = 0.5`,
+  step 0.1), up to 3.7e-5 over 1000 steps, lies above the default `f_abstol` of 2e-5, so a run of
+  10 steps ends `Stalled`, with 4 failed steps. A caller who selects this seed can give an
+  `f_abstol`. Measured with Julia 1.13.5, `GeometricIntegratorsBase` 0.8.4 and GeometricSolvers
+  0.1.10 where no other versions are named.
 - kind: defect
 - found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
@@ -486,8 +490,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `ShallowNetAutodiffReversible` states 8 nodes as the minimum with ReLU³, and on Gauss-8, which
   every ADRev ReLU³ row of the benchmark uses, the rows `lt-perturbed_pendulum-snadrev-relu3` and
   `lt-henon_heiles_qp-snadrev-relu3` end every step `SUCCESS`, at a residual norm of at most
-  1.2e-14 and a final error of 9.8e-15 and 1.3e-11; both rows expect `:ok`. The constructor does
-  not check the number of nodes. Measured on `75078cb`: Julia 1.13.5, GeometricIntegratorsBase
+  1.2e-14 and a final error of 9.8e-15 and 1.3e-11; both rows expect `:ok`. The constructor
+  compares the parameters with the conditions of the rule, 8 with 8 here, and does not check for
+  the 8 nodes, so it gives no warning. Measured on `75078cb`: Julia 1.13.5, GeometricIntegratorsBase
   0.8.4, GeometricSolvers 0.1.10, GeometricProblems 0.10.4, the SVD cut `eps(T)^(2/3)`.
 - kind: defect
 - found: #163, review; K55
@@ -879,51 +884,6 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 
 ## Seeds, solver outcomes and benchmark scripts
 
-Unless an entry says otherwise, its numbers are one step of the pendulum `L = v²/2 + 0.5 cos q` with
-`q₀ = 0.5`, `p₀ = 0.3`, `h = 0.5`, on Gauss–Legendre nodes, against RK4 with 4000 sub-steps, at `bf7c71d`
-with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and `μ` the
-`regularization_factor`.
-
-### K73 · With `μ = 0`, the default seed of `ShallowNetAutodiff`, `OGA1dNormalized`, starts the step solve where it stalls; `OGA1d` does not.
-
-- location: `src/nvi/shallownet_autodiff.jl` `initial_guess_method::IPMT = OGA1dNormalized(),`
-- evidence: ReLU³, `S = 4`, `μ = 0`. With `R = 8` the default ends `STALLED` at a residual of 1.1e-10
-  and an error of `q` of 1.7e-6; `OGA1d()` ends `SUCCESS` in 3 iterations at 1.3e-15 with no error
-  in `q`. With `R = 4` the default ends `LINESEARCH_FAILED` at 1.2e-9, and `OGA1d()` `SUCCESS` at
-  4.0e-16. With `R = 4` and `μ = 1e-5`, as in the benchmark, `OGA1d()` fails too, at 4.4e-9. The
-  three sibling methods default to `OGA1d()`. The comment at the default calls the choice a tuned
-  baseline.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K74 · A step of `ShallowNetAutodiffReversible` that ends `Success` is not unique, and the shift `μ` selects the root.
-
-- location: `src/nvi/shallownet_autodiff_reversible.jl`
-  `default_f_abstol(::ShallowNetAutodiffReversible, ::Type{Float64}) = 1.2e-14`
-- evidence: ReLU³, `S = 4`, `R = 8`: `μ = 0` and `μ = 1e-5` both end `SUCCESS` at a residual of at
-  most 9e-15. Their `q` differs by 2e-6 for `h = 0.5` and by 4e-5 for `h = 1`, where the root of
-  `μ = 1e-5` has an error of 7e-13. SiLU, `S = 6`, `R = 6`, `μ = 0`: the residual is 4e-16 and the
-  error of `q` 1.9e-6. A shift of the Newton matrix keeps the equations, so both are roots of one
-  residual. `Success` states a small residual and not the accuracy of the step. Why the second root
-  exists is not determined.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K75 · `initial_trajectory_method = HermiteExtrapolation()` without `initialguess = HermiteExtrapolation()` seeds a `ShallowNetMethod` integrator with zeros.
-
-- location: `src/nvi/network_integrator_core.jl`
-  `default_iguess(::NetworkIntegratorMethod) = GeometricIntegratorsBase.NoInitialGuess()`
-- evidence: with this option alone, `ShallowNetMethod` integrators inherit `NoInitialGuess`, whereas
-  `DenseNet` overrides `default_iguess` (`src/nvi/densenet.jl`
-  `default_iguess(::DenseNet) = MidpointExtrapolation()`) and ends `Unstable` (`maxfnorm = NaN`,
-  0 iterations). For ReLU³ `ShallowNet` (`S = 4`, `R = 4` and `R = 8`), the step ends `Stalled` at
-  `maxfnorm = 0.404`, with `q = 0` and `|p| < 3e-12` where the solution is 0.6176 and 0.1664, and
-  the run goes on with a warning. The comment above the default states that the option extrapolates
-  nothing by itself; the docstring of `ShallowNet` and `docs/src/index.md` list it with no
-  condition. An `ArgumentError` for the combination closes it.
-- kind: defect
-- found: 2026-12-21, audit
-
 ### K79 · A run of `FreeKnotSpline` that completes reports `Success`, also where an inner solve ends with another return code.
 
 - location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
@@ -933,30 +893,6 @@ with Julia 1.13.5. `S` is the width of the network, `R` the number of nodes and 
   `nothing` halves the step `s` and can retain the previous accepted state, whereas a `nothing`
   from the cubic, initial reduced-action, or final full-system solve makes the caller throw. The
   worst status of the inner solves as return value closes it.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K81 · No constructor of a network integrator compares the number of ansatz parameters with the number of conditions that the quadrature gives.
-
-- location: `src/nvi/shallownet.jl` `struct ShallowNet{`
-- evidence: a rule of `R` nodes sees a trajectory in one degree of freedom through `R` values and `R`
-  slopes, so at most `2R + 2` directions with both end points, or `2R + 1` with one fixed end. The
-  benchmark has `S = 6`, `R = 6` with 18 parameters against 14, the example of the docstring of
-  `ShallowNet` 24 against 18, and the example of `docs/src/index.md` 12 against 10.
-  The count is not the only cause of a stall: `tanh` with `S = 6` and `R = 12` satisfies the bound and
-  ends at 3.6e-8 after 1000 iterations, and ReLU³ at `S = 4` with all kinks outside `[0, 1]` (K35)
-  converges beyond the bound, because its tangent space has dimension 4 (at `S = 6`, `R = 6`,
-  interior kinks appear and 21 of 28 benchmark rows end unconverged; K65). A warning and a sentence
-  in the docstrings close it.
-- kind: defect
-- found: 2026-12-21, audit
-
-### K88 · `box_init_plain` draws typed random numbers, so a `Float32` and a `Float64` `DenseNet` start from different streams.
-
-- location: `src/nvi/utilities.jl` `p = rand(rng, T, input_dim)`
-- evidence: `rand(rng, T, …)` and `randn(rng, T, …)` take another stream for each `T`.
-  `box_init_plain(1, 3, T; rng = Random.Xoshiro(1))` gives the weights 1.079, 3.320 and 11.755 in
-  `Float64` and 1.078, 1.028 and 9.410 in `Float32`. An untyped draw that is converted to `T` closes it.
 - kind: defect
 - found: 2026-12-21, audit
 
