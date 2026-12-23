@@ -15,6 +15,7 @@
 using Test
 using NonlinearIntegrators
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
+include(joinpath(@__DIR__, "..", "helpers", "allocations.jl"))
 
 using GeometricIntegratorsBase: solutionstep, nlsolution, residual!, initial_guess!, current
 using GeometricSolutions: timesteps
@@ -41,8 +42,8 @@ function residual_probe(make, ::Type{T}) where {T}
     return (; int, s, params, x, b)
 end
 
-# Measured on Float64, S = 4, R = 8, D = 1, Julia 1.13.5 and 1.14.0-beta2, `--check-bounds=auto`
-# (bytes per call, averaged over the calls of one measurement):
+# Measured on Float64, S = 4, R = 8, D = 1, Julia 1.13.5, `--check-bounds=auto`
+# (bytes per call, minimum of 5 warm single-call readings via `min_allocated`):
 #
 #                                 residual!   initial_guess!
 #   ShallowNet                         0        15 312
@@ -72,21 +73,114 @@ const INITIAL_GUESS_ALLOC_BUDGET = Dict(
     "VISE" => 14_400
 )
 
-# The measurement has to happen inside a function taking `p` as an argument, not inline in a
-# `@testset` body. `@testset` wraps its body in a closure, so an inline `@allocated` also
-# measures the boxed access to every captured variable.
-function residual_bytes(p, n = 10)
-    residual!(p.b, p.x, p.s, p.params, p.int)                 # compile / first touch
-    return (@allocated for _ in 1:n
-        residual!(p.b, p.x, p.s, p.params, p.int)
-    end) ÷ n
-end
+# Measure through `min_allocated` (one warm-up call plus the minimum of `n` single-call
+# `@allocated` readings behind a function barrier) so that boxed `@testset` captures and
+# stray runtime spikes are excluded.
+residual_bytes(p, n = 5) = min_allocated(n, residual!, p.b, p.x, p.s, p.params, p.int)
 
 function initial_guess_bytes(p, n = 5)
-    initial_guess!(p.s, nothing, p.params, p.int)             # warm cache + compile
-    return (@allocated for _ in 1:n
-        initial_guess!(p.s, nothing, p.params, p.int)
-    end) ÷ n
+    return min_allocated(n, initial_guess!, p.s, nothing, p.params, p.int)
+end
+
+struct AllocSchedule{N}
+    calls::Base.RefValue{Int}
+    spike_calls::NTuple{N, Int}
+    sink::Base.RefValue{Vector{Float64}}
+end
+
+function (p::AllocSchedule)()
+    c = (p.calls[] += 1)
+    if c in p.spike_calls
+        p.sink[] = Vector{Float64}(undef, 16)
+    end
+    return nothing
+end
+
+struct KwAllocProbe
+    calls::Base.RefValue{Int}
+    matched::Base.RefValue{Bool}
+    expected_n::Int
+    sink::Base.RefValue{Vector{Float64}}
+end
+
+function (p::KwAllocProbe)(; n::Int = -1)
+    p.calls[] += 1
+    p.matched[] &= (n == p.expected_n)
+    if n > 0
+        p.sink[] = Vector{Float64}(undef, n)
+    end
+    return nothing
+end
+
+@testset "min_allocated" begin
+    # Positive and zero-allocation controls.
+    @test min_allocated(collect, Float64[1.0, 2.0, 3.0]) > 0
+    @test min_allocated(sum, Float64[1.0, 2.0, 3.0]) == 0
+
+    sink = Ref(Float64[])
+    always = AllocSchedule(Ref(0), (1, 2, 3, 4, 5, 6), sink)
+    @test min_allocated(always) > 0
+    @test always.calls[] == 6
+
+    never = AllocSchedule(Ref(0), (), sink)
+    @test min_allocated(never) == 0
+    @test never.calls[] == 6
+
+    # Guard rejects n < 1 before invoking f.
+    for bad_n in (0, -3)
+        guard_probe = AllocSchedule(Ref(0), (), sink)
+        @test_throws Regex("^ArgumentError: min_allocated requires n >= 1, got $(bad_n)\$") min_allocated(
+            bad_n, guard_probe)
+        @test guard_probe.calls[] == 0
+    end
+
+    # Warm-up call is excluded from the measured minimum (n = 1 runs warm-up + 1 reading).
+    warmup_only = AllocSchedule(Ref(0), (1,), sink)
+    @test min_allocated(1, warmup_only) == 0
+    @test warmup_only.calls[] == 2
+
+    # Spike rejection across middle readings, the final reading n + 1, and all readings but n + 1.
+    mid_spike = AllocSchedule(Ref(0), (3,), sink)
+    @test min_allocated(mid_spike) == 0
+    @test mid_spike.calls[] == 6
+
+    final_spike = AllocSchedule(Ref(0), (6,), sink)
+    @test min_allocated(final_spike) == 0
+    @test final_spike.calls[] == 6
+
+    only_final_clean = AllocSchedule(Ref(0), (1, 2, 3, 4, 5), sink)
+    @test min_allocated(only_final_clean) == 0
+    @test only_final_clean.calls[] == 6
+
+    # Explicit n counts and spike on final reading n + 1.
+    explicit_final_spike = AllocSchedule(Ref(0), (4,), sink)
+    @test min_allocated(3, explicit_final_spike) == 0
+    @test explicit_final_spike.calls[] == 4
+
+    explicit_one_alloc = AllocSchedule(Ref(0), (2,), sink)
+    @test min_allocated(1, explicit_one_alloc) > 0
+    @test explicit_one_alloc.calls[] == 2
+
+    # Keyword forwarding on warm-up and measured calls, including a keyword named `n`.
+    kw_zero = KwAllocProbe(Ref(0), Ref(true), 0, sink)
+    @test min_allocated(kw_zero; n = 0) == 0
+    @test kw_zero.calls[] == 6
+    @test kw_zero.matched[]
+
+    kw_alloc = KwAllocProbe(Ref(0), Ref(true), 16, sink)
+    @test min_allocated(kw_alloc; n = 16) > 0
+    @test kw_alloc.calls[] == 6
+    @test kw_alloc.matched[]
+
+    kw_explicit = KwAllocProbe(Ref(0), Ref(true), 16, sink)
+    @test min_allocated(3, kw_explicit; n = 16) > 0
+    @test kw_explicit.calls[] == 4
+    @test kw_explicit.matched[]
+
+    kw_explicit_zero = KwAllocProbe(Ref(0), Ref(true), 0, sink)
+    @test min_allocated(3, kw_explicit_zero; n = 0) == 0
+    @test kw_explicit_zero.calls[] == 4
+    @test kw_explicit_zero.matched[]
 end
 
 @testset "residual! hot path" begin
@@ -139,12 +233,11 @@ end
     end
 end
 
-# Repeated `@allocated` samples of one `oga_fit` call, measured inside a function for the same
-# reason `residual_bytes` is: a `@testset` body is a closure, and an inline `@allocated` would
-# fold the boxed access to every captured variable into the number.
+# Repeated `min_allocated` samples of `oga_fit`: each sample warms and takes the minimum of
+# 5 readings so a stray runtime spike does not widen the spread, while per-call growth still
+# increases later samples.
 function oga_fit_bytes(args, kw, n = 3)
-    oga_fit(args...; kw...)                                   # compile / first touch
-    return [(@allocated oga_fit(args...; kw...)) for _ in 1:n]
+    return [min_allocated(oga_fit, args...; kw...) for _ in 1:n]
 end
 
 @testset "oga_fit is allocation-stable across dimensions" begin
