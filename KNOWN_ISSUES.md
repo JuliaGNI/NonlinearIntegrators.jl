@@ -730,11 +730,11 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   weights as "shared", and the paragraph below it says that both members carry the same output
   weight and that this sharing enforces the time-reversal symmetry of the ansatz. The docstring of
   `SharedMirrorPairs` (`src/oga/greedy.jl` `struct SharedMirrorPairs`) says the same, and so does a
-  comment (`src/oga/adapters.jl` `sharing one output weight`). In the integrator, `components!` (`src/nvi/shallownet_autodiff_reversible.jl`) sets
-  `ps[k][2].W[i] = x[D * (i - 1) + k]` for each `i in 1:S`, so each of the `S` neurons has its
-  own output weight as an unknown of the step solve, and only the hidden weights and biases are
-  mirrored. Only the OGA seed gives the two members of a pair one weight, through the one design
-  column of the pair.
+  comment (`src/oga/adapters.jl` `sharing one output weight`). In the integrator, `components!`
+  (`src/nvi/shallownet_autodiff_reversible.jl`) sets `ps[k][2].W[i] = x[D * (i - 1) + k]` for each
+  `i in 1:S`, so each of the `S` neurons has its own output weight as an unknown of the step solve,
+  and only the hidden weights and biases are mirrored. Only the OGA seed gives the two members of a
+  pair one weight, through the one design column of the pair.
 - kind: docs
 - found: #159, review
 
