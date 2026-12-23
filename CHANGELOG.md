@@ -360,20 +360,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `GeometricIntegratorsBase`'s default `f_abstol = max(8, solversize)·eps(T)`: with that
     default, every measured run of `ShallowNet` and `ShallowNetReversible` ended `Stalled` or
     `InternalLineSearchFailed`, and `ShallowNetAutodiffReversible` ended `Stalled` on the coupled
-    oscillator in `Float32` (`KNOWN_ISSUES.md` K50, which leaves the file). Each value lies above the largest floor measured with the default seed on the
-    oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
-    `regularization_factor` 0 and 1e-5, and every run of these cases ends `Success` at it; the
-    new script `scripts/default_tolerance_floor.jl` repeats the measurement. The measurement uses
-    one ansatz, the ReLU³ activation with S = 4 neurons, R = 8 Gauss nodes and the step 0.1; other
-    activations and widths are not measured, and their floor can lie above the default. The
-    values bound the 2-norm of the residual, GeometricSolvers' default stopping norm.
-    With the seed `OGA1dNormalized()` or on 4 nodes, the solve of `ShallowNetAutodiff` stops at a
-    level of up to 1.2e-5 in `Float64`, above its default, so such a run ends without `Success`
-    (`KNOWN_ISSUES.md` K53). At any other element type, `Float16` included,
-    and for `DenseNet` and `VISE`, the default stays `GeometricIntegratorsBase`'s; a caller's
-    `f_abstol` wins. A `DenseNet` run with the default options does not converge: `MaxIters` in
-    `Float64`, `InternalLineSearchFailed` or `Stalled` in `Float32`, which `KNOWN_ISSUES.md` K52
-    records.
+    oscillator in `Float32` (`KNOWN_ISSUES.md` K50, which leaves the file). Each value lies above
+    the largest floor measured with the default seed on the oscillator over 2 and 10 steps and the
+    coupled oscillator over 3 steps, at `regularization_factor` 0 and 1e-5, and every run of these
+    cases ends `Success` at it; the new script `scripts/default_tolerance_floor.jl` repeats the
+    measurement. The measurement uses one ansatz, the ReLU³ activation with S = 4 neurons, R = 8
+    Gauss nodes and the step 0.1; other activations and widths are not measured, and their floor
+    can lie above the default. The values bound the 2-norm of the residual, GeometricSolvers'
+    default stopping norm. With the seed `OGA1dNormalized()` or on 4 nodes, the solve of
+    `ShallowNetAutodiff` can stop at a level of up to 1.2e-5 in `Float64`, above its default, and
+    such a run ends without `Success` (`KNOWN_ISSUES.md` K53). At any other element type, `Float16`
+    included, and for `DenseNet` and `VISE`, the default stays `GeometricIntegratorsBase`'s; a
+    caller's `f_abstol` wins. A `DenseNet` run with the default options does not converge:
+    `MaxIters` in `Float64`, `InternalLineSearchFailed` or `Stalled` in `Float32`, which
+    `KNOWN_ISSUES.md` K52 records.
   - The solver holds the cut of a caller's `SVDFactorization` in the real type of the iterate,
     because `GeometricSolvers.init` builds it: a `rtol = 1e-3` on a `Float32` problem is held as
     `1.0f-3`.

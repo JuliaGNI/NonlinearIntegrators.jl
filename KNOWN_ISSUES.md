@@ -357,7 +357,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: 2026-12-12, the measurement behind the default `f_abstol` of the ShallowNet families
 
-### K53 · With the seed `OGA1dNormalized()` on 8 Gauss–Legendre nodes, and with either seed on 4 nodes, the Newton solve of `ShallowNetAutodiff` stops in `Float64` at a residual norm of up to 1.2e-5, far above round-off.
+### K53 · With the seed `OGA1dNormalized()` on 8 Gauss–Legendre nodes, and with either seed on 4 nodes, the Newton solve of `ShallowNetAutodiff` can stop in `Float64` at a residual norm of up to 1.2e-5, far above round-off.
 
 - location: `scripts/default_tolerance_floor.jl`
 - evidence: ReLU³ with `S = 4`. The level depends on the seed and on the number of nodes. With the

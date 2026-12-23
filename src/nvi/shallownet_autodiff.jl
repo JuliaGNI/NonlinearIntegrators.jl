@@ -65,7 +65,7 @@ end
 
 # The values of `ShallowNetAutodiffReversible`. The largest residual floor of this method, measured
 # with the seed `OGA1d()` and 8 nodes, is 1.5e-15 in `Float64` and 7.8e-7 in `Float32`; with the
-# seed `OGA1dNormalized()` or on 4 nodes the solve stops at a higher level (K53). See
+# seed `OGA1dNormalized()` or on 4 nodes the solve can stop at a higher level (K53). See
 # `default_f_abstol`.
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float64}) = 1.2e-14
 default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(2e-5)
