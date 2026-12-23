@@ -512,6 +512,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- **Allocation assertions read through `min_allocated` in `test/helpers/allocations.jl`.** The
+  helper warms `f(args...; kw...)` once behind a function barrier and returns the minimum of `n`
+  (default 5, positional so it never collides with a keyword of `f`) subsequent `@allocated`
+  readings, rejecting `n < 1` with an `ArgumentError` before warm-up. All nine allocation
+  assertions in `test/quality/inference_and_allocations.jl` (replacing the six averaged-loop
+  readings and the `oga_fit` sample comprehension) and `test/nvi/dispatch_variants_unit.jl`
+  (replacing the two single readings) now measure through `min_allocated`, leaving zero bare
+  `@allocated` or `@allocations` calls inside `@test` or `@test_broken`. Single-call
+  `min_allocated` readings pass every existing residual (`0 B` against the `32 B` ceiling) and
+  initial-guess (`0 B`–`15 552 B` against each budgeted method's ceiling) assertion on Julia
+  1.13.5 under `--check-bounds=auto`, and `test/quality/inference_and_allocations.jl` adds unit
+  tests for `min_allocated` covering positive and zero controls, `n < 1` rejection before
+  calling `f`, warm-up exclusion, spike rejection (including a spike on the final reading),
+  explicit `n`, and keyword forwarding (including a keyword named `n`). Removing the
+  `(@allocated for _ in 1:n ... end) ÷ n` syntax makes `KNOWN_ISSUES.md` K33 obsolete, so K33
+  leaves the file (`fatou lint` 1.0.1 reports zero findings on all three changed test files).
 - **The order control of `TemporalELM` with an inconsistent basis is basis-covariant and negates
   the order criterion.** In `test/elm/temporal_elm_unit.jl`, the control perturbs `inconsistent.Φτ`
   by `0.1 .* (m.basis.Φ' * w)'` instead of the constant offset `0.1`, breaking the consistency

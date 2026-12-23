@@ -14,6 +14,7 @@
 using Test
 using NonlinearIntegrators
 include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
+include(joinpath(@__DIR__, "..", "helpers", "allocations.jl"))
 
 # The 2-D dictionaries cross weight magnitudes with the bias grid, so `dict_amount` counts
 # bias points per weight magnitude and the atom count is a multiple of it. Kept small: this
@@ -186,8 +187,6 @@ end
     end
 end
 
-allocations(f::F, args...) where {F} = (f(args...); @allocated f(args...))
-
 # `DenseNet`'s `components!` flattens the compiled gradients into the Newton coefficients with the
 # `ParameterLayout` that its cache keeps. Each row of `g0_params`, `g1_params`, `dqdθc` and `dvdθc`
 # is checked against `ForwardDiff` over the dimension's stretch of the Newton unknowns `x`, so the
@@ -235,8 +234,8 @@ allocations(f::F, args...) where {F} = (f(args...); @allocated f(args...))
     dest = view(C.dqdθc, 1, :, 1)
     @test C.layout == NeuralNetworkParameters.parameterlayout(g)
     @test length(C.layout) == NP
-    @test allocations(NeuralNetworkParameters.flatten!, dest, g, C.layout) == 0
-    @test allocations(collect, nodes) > 0
+    @test min_allocated(NeuralNetworkParameters.flatten!, dest, g, C.layout) == 0
+    @test min_allocated(collect, nodes) > 0
     @test @inferred(NeuralNetworkParameters.flatten!(dest, g, C.layout)) isa
           AbstractVector{T}
 end
