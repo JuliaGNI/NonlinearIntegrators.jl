@@ -366,8 +366,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   in `Float32`. With `initial_guess_method = OGA1dNormalized()` the cases of the script end at
   9.8e-8 to 1.24e-5 in `Float64`, after 4 to 23 iterations, and at 8.4e-6 to 5.7e-5 in `Float32`,
   after one iteration (`GeometricIntegratorsBase` 0.8.1, GeometricSolvers 0.1.9). On the pendulum
-  `L = v²/2 + cos(q)/2` from `q = 0.5`, `p = 0.3`, over 10 steps of 0.5 with `f_abstol = 0` and
-  `regularization_factor = 1e-5`, the largest residual norm is:
+  `L = v²/2 + cos(q)/2` from `q = 0.5`, `p = 0.3`, over 10 steps of 0.5 with `dict_amount = 400`,
+  `max_iterations = 2000`, `f_abstol = 0` and `regularization_factor = 1e-5`, the largest residual
+  norm is:
 
   | seed | nodes | `Float64` | `Float32` |
   |:--|:--|:--|:--|

@@ -54,12 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.2e-14 in `Float64` and 2e-5 in `Float32`.** The seed is that of its three siblings, in place of
   `OGA1dNormalized()`, and the tolerances are those of `ShallowNetAutodiffReversible`. A run with
   the default options gives other numbers and can end with another return code. On the pendulum
-  `L = v²/2 + cos(q)/2` from `q = 0.5`, `p = 0.3`, with ReLU³, `S = 4` and 8 Gauss–Legendre nodes,
-  for the steps 0.1, 0.5 and 1, over 1 and 10 steps, with `regularization_factor` 0 and 1e-5, all
-  12 runs in `Float64` end `Success` with an error of `q` below 1e-10, where 11 ended without
-  `Success`. With 4 nodes a run can still end without `Success`. In `Float32`, a run with the option
-  `OGA1dNormalized()` can end `Stalled` at the new tolerance: `KNOWN_ISSUES.md` K53 records its
-  level. This fixes K73.
+  `L = v²/2 + cos(q)/2` from `q = 0.5`, `p = 0.3`, with ReLU³, `S = 4`, 8 Gauss–Legendre nodes and
+  `dict_amount = 400`, for the steps 0.1, 0.5 and 1, over 1 and 10 steps, with
+  `regularization_factor` 0 and 1e-5, all 12 runs in `Float64` end `Success` with an error of `q`
+  below 1e-10, where 11 ended without `Success`. With 4 nodes a run can still end without `Success`.
+  In `Float32`, a run with the option `OGA1dNormalized()` can end `Stalled` at the new tolerance:
+  `KNOWN_ISSUES.md` K53 records its level. This fixes K73.
 - **A network integrator refuses `initial_trajectory_method = HermiteExtrapolation()` without an
   initial guess that gives a trajectory.** `GeometricIntegrator`, and so `integrate`, throws an
   `ArgumentError` unless `initialguess` is `HermiteExtrapolation()` or

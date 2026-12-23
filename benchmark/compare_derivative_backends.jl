@@ -542,6 +542,18 @@ function _codegen_agreement(io, arows)
     _table(io, ["T", "S", "kernel", "max rel. Δ (max-norm)"], cells)
 end
 
+function _seed_summary(rows)
+    seeds = sort(unique(r.seed for r in rows if !isempty(r.seed)))
+    isempty(seeds) && return ""
+    length(seeds) == 1 && return "`$(only(seeds))` for all loaded rows"
+    base_method(m) = haskey(VARIANT_BY_LABEL, m) ? VARIANT_BY_LABEL[m].base : m
+    parts = map(seeds) do s
+        ms = sort(unique(base_method(r.method) for r in rows if r.seed == s))
+        "`$(s)` for " * join(("`$(m)`" for m in ms), ", ")
+    end
+    return join(parts, "; ")
+end
+
 function write_backend_report(rows, krows, arows; mode, outdir)
     mkpath(outdir)
     prefix = NAME
@@ -615,9 +627,11 @@ function write_backend_report(rows, krows, arows; mode, outdir)
         println(io, "   properties of the method; only the timings compare backends. The two")
         println(io, "   codegen settings, by contrast, are the same method — see the agreement")
         println(io, "   check below.")
+        seed_desc = _seed_summary(rows)
         println(io, "2. **Each integrator runs with its default OGA seed** (see the `seed`")
-        println(io, "   column), `OGA1d()` for all four. A comparison of seeds is not part of")
-        println(io, "   this report.\n")
+        println(io,
+            "   column)$(isempty(seed_desc) ? "" : ": " * seed_desc). A comparison of seeds")
+        println(io, "   is not part of this report.\n")
 
         println(io, "## Status breakdown\n")
         statuses = sort(collect(Set(r.status for r in rows)))

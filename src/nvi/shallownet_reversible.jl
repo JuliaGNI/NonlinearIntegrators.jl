@@ -15,9 +15,12 @@ seeds are meaningful as `initial_guess_method`; `TrainingMethod` is not speciali
 for this integrator. The basis must have an even number of neurons — they come in
 mirrored pairs.
 
-Per degree of freedom, the ansatz has `2S` parameters, and a quadrature rule of `R` nodes gives
-`2R + 2` conditions. The constructor warns when the parameters outnumber the conditions. A count
-within the bound does not imply that the solve converges.
+# Parameters and conditions
+
+Per degree of freedom, the ansatz of `S` neurons has `2S` parameters, and a quadrature rule of `R`
+nodes gives `2R + 2` conditions: the values and the slopes at the nodes, and the two end values.
+The constructor warns when the parameters outnumber the conditions. A count within the bound does
+not imply that the solve converges.
 """
 struct ShallowNetReversible{T, NNODES, basisType <: Basis{T},
     ET <: Extrapolation,
