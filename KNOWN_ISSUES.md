@@ -729,8 +729,8 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - evidence: the table row of `SharedMirrorPairs` in `docs/src/oga/algorithms.md` gives its output
   weights as "shared", and the paragraph below it says that both members carry the same output
   weight and that this sharing enforces the time-reversal symmetry of the ansatz. The docstring of
-  `SharedMirrorPairs` (`src/oga/greedy.jl` `struct SharedMirrorPairs`) says the same. In the
-  integrator, `components!` (`src/nvi/shallownet_autodiff_reversible.jl`) sets
+  `SharedMirrorPairs` (`src/oga/greedy.jl` `struct SharedMirrorPairs`) says the same, and so does a
+  comment (`src/oga/adapters.jl` `sharing one output weight`). In the integrator, `components!` (`src/nvi/shallownet_autodiff_reversible.jl`) sets
   `ps[k][2].W[i] = x[D * (i - 1) + k]` for each `i in 1:S`, so each of the `S` neurons has its
   own output weight as an unknown of the step solve, and only the hidden weights and biases are
   mirrored. Only the OGA seed gives the two members of a pair one weight, through the one design
@@ -910,6 +910,33 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 - kind: defect
 - found: 2026-12-23
 
+### K93 · A comment in the tests says that a testset restores the log setting, but the testset always disables warnings.
+
+- location: `test/nvi/network_integrator_core.jl` `restore that setting after`
+- evidence: the testset "sub-step predictor stops at a non-finite sub-step" ends with
+  `Logging.disable_logging(Logging.Warn)`. Where no earlier file has disabled warnings, that is not
+  the setting from before the file.
+- kind: docs
+- found: 2026-12-23
+
+### K94 · The comment on the default initial guess of `DenseNet` names the wrong shared default.
+
+- location: `src/nvi/densenet.jl` `# The only integrator that does not take the shared`
+- evidence: the comment calls `IntegratorExtrapolation` the shared default. `default_iguess` of a
+  `NetworkIntegratorMethod` returns `NoInitialGuess()` (`src/nvi/network_integrator_core.jl`
+  `default_iguess(::NetworkIntegratorMethod)`). `IntegratorExtrapolation()` is the default of
+  another option, `initial_trajectory_method`, and `DenseNet` takes it too.
+- kind: docs
+- found: 2026-12-23
+
+### K95 · The accuracy guard of `ShallowNetAutodiffReversible` in `Float64` has the bound 1e-4, far above the error of its run.
+
+- location: `test/helpers/testsetup.jl` `(name = "ShallowNetAutodiffReversible",`
+- evidence: the guard run ends with an error of 2.2e-16 (Julia 1.13.5), so a loss of accuracy of
+  many orders passes it. The other three ShallowNet families have the bound 1e-8 in `Float64`.
+- kind: missing test
+- found: 2026-12-23
+
 ## Entries about the form of this file
 
 ### K31 · Several moved entries refer to text that is not in this file.
@@ -922,4 +949,12 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
   no link definition in this file. The text is word for word, so it stays as written.
 - kind: docs
 - found: 2026-09-26
+
+### K96 · K48 cites a code anchor that does not exist.
+
+- location: `KNOWN_ISSUES.md`
+- evidence: K48 cites `tem_sol = integrate(tem_ode` in `src/nvi/network_integrator_core.jl`.
+  `grep -c 'tem_' src/nvi/network_integrator_core.jl` prints 0.
+- kind: docs
+- found: 2026-12-23
 

@@ -542,9 +542,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
   leave the file, because the code that they describe is fixed or removed. K7 and K21 keep only
   their open half: the unused penalty `λ` of `mae_loss`, and the two spellings in
-  `update_solution!`. K73 to K92 are new: K73 to K91 from an audit of the seeds, the solver
-  outcomes, the documentation and the benchmark scripts, and K92 on the sign of the bias that
-  `box_init_plain` returns.
+  `update_solution!`. K73 to K96 are new: K73 to K91 from an audit of the seeds, the solver
+  outcomes, the documentation and the benchmark scripts, K92 on the sign of the bias that
+  `box_init_plain` returns, K93 and K94 on two false comments, K95 on a loose accuracy bound of a
+  test, and K96 on a stale anchor in K48.
 
 ### Tests
 
