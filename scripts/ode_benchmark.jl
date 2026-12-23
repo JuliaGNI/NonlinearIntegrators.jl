@@ -1906,9 +1906,10 @@ end
 Return the rows whose `status` differs from their `expected_status`, in both directions: a row
 expected `:ok` that does not converge, and a row expected `:unconverged` or `:failed` that ends
 `:ok`, whose marking is then stale. A row expected `:ok_or_unconverged`, whose status round-off
-decides, is returned unless it ends `:ok` or `:unconverged`. A row that ends `:failed` as expected is returned too when
-its `err_msg` does not contain its `expected_error`, so another error does not pass as the
-expected one. A row without `expected_error` matches any error message.
+decides, is returned unless it ends `:ok` or `:unconverged`. A row that ends `:failed` as
+expected is returned too when its `err_msg` does not contain its `expected_error`, so another
+error does not pass as the expected one. A row without `expected_error` matches any error
+message.
 """
 function ode_unexpected(rows)
     return filter(rows) do r

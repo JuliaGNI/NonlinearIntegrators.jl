@@ -379,9 +379,10 @@ end
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 8.0), timestep = 0.5, parameters = params)
         sol = integrate(prob, FreeKnotSpline(4))
-        # Inner solves can cycle at a few times the tolerance, 16 eps (1 + |q̄|∞ + |p̄|∞) with
-        # |q|, |p| ≤ 0.5, and then end at their cap. The round-off decides which do, so the bound
-        # on the residual is 100 times the tolerance and the return code is free.
+        # Inner solves can cycle above the tolerance, 16 eps (1 + |q̄|∞ + |p̄|∞) with
+        # |q|, |p| ≤ 0.5, and then end at their cap: at up to 45 times 32 eps in 109 runs from
+        # starts perturbed by a relative 2e-14 to 5e-14. The round-off decides which do, so the
+        # bound on the residual is 100 times 32 eps and the return code is free.
         @test sol.stats.naccept == 16
         @test 0 < sol.stats.maxfnorm < 100 * 16 * eps() * 2
         q = collect(sol.q[:, 1])

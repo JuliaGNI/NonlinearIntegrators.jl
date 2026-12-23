@@ -100,7 +100,7 @@
   `MethodError: no method matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}; alg::RobustRepresentations, …)`
   at `eigen` in `descend_knots`. The `UndefRefError` ends such a step in stage 1 instead. Only a
   direct call of `dense_newton` loses a result. No test of `FreeKnotSpline` runs a type other
-  than `Float64`.
+  than `Float32` and `Float64`.
 - kind: upstream
 - found: 2026-11-30
 
@@ -916,7 +916,8 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 
 - location: `src/free_knot/free_knot_spline.jl` `local tol = 16 * eps(T)`
 - evidence: the tolerance of a step is `16 eps (1 + |q̄|∞ + |p̄|∞)` in the max norm. Some inner solves
-  cycle at 1 to 46 times that value and end `MAXITERS`, or end `STALLED`. `dense_newton` accepts
+  cycle above that value, at up to 46 times it in the runs of the first table and at 223 times it
+  in the Linux aarch64 run below, and end `MAXITERS`, or end `STALLED`. `dense_newton` accepts
   their iterate up to 10⁴ times the tolerance, and the step reports the worst status. The rows of
   `FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))` over `T = 10` in
   `scripts/ode_benchmark.jl` that end so, with Julia 1.13.5 and `GeometricIntegratorsBase` 0.8.4:
