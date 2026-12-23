@@ -137,22 +137,19 @@ assert_no_upcast(q, ::Type{T}) where {T} = @test eltype(q[end]) == T
 
 # `initial_trajectory_method` selects which `initial_trajectory!` method runs; `iguess` is the
 # extrapolation `GeometricIntegratorsBase.solutionstep!` actually applies, and its default
-# (`NoInitialGuess`) makes that call a no-op. So a Hermite row that passes only
-# `initial_trajectory_method = HermiteExtrapolation()` takes the Hermite code path but
-# extrapolates nothing. Passing both is what `benchmark/shallownet_benchmark_common.jl` does, and it is
-# what makes these rows measure something.
+# (`NoInitialGuess`) makes that call a no-op. So `GeometricIntegrator` throws an `ArgumentError` for
+# a Hermite row that passes only `initial_trajectory_method = HermiteExtrapolation()`. Passing both
+# is what `benchmark/shallownet_benchmark_common.jl` does too.
 function hermite_kw(extrap)
     extrap isa HermiteExtrapolation ? (; initialguess = HermiteExtrapolation()) : (;)
 end
 
-# Newton iteration cap for the unit tests. Measured on the ShallowNetAutodiff accuracy guard: the solve
-# converges in 88 iterations, but with a 10000 cap some *earlier* step burns the whole budget,
-# costing 30s per case against 0.7s at 100 — for identical accuracy (2.6e-6 vs 3.1e-6 against a
-# 1e-4 threshold). The shallow-net guards converge in 2–6 iterations and are unaffected.
+# Newton iteration cap for the unit tests. Each step of the accuracy guards of the four ShallowNet
+# families converges in at most 4 iterations.
 #
-# The extrapolation cross-products do not converge within two steps at all: they exhaust
-# whatever cap they are given. They assert dispatch and a finite result at the working type,
-# which is what `integrate` returns after exhausting the budget — deliberately not a
+# Some of the extrapolation cross-products do not converge: with the seed `OGA1dNormalized()`,
+# `ShallowNet` in `Float64` ends steps at the cap. They assert dispatch and a finite result at the
+# working type, which is what `integrate` returns after exhausting the budget — deliberately not a
 # convergence claim (see `benchmark/shallownet_benchmark_common.jl`, which records the same situation
 # as a distinct `maxiter` status rather than as `ok`).
 const MAX_NEWTON_ITERATIONS = 100
@@ -174,12 +171,12 @@ const EXTRAPOLATIONS = [
 #
 #   name   — used in testset names and to look up the allocation budget
 #   make   — the constructor, taking `T` and forwarding keywords
-#   seeds  — the `initial_guess_method`s to drive. `ShallowNet` supports all four OGA
-#            variants; the reversible and autodiff ones are only meaningful with a single
-#            seed; `DenseNet` takes the two gradient-descent seeds instead.
-#   tol    — endpoint tolerance for the accuracy guard, `nothing` to skip it. The symbolic
-#            pair reaches 1e-8; the autodiff pair is limited to 1e-4 by the Newton floor of
-#            the hand-written ansatz. `DenseNet` has no guard at all: its Training/LSGD seeds
+#   seeds  — the `initial_guess_method`s to drive. `ShallowNet` runs with four OGA variants, the
+#            default `OGA1d()` first, the reversible and autodiff ones with the default alone;
+#            `DenseNet` takes the two gradient-descent seeds instead.
+#   tol    — endpoint tolerance for the accuracy guard, `nothing` to skip it. The measured errors
+#            are at most 1.5e-13 in `Float64` and 1.4e-6 in `Float32` for the four ShallowNet
+#            families. `DenseNet` has no guard at all: its Training/LSGD seeds
 #            are not stable enough for one, so its rows assert dispatch and finiteness only
 #            (this is deliberate — see the note in nvi/network_integrators_unit.jl).
 
@@ -211,8 +208,8 @@ const NETWORK_INTEGRATORS = [
         make = (T; kw...) -> ShallowNetAutodiff(
             cached_shallownet_basis(T; S = 4, symbolic = false), gauss(T, 8);
             shallow_kw(T)..., kw...),
-        seeds = [(OGA1dNormalized(), "OGA1dNormalized")],
-        tol = (Float64 = 1e-4, Float32 = 1e-3)),
+        seeds = [(OGA1d(), "OGA1d")],
+        tol = (Float64 = 1e-8, Float32 = 1e-3)),
     (name = "ShallowNetAutodiffReversible",
         make = (T; kw...) -> ShallowNetAutodiffReversible(
             cached_shallownet_basis(T; S = 4, symbolic = false), gauss(T, 8);
@@ -263,7 +260,7 @@ end
     dispatch_case(name, make, T, extrap; kwargs...)
 
 Two-step run asserting dispatch, element type and finiteness — deliberately **not**
-convergence. These combinations exhaust whatever Newton budget they are given (see the note on
+convergence. Some of these combinations do not converge (see the note on
 `MAX_NEWTON_ITERATIONS`), so the claim is that every (seed, extrapolation) pair reaches a
 finite state at the working precision, not that it converges.
 

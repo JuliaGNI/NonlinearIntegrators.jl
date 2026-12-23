@@ -7,7 +7,7 @@ import GeometricIntegratorsBase: default_solver, initsolver, CacheDict,
                                  cache, default_iguess, iguess, method,
                                  nlsolution, IODEIntegratorCache, LODEMethod
 import GeometricBase
-import GeometricBase: datatype, ntime, initialtime, timestep
+import GeometricBase: AbstractProblem, datatype, ntime, initialtime, timestep
 using GeometricSolutions: GeometricSolution
 
 using QuadratureRules

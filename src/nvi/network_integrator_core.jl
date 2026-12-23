@@ -38,6 +38,20 @@ struct NetworkIntegratorCore{T, NNODES, basisType <: Basis{T},
     end
 end
 
+# Called once by the constructor of each network integrator `name`, with the number of parameters
+# of its ansatz and the number of conditions of its quadrature rule, each per degree of freedom. A
+# rule of `R` nodes sees the ansatz through its values and slopes at the nodes, `2R` conditions,
+# and the two end values, where the parameters of the network move them. The count is literal: it
+# does not subtract a scaling of a neuron that leaves the ansatz as it is.
+function warn_parameter_count(name, nparameters::Int, nconditions::Int)
+    nparameters > nconditions &&
+        @warn "$name: the ansatz has $nparameters parameters per degree of freedom, more than " *
+              "the $nconditions conditions that the quadrature rule gives. The rule does not " *
+              "determine the parameters, and the solve of a step can stall. Take more " *
+              "quadrature nodes or fewer neurons."
+    return nothing
+end
+
 # Forward NetworkIntegratorCore fields so method.basis, method.extrapolation_substep, etc. keep
 # working. The `hasfield` test is a compile-time constant, so it costs nothing; without it a
 # future subtype that does not aggregate a `common` would fail on *every* property read,
@@ -109,11 +123,11 @@ end
 
 # The default `f_abstol` of a method at the element type `T`, or `nothing` for
 # GeometricIntegratorsBase's `max(8, solversize(method, problem)) * eps(T)`. The four ShallowNet
-# families set a value for `Float64` and `Float32`, except `ShallowNetAutodiff` in `Float64`: about
-# an order of magnitude above the largest residual floor measured on the oscillator over 2 and 10
-# steps and on the coupled oscillator over 3 steps (`scripts/default_tolerance_floor.jl`). The
-# measurement uses the ReLU³ activation with S = 4 neurons, R = 8 Gauss nodes and the step 0.1;
-# other activations and widths are not measured, and their floor can lie above the value. The
+# families set a value for `Float64` and for `Float32`, above the largest residual floor measured
+# on the oscillator over 2 and 10 steps and on the coupled oscillator over 3 steps
+# (`scripts/default_tolerance_floor.jl`). The measurement uses the default seed `OGA1d()`, the ReLU³
+# activation with S = 4 neurons, R = 8 Gauss nodes and the step 0.1; other seeds, activations,
+# widths and numbers of nodes can have a floor above the value (K53 for `ShallowNetAutodiff`). The
 # default bounds the 2-norm of the residual, the stopping norm of GeometricSolvers' `Options`.
 default_f_abstol(::NetworkIntegratorMethod, ::Type) = nothing
 
@@ -146,10 +160,9 @@ methods is
 `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = Backtracking())`, so
 the default step is a truncated SVD solve with a backtracking line search, and their
 `default_options` cap the solve at `max_iterations = 1000`. The four ShallowNet families also
-set a default `f_abstol` for `Float64` and `Float32` (`default_f_abstol`), except
-`ShallowNetAutodiff` in `Float64`; it, `DenseNet` and every other element type keep
-GeometricIntegratorsBase's default `f_abstol`. `VISE` sets `f_abstol = 1e-13` in `Float64` and
-keeps that default at every other element type.
+set a default `f_abstol` for `Float64` and for `Float32` (`default_f_abstol`); `DenseNet` and
+every other element type keep GeometricIntegratorsBase's default `f_abstol`. `VISE` sets
+`f_abstol = 1e-13` in `Float64` and keeps that default at every other element type.
 
 **The Newton Jacobian of a network integrator is exactly rank deficient, and no amount of
 conditioning care changes that.** Two mechanisms stack. The activation `relu_k(k)` is
@@ -261,11 +274,30 @@ end
 #
 # The default is therefore left to the framework (`NoInitialGuess()`). Note what that means:
 # `solutionstep!(sol, history, problem, ::NoInitialGuess)` returns `sol` unchanged, so the
-# Hermite `initial_trajectory!` methods extrapolate nothing unless the caller also passes
-# `initialguess = HermiteExtrapolation()` to `GeometricIntegrator`. That is how the benchmark
-# harness drives its `hermite` configuration, and it is the supported way to get a real
-# Hermite warm start; `initial_trajectory_method` alone only selects the code path.
+# Hermite `initial_trajectory!` methods need `initialguess = HermiteExtrapolation()` beside
+# `initial_trajectory_method`, as the benchmark harness passes it. The method of
+# `GeometricIntegrator` below throws an `ArgumentError` where no guess gives the trajectory.
 default_iguess(::NetworkIntegratorMethod) = GeometricIntegratorsBase.NoInitialGuess()
+
+# The Hermite `initial_trajectory!` methods read the trajectory from the integrator's initial guess.
+# Only the two Hermite extrapolations give one there: `NoInitialGuess` and `NoExtrapolation` leave
+# it zero, `MidpointExtrapolation` gives `NaN` at the start of the step, and `EulerExtrapolation` has
+# no method for these problems. The constructor of the method does not see the initial guess, so
+# the pair is checked here, on the way of `integrate`, `init` and an ensemble.
+function GeometricIntegratorsBase.GeometricIntegrator(
+        problem::AbstractProblem, integratormethod::NetworkIntegratorMethod, solvermethod,
+        iguess::Union{InitialGuess, Extrapolation}; kwargs...)
+    if initial_trajectory_method(integratormethod) isa HermiteExtrapolation &&
+       !(iguess isa Union{HermiteExtrapolation, NormalizedHermiteExtrapolation})
+        throw(ArgumentError(
+            "initial_trajectory_method = HermiteExtrapolation() takes the trajectory from the " *
+            "initial guess of the integrator, and $(nameof(typeof(iguess)))() gives none; pass " *
+            "initialguess = HermiteExtrapolation() to integrate or GeometricIntegrator"))
+    end
+    invoke(GeometricIntegrator,
+        Tuple{AbstractProblem, GeometricMethod, Any, Union{InitialGuess, Extrapolation}},
+        problem, integratormethod, solvermethod, iguess; kwargs...)
+end
 
 # Shared abstract cache type — concrete caches subtype this instead of IODEIntegratorCache directly.
 abstract type NetworkIntegratorCache{ST} <: IODEIntegratorCache{ST} end

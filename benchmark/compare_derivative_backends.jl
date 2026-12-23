@@ -34,10 +34,8 @@
 #    pairs are therefore a property of the method, not of the differentiation backend. (The
 #    two *codegen* settings, by contrast, are the same method and must agree to round-off —
 #    the report checks that.)
-# 2. Each integrator keeps its own default OGA seed (`ShallowNetAutodiff` selects on the
-#    normalized inner product, the other three on the raw one). Those are tuned
-#    per-integrator baselines, so forcing one seed on all four would measure a detuned method
-#    rather than a backend. The seed in force is recorded per row.
+# 2. Each integrator runs with its default OGA seed, `OGA1d()` for all four. The seed in force
+#    is recorded per row.
 #
 # Writes results/derivative_backends_<mode>.csv, results/derivative_backends_kernels.csv,
 # a markdown report and plots. It is a targeted comparison, not part of the standard sweep.
@@ -87,7 +85,7 @@ const VARIANTS = [
     mkvariant(ShallowNet, "OGA1d"; codegen = CG_PLAIN),
     mkvariant(ShallowNetReversible, "OGA1d"),
     mkvariant(ShallowNetReversible, "OGA1d"; codegen = CG_PLAIN),
-    mkvariant(ShallowNetAutodiff, "OGA1dNormalized"; symbolic = false, codegen = CG_NA),
+    mkvariant(ShallowNetAutodiff, "OGA1d"; symbolic = false, codegen = CG_NA),
     mkvariant(ShallowNetAutodiffReversible, "OGA1d"; symbolic = false, codegen = CG_NA)
 ]
 
@@ -544,6 +542,18 @@ function _codegen_agreement(io, arows)
     _table(io, ["T", "S", "kernel", "max rel. Δ (max-norm)"], cells)
 end
 
+function _seed_summary(rows)
+    seeds = sort(unique(r.seed for r in rows if !isempty(r.seed)))
+    isempty(seeds) && return ""
+    length(seeds) == 1 && return "`$(only(seeds))` for all loaded rows"
+    base_method(m) = haskey(VARIANT_BY_LABEL, m) ? VARIANT_BY_LABEL[m].base : m
+    parts = map(seeds) do s
+        ms = sort(unique(base_method(r.method) for r in rows if r.seed == s))
+        "`$(s)` for " * join(("`$(m)`" for m in ms), ", ")
+    end
+    return join(parts, "; ")
+end
+
 function write_backend_report(rows, krows, arows; mode, outdir)
     mkpath(outdir)
     prefix = NAME
@@ -617,10 +627,11 @@ function write_backend_report(rows, krows, arows; mode, outdir)
         println(io, "   properties of the method; only the timings compare backends. The two")
         println(io, "   codegen settings, by contrast, are the same method — see the agreement")
         println(io, "   check below.")
-        println(io, "2. **Each integrator keeps its own default OGA seed** (see the `seed`")
-        println(io, "   column): `ShallowNetAutodiff` selects on the normalized inner product,")
-        println(io, "   the other three on the raw one. Those are tuned baselines — forcing one")
-        println(io, "   seed on all four would measure a detuned method, not a backend.\n")
+        seed_desc = _seed_summary(rows)
+        println(io, "2. **Each integrator runs with its default OGA seed** (see the `seed`")
+        println(io,
+            "   column)$(isempty(seed_desc) ? "" : ": " * seed_desc). A comparison of seeds")
+        println(io, "   is not part of this report.\n")
 
         println(io, "## Status breakdown\n")
         statuses = sort(collect(Set(r.status for r in rows)))

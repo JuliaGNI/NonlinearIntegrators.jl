@@ -15,8 +15,24 @@ ends for every `N`. `ShallowNet` uses `N(t)` itself as the ansatz.
 Keyword arguments are the same as `ShallowNet`:
 `initial_trajectory_method`, `initial_guess_method`, `extrapolation_substep`,
 `training_epochs`, `show_status`, `bias_interval`, `dict_amount`, `record_grid_points`.
-The default of `initial_guess_method` is `OGA1dNormalized()`, where that of `ShallowNet` is
-`OGA1d()`.
+
+The default `f_abstol` is 1.2e-14 in `Float64` and 2e-5 in `Float32`; both values were measured
+with the default seed `OGA1d()` and 8 Gauss–Legendre nodes.
+
+# Parameters and conditions
+
+Per degree of freedom, the network of `S` neurons has `3S` parameters, and a quadrature rule of
+`R` nodes gives `2R` conditions: the values and the slopes at the nodes, because the network does
+not move the ends. The constructor warns when the parameters outnumber the conditions. A count
+within the bound does not imply that the solve converges.
+
+# What `Success` states
+
+`Success` states that a stopping test of the solver held in each step: the residual of the step
+equations is at most `f_abstol`, or the rate test of GeometricSolvers holds, and then the residual
+can lie above `f_abstol`. It states nothing on the accuracy of the step. The equations of a step
+can have several solutions, and `Success` does not identify the one that the solve reached, which
+can depend on the seed and on `regularization_factor`.
 """
 struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     ET <: Extrapolation,
@@ -30,13 +46,11 @@ struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
             training_epochs::Int = 50000,
             show_status::Bool = false,
             initial_trajectory_method::ET = IntegratorExtrapolation(),
-            # Alone among the four integrators, this one's greedy step selects on the *normalized*
-            # inner product. The rule decides which neurons are picked and hence which Newton basin
-            # the step lands in, so it is a tuned baseline rather than a free choice.
-            initial_guess_method::IPMT = OGA1dNormalized(),
+            initial_guess_method::IPMT = OGA1d(),
             record_grid_points = 41,
             bias_interval = [-pi, pi],
             dict_amount::Int = 50000) where {T, ET, IPMT}
+        warn_parameter_count("ShallowNetAutodiff", 3 * basis.S, 2 * nnodes(quadrature))
         common = NetworkIntegratorCore(basis, quadrature;
             extrapolation_substep = extrapolation_substep,
             training_epochs = training_epochs,
@@ -49,10 +63,12 @@ struct ShallowNetAutodiff{T, NNODES, basisType <: Basis{T},
     end
 end
 
-# about an order of magnitude above the largest measured floor, which is not round-off (K53); see
-# `default_f_abstol`. `Float64` keeps GeometricIntegratorsBase's default: a value above that floor
-# stops each solve before the line search reaches it, and the error of a long run grows (K53).
-default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(6e-4)
+# The values of `ShallowNetAutodiffReversible`. The largest residual floor of this method, measured
+# with the seed `OGA1d()` and 8 nodes, is 1.5e-15 in `Float64` and 7.8e-7 in `Float32`; with the
+# seed `OGA1dNormalized()` or on 4 nodes the solve can stop at a higher level (K53). See
+# `default_f_abstol`.
+default_f_abstol(::ShallowNetAutodiff, ::Type{Float64}) = 1.2e-14
+default_f_abstol(::ShallowNetAutodiff, ::Type{Float32}) = Float32(2e-5)
 
 # The cache lives in `network_integrator_core.jl` and is shared with this integrator's
 # sibling; the only thing that differs is the number of unknowns per dimension, passed
@@ -78,9 +94,8 @@ end
 # endpoint *position* unknown rather than the momentum — cf. the `IntegratorExtrapolation`
 # method below, which sets `q̃` there.
 #
-# Note that `solutionstep!` only extrapolates when `iguess(int)` is a framework extrapolation;
-# with the default `NoInitialGuess()` it is a no-op. Pass `initialguess = HermiteExtrapolation()`
-# to `GeometricIntegrator` for a real Hermite warm start.
+# `solutionstep!` extrapolates with `iguess(int)`. `GeometricIntegrator` throws an `ArgumentError`
+# unless that is a Hermite extrapolation, `initialguess = HermiteExtrapolation()`.
 function initial_trajectory!(
         sol, history, params, int::GeometricIntegrator{<:ShallowNetAutodiff},
         initial_trajectory_method::HermiteExtrapolation)

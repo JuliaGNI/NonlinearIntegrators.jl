@@ -82,7 +82,7 @@ The default seed: the original `{±1} × (bias grid)` dictionary, raw-projection
 and a QR fit of the `√w`-scaled design matrix.
 
 Its atom choices are pinned by the regression tests: normalising before selection steers
-the Newton solve into a different and empirically worse basin.
+the Newton solve into a different basin.
 """
 OGA1d(; kwargs...) = OGA(BiasGrid1d(), RawProjection(), WeightedQR(); kwargs...)
 
@@ -91,10 +91,9 @@ OGA1d(; kwargs...) = OGA(BiasGrid1d(), RawProjection(), WeightedQR(); kwargs...)
 
 `OGA1d`, but selecting on the *normalized* inner product.
 
-`ShallowNetAutodiff`'s constructor default: alone among the four integrators it ranks candidates
-by `|⟨r, g⟩_w| / ‖g‖_w` rather than by the raw projection. Which of the two an integrator
-uses changes which neurons get picked and therefore which basin the Newton solve lands in,
-so each keeps the rule it was tuned with rather than inheriting a single default.
+It ranks candidates by `|⟨r, g⟩_w| / ‖g‖_w` rather than by the raw projection. Which of the two an
+integrator uses changes which neurons get picked and therefore which basin the Newton solve lands
+in.
 """
 function OGA1dNormalized(; kwargs...)
     OGA(BiasGrid1d(), NormalizedProjection(), WeightedQR(); kwargs...)

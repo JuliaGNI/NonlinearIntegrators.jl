@@ -124,10 +124,9 @@ Everything else is pinned: `Newton`/`Backtracking`, midpoint initial trajectory,
 **Two caveats, repeated in the generated report.** The two backends do not discretize the
 same thing — the symbolic pair uses the raw network `q(t) = NN(t; θ)`, the autodiff pair the
 boundary-interpolating `q_h(t) = (1-t)q̄ + t·q + t(1-t)·NN(t)`, with a different unknown
-layout and a different `update!`. And each integrator keeps its own default OGA seed
-(`ShallowNetAutodiff` selects on the normalized inner product, the other three on the raw
-one), because those are tuned per-integrator baselines. So accuracy and iteration counts
-compare *methods*; only the timings compare backends.
+layout and a different `update!`. And each integrator runs with its default OGA seed, `OGA1d()`
+for all four. So accuracy and iteration counts compare *methods*; only the timings compare
+backends.
 
 The same rule holds for the two codegen settings, for a different reason. At the kernel
 level they agree to machine epsilon (≤ 8e-17 at Float64), as they must. End to end they do

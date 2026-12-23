@@ -13,14 +13,38 @@ of `ShallowNetReversible`.
 
 Keyword arguments are the same as `ShallowNetAutodiff`. Only the [`OGA`](@ref) seeds are
 supported as `initial_guess_method`. The basis must have an even number of neurons —
-they come in mirrored pairs sharing one output weight.
+they come in mirrored pairs.
 
 With the ReLU³ activation, use a `quadrature` of at least 8 Gauss–Legendre nodes; the default
 `f_abstol` of 1.2e-14 in `Float64` was measured with 8 nodes. With 4 nodes the step solve stops
 at a residual that falls with the step `h`, the error of the quadrature: over 20 steps on the
 perturbed pendulum, the failing steps stop at up to 6e-9, 2e-10 and 3e-11 for
 `h = 0.5, 0.25, 0.125`. With 8 nodes every step of these runs converges. The constructor does not
-check the number of nodes.
+check for these 8 nodes.
+
+# Parameters and conditions
+
+Per degree of freedom, the network of `S` neurons has `2S` parameters, and a quadrature rule of
+`R` nodes gives `2R` conditions: the values and the slopes at the nodes, because the network does
+not move the ends. The constructor warns when the parameters outnumber the conditions. A count
+within the bound does not imply that the solve converges.
+
+# What `Success` states
+
+`Success` states that a stopping test of the solver held in each step: the residual of the step
+equations is at most `f_abstol`, or the rate test of GeometricSolvers holds, and then the residual
+can lie above `f_abstol`. It states nothing on the accuracy of the step. The equations of a step
+can have several solutions, and `Success` does not identify the one that the solve reached, which
+can depend on the seed and on `regularization_factor`.
+
+An example is one step of `h = 0.5` in `Float64` of the pendulum `L = v²/2 + cos(q)/2` from
+`q = 0.5`, `p = 0.3`, with ReLU³, `S = 4`, 8 Gauss–Legendre nodes, `dict_amount = 400` and the
+default seed and tolerance. With `regularization_factor = 0` and with `1e-5` the step ends
+`Success`, at a residual of at most 1.2e-14, and the error of `q` is 1.9e-6 with `0` and below
+1e-11 with `1e-5`. With `0` the solve reaches a flat solution, where all inner weights are zero and
+the two amplitudes of each mirrored pair are equal, so the step equals that of the quadratic
+Galerkin method. A step whose neurons are all switched off is a further solution, with the error of
+the linear step.
 """
 struct ShallowNetAutodiffReversible{T, NNODES, basisType <: Basis{T},
     ET <: Extrapolation,
@@ -41,9 +65,10 @@ struct ShallowNetAutodiffReversible{T, NNODES, basisType <: Basis{T},
         # See `ShallowNetReversible`: mirrored pairs, only the independent half stored.
         iseven(basis.S) || throw(ArgumentError(
             "ShallowNetAutodiffReversible requires a basis with an even number of neurons, " *
-            "got S = $(basis.S). Neurons come in mirrored pairs sharing one output weight, " *
-            "and only the S/2 independent hidden parameters are stored in the nonlinear " *
-            "solution vector."))
+            "got S = $(basis.S). Neurons come in mirrored pairs, and only the S/2 independent " *
+            "hidden parameters are stored in the nonlinear solution vector."))
+        warn_parameter_count(
+            "ShallowNetAutodiffReversible", 2 * basis.S, 2 * nnodes(quadrature))
 
         common = NetworkIntegratorCore(basis, quadrature;
             extrapolation_substep = extrapolation_substep,
@@ -91,9 +116,8 @@ end
 # endpoint *position* unknown rather than the momentum — cf. the `IntegratorExtrapolation`
 # method below, and `ShallowNetAutodiff`, which both set `q̃` there.
 #
-# Note that `solutionstep!` only extrapolates when `iguess(int)` is a framework extrapolation;
-# with the default `NoInitialGuess()` it is a no-op. Pass `initialguess = HermiteExtrapolation()`
-# to `GeometricIntegrator` for a real Hermite warm start.
+# `solutionstep!` extrapolates with `iguess(int)`. `GeometricIntegrator` throws an `ArgumentError`
+# unless that is a Hermite extrapolation, `initialguess = HermiteExtrapolation()`.
 function initial_trajectory!(
         sol, history, params, int::GeometricIntegrator{<:ShallowNetAutodiffReversible},
         initial_trajectory_method::HermiteExtrapolation)

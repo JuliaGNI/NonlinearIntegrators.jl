@@ -14,9 +14,9 @@ are provided:
 - **`ShallowNetMethod`** — single-hidden-layer ansatz. Includes `ShallowNet`,
   `ShallowNetAutodiff`, `ShallowNetReversible`, and `ShallowNetAutodiffReversible`. All use the
   Orthogonal Greedy Algorithm to initialise the network weights at each step, configured
-  through `initial_guess_method` — `OGA1d()` by default, `OGA1dNormalized()` for
-  `ShallowNetAutodiff`. See [`OGA`](@ref) and the *Orthogonal Greedy Algorithm* section of this
-  manual for the dictionary, selection and fit variants and when to reach for each.
+  through `initial_guess_method`, `OGA1d()` by default. See [`OGA`](@ref) and the *Orthogonal
+  Greedy Algorithm* section of this manual for the dictionary, selection and fit variants and when
+  to reach for each.
 
 - **`DenseNetMethod`** — three-layer dense-network ansatz. The only implementation is
   `DenseNet`, which uses `LSGD` (Least Square Gradient Descent) for parameter initialisation.
@@ -24,6 +24,9 @@ are provided:
 The initial trajectory used to warm-start the Newton solve is controlled by
 `initial_trajectory_method`: `IntegratorExtrapolation` (default — integrates a
 sub-problem with `ImplicitMidpoint`), `HermiteExtrapolation`, or `NoExtrapolation`.
+`HermiteExtrapolation` takes the trajectory from the initial guess of the integrator, so it needs
+`initialguess = HermiteExtrapolation()` as a keyword of `integrate` or `GeometricIntegrator`, which
+throws an `ArgumentError` without it.
 
 ## Getting started
 
@@ -45,7 +48,7 @@ prob = HarmonicOscillator.lodeproblem(
 # 2. Build the basis and quadrature rule
 relu3(x) = max(zero(x), x)^3
 basis  = ShallowNetBasis{Float64}(relu3, 4)
-quad   = GaussLegendreQuadrature(Float64, 4)
+quad   = GaussLegendreQuadrature(Float64, 5)
 
 # 3. Construct the integrator
 method = ShallowNet(basis, quad;

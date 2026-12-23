@@ -15,7 +15,9 @@ Euler-Lagrange equations at each time step.
 - `quadrature::QuadratureRule{T}` — e.g. `GaussLegendreQuadrature(T, R)`
 
 **Keyword arguments:**
-- `initial_trajectory_method` — `IntegratorExtrapolation()` (default), `HermiteExtrapolation()`, or `NoExtrapolation()`
+- `initial_trajectory_method` — `IntegratorExtrapolation()` (default), `HermiteExtrapolation()`, or `NoExtrapolation()`.
+  `HermiteExtrapolation()` needs `initialguess = HermiteExtrapolation()` as a keyword of
+  `integrate` or `GeometricIntegrator`, which throws an `ArgumentError` without it
 - `initial_guess_method` — an [`OGA`](@ref) seed: `OGA1d()` (default), `OGA1dNormalized()`,
   `OGA1dStable()`, `OGA2d()`, `OGASphere()`, or a hand-built `OGA(dictionary, selection, fit)`.
   Also `OGA1dNormalEquations()` (the original-paper reference path) and `TrainingMethod()`.
@@ -25,11 +27,18 @@ Euler-Lagrange equations at each time step.
 - `dict_amount::Int = 50000` — number of atoms in the OGA dictionary
 - `record_grid_points::Int = 41` — number of grid points per step stored in `stage_values`
 
+# Parameters and conditions
+
+Per degree of freedom, the ansatz of `S` neurons has `3S` parameters, and a quadrature rule of `R`
+nodes gives `2R + 2` conditions: the values and the slopes at the nodes, and the two end values.
+The constructor warns when the parameters outnumber the conditions. A count within the bound does
+not imply that the solve converges.
+
 # Example
 
 ```julia
 using NonlinearIntegrators, QuadratureRules
-basis = ShallowNetBasis{Float64}(tanh, 8)
+basis = ShallowNetBasis{Float64}(tanh, 4)
 quad  = GaussLegendreQuadrature(Float64, 8)
 method = ShallowNet(basis, quad; bias_interval = [-π, π], dict_amount = 400)
 ```
@@ -51,6 +60,7 @@ struct ShallowNet{T, NNODES, basisType <: Basis{T},
             bias_interval = [-pi, pi],
             dict_amount::Int = 50000) where {T, ET, IPMT}
         require_symbolic_derivatives(basis, "ShallowNet")
+        warn_parameter_count("ShallowNet", 3 * basis.S, 2 * nnodes(quadrature) + 2)
         common = NetworkIntegratorCore(basis, quadrature;
             extrapolation_substep = extrapolation_substep,
             training_epochs = training_epochs,

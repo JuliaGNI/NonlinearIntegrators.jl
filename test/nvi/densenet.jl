@@ -10,6 +10,38 @@ include(joinpath(@__DIR__, "..", "helpers", "testsetup.jl"))
 
 const GO = NI.GeometricOptimizers
 
+# `box_init_plain` draws untyped, so one seed gives every precision the same network: the lower
+# precision holds the `Float64` weights and biases rounded once.
+@testset "box_init_plain draws one stream for every precision ($T)" for T in (Float32, Float16)
+    @testset "seed $seed, $(output_dim)×$input_dim" for seed in 1:20,
+        (input_dim, output_dim) in ((1, 3), (3, 3))
+
+        draw(T) = NI.box_init_plain(input_dim, output_dim, T; rng = Random.Xoshiro(seed))
+        W, b = draw(T)
+        W64, b64 = draw(Float64)
+        @test eltype(W) === eltype(b) === T
+        @test all(isapprox.(W, T.(W64); rtol = 8 * eps(T)))
+        @test all(isapprox.(b, T.(b64); rtol = 8 * eps(T)))
+    end
+end
+
+# Each neuron `w·x - b` rises from 0 at the point `p` of the unit cube, the first draw, to 1 at the
+# corner of the cube furthest along `w`, whose direction is that of the second draw.
+@testset "box_init_plain in Float64" begin
+    for seed in 1:20
+        W, b = NI.box_init_plain(3, 1, Float64; rng = Random.Xoshiro(seed))
+        rng = Random.Xoshiro(seed)
+        p, n = rand(rng, 3), randn(rng, 3)
+        w = W[1, :]
+        # the rounding of the products and sums below, whose terms are at most `|w|`
+        atol = 64 * eps() * sum(abs, w)
+        @test eltype(W) === eltype(b) === Float64
+        @test isapprox(sum(w .* p), b[1]; atol)
+        @test isapprox(sum(max.(w, 0)) - b[1], 1; atol)
+        @test isapprox(w ./ sqrt(sum(abs2, w)), n ./ sqrt(sum(abs2, n)); rtol = 64 * eps())
+    end
+end
+
 # Labels that a fit of a few passes does not reach to the early-exit thresholds of either loop
 # (5e-8 and 5e-5), so each loop runs its full budget.
 function densenet_fit_data(::Type{T}) where {T}

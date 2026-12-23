@@ -238,7 +238,7 @@ its norm is non-finite, or its norm is below the floor.
 
 The default, and what the regression tests pin:
 normalising before selection changes which neurons are picked and steers the Newton solve
-into a different — empirically worse — basin. Not scale invariant, which is harmless on the
+into a different basin. Not scale invariant, which is harmless on the
 `±1` grid (comparable norms) and wrong on a 2-D grid.
 
 *Cost.* ``O(NM)``.
@@ -249,8 +249,8 @@ into a different — empirically worse — basin. Not scale invariant, which is 
 
 The textbook criterion: it measures how much of the residual the atom *explains*,
 independently of amplitude, which the output weight absorbs anyway. Exact for the first
-atom. Mandatory for [`WeightBiasGrid2d`](@ref) and [`AngularGrid`](@ref). Also
-`ShallowNetAutodiff`'s rule, hence the [`OGA1dNormalized`](@ref) preset.
+atom. Mandatory for [`WeightBiasGrid2d`](@ref) and [`AngularGrid`](@ref). The preset
+[`OGA1dNormalized`](@ref) applies it to the 1-D grid.
 
 *Cost.* ``O(NM)``; the norms are precomputed once per fit.
 

@@ -301,10 +301,10 @@ beside the point: as the note at the top of [Algorithms](@ref) records, the fit 
 problem size, so there was never a performance reason to prefer a cheaper factorisation.
 
 **Normalising the dictionary before selection was expected to be a straightforward
-improvement.** It is not: it changes which atoms are chosen, and at `Float64` with `ReLUᵏ` that
-steers the Newton solve into a worse basin. That is why [`RawProjection`](@ref) remains the
-default and normalised selection is an explicit opt-in, and why `OGA1d`'s selected atoms are
-pinned by a regression test rather than left free to drift.
+improvement.** What it does is change which atoms are chosen, and at `Float64` with `ReLUᵏ` that
+steers the Newton solve into a different basin. [`RawProjection`](@ref) is the default and
+normalised selection an explicit opt-in, and `OGA1d`'s selected atoms are pinned by a regression
+test rather than left free to drift.
 
 The parts that held: the ``\kappa^2`` diagnosis and the QR reformulation, the precision-scaled
 guard rails replacing the absolute constants, and the incremental QR being both cheaper and

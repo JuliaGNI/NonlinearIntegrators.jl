@@ -17,7 +17,7 @@ abstract type NetworkIntegratorMethod <: LODEMethod end
 Abstract supertype for integrators whose ansatz is a single-hidden-layer network:
 `ShallowNet`, `ShallowNetAutodiff`, `ShallowNetReversible`, and
 `ShallowNetAutodiffReversible`. All take an [`OGA`](@ref) seed as their
-`initial_guess_method` — `OGA1d()` by default, `OGA1dNormalized()` for `ShallowNetAutodiff`.
+`initial_guess_method`, `OGA1d()` by default.
 """
 abstract type ShallowNetMethod <: NetworkIntegratorMethod end
 

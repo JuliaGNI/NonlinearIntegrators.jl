@@ -23,10 +23,10 @@
 # step: the step's status, its iterations, its final residual norm, the smallest norm of the
 # last 20 iterates (the floor) and the smallest of all. The script writes nothing.
 #
-# The default `f_abstol` of a ShallowNet family at a precision is about an order of magnitude
-# above the largest floor that the `floor` mode prints for it at that precision, over the three
-# problems and both shifts; `confirm` at those values ends every step `SUCCESS`.
-# `ShallowNetAutodiff` has no default of its own in `Float64` (`KNOWN_ISSUES.md` K53).
+# The default `f_abstol` of a ShallowNet family at a precision lies above the largest floor that the
+# `floor` mode prints for it at that precision, over the three problems and both shifts; `confirm`
+# at those values ends every step `SUCCESS`. The families run with their default seed, `OGA1d()`;
+# for `ShallowNetAutodiff` with the seed `OGA1dNormalized()`, see `KNOWN_ISSUES.md` K53.
 
 using Logging
 using Printf

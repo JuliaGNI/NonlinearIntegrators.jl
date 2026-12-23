@@ -50,6 +50,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step at its own time, under `### Fixed`, needs this floor to give correct starting states from a
   start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
   environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
+- **`ShallowNetAutodiff` defaults to `initial_guess_method = OGA1d()`, and to an `f_abstol` of
+  1.2e-14 in `Float64` and 2e-5 in `Float32`.** The seed is that of its three siblings, in place of
+  `OGA1dNormalized()`, and the tolerances are those of `ShallowNetAutodiffReversible`. A run with
+  the default options gives other numbers and can end with another return code. On the pendulum
+  `L = v²/2 + cos(q)/2` from `q = 0.5`, `p = 0.3`, with ReLU³, `S = 4`, 8 Gauss–Legendre nodes and
+  `dict_amount = 400`, for the steps 0.1, 0.5 and 1, over 1 and 10 steps, with
+  `regularization_factor` 0 and 1e-5, all 12 runs in `Float64` end `Success` with an error of `q`
+  below 1e-10, where 11 ended without `Success`. With 4 nodes a run can still end without `Success`.
+  In `Float32`, a run with the option `OGA1dNormalized()` can end `Stalled` at the new tolerance:
+  `KNOWN_ISSUES.md` K53 records its level. This fixes K73.
+- **A network integrator refuses `initial_trajectory_method = HermiteExtrapolation()` without an
+  initial guess that gives a trajectory.** `GeometricIntegrator`, and so `integrate`, throws an
+  `ArgumentError` unless `initialguess` is `HermiteExtrapolation()` or
+  `NormalizedHermiteExtrapolation()`. Before, the option alone took a zero trajectory, or `NaN` for
+  `DenseNet`: on one step of 0.5 of the same pendulum, `ShallowNet` ended `Stalled` at `q = 0`, and
+  `ShallowNetAutodiffReversible` ended `Success` with an error of 2.9e-4. Pass both options. This
+  fixes K75.
 
 ### Added
 
@@ -336,36 +353,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     steps. Both take the keywords `on_failure`, `record` and `callback`; a caller's
     `callback(run, n, status)` is called after the entry of step `n` is recorded. `integrate` of
     an `EnsembleProblem` of these methods returns its solutions only.
-  - The ShallowNet families have their own default `f_abstol`, except `ShallowNetAutodiff` in
-    `Float64`: `ShallowNet` 6e-13 / 5e-4, `ShallowNetReversible` 5e-13 / 2e-4,
-    `ShallowNetAutodiff` none / 6e-4 and `ShallowNetAutodiffReversible` 1.2e-14 / 2e-5
-    (`Float64` / `Float32`), each converted to the element type. Their solve stops at the floor of
-    the residual (K16; for `ShallowNetAutodiff`, a level of up to 1.2e-5 in `Float64` that is not
-    round-off and whose cause is open, `KNOWN_ISSUES.md` K53), which lies above
+  - The ShallowNet families have their own default `f_abstol`: `ShallowNet` 6e-13 / 5e-4,
+    `ShallowNetReversible` 5e-13 / 2e-4, and `ShallowNetAutodiff` and
+    `ShallowNetAutodiffReversible` 1.2e-14 / 2e-5 (`Float64` / `Float32`), each converted to the
+    element type. Their solve stops at the floor of the residual (K16), which can lie above
     `GeometricIntegratorsBase`'s default `f_abstol = max(8, solversize)·eps(T)`: with that
-    default, every measured run of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiff`
-    ended `Stalled` or `InternalLineSearchFailed`, and `ShallowNetAutodiffReversible` ended
-    `Stalled` on the coupled oscillator in `Float32` (`KNOWN_ISSUES.md` K50, which leaves the
-    file). Each value is about an order of magnitude above the largest floor measured on the
-    oscillator over 2 and 10 steps and the coupled oscillator over 3 steps, at
-    `regularization_factor` 0 and 1e-5, and every run of these cases ends `Success` at it; the
-    new script `scripts/default_tolerance_floor.jl` repeats the measurement. The measurement uses
-    one ansatz, the ReLU³ activation with S = 4 neurons, R = 8 Gauss nodes and the step 0.1; other
-    activations and widths are not measured, and their floor can lie above the default. The
-    values bound the 2-norm of the residual, GeometricSolvers' default stopping norm.
-    `ShallowNetAutodiff` in `Float64` keeps `GeometricIntegratorsBase`'s default, so a run reports
-    the failed line search (`InternalLineSearchFailed`) of K53. A default above the K53 level
-    (1.2e-4 was tried) stops each solve before the level that the line search reaches: the run
-    ends `Success`, but the error of a long run grows. On the oscillator (q0 = 0.5, step 0.1,
-    `regularization_factor = 1e-5`), the error of q at the end with 1.2e-4 and with the framework
-    default is 8.65e-4 and 3.71e-5 after 200 steps, and 4.23e-3 and 2.46e-4 after 1000 steps
-    (Julia 1.13.5, `GeometricIntegratorsBase` 0.8.1, GeometricSolvers 0.1.9). Its `Float32`
-    default stays 6e-4: at 1000 steps the error is 4.61e-6, and 7.86e-6 with `f_abstol = 0`;
-    `KNOWN_ISSUES.md` K53 holds the full table. At any other element type, `Float16` included,
-    and for `DenseNet` and `VISE`, the default stays `GeometricIntegratorsBase`'s; a caller's
-    `f_abstol` wins. A `DenseNet` run with the default options does not converge: `MaxIters` in
-    `Float64`, `InternalLineSearchFailed` or `Stalled` in `Float32`, which `KNOWN_ISSUES.md` K52
-    records.
+    default, every measured run of `ShallowNet` and `ShallowNetReversible` ended `Stalled` or
+    `InternalLineSearchFailed`, and `ShallowNetAutodiffReversible` ended `Stalled` on the coupled
+    oscillator in `Float32` (`KNOWN_ISSUES.md` K50, which leaves the file). Each value lies above
+    the largest floor measured with the default seed on the oscillator over 2 and 10 steps and the
+    coupled oscillator over 3 steps, at `regularization_factor` 0 and 1e-5, and every run of these
+    cases ends `Success` at it; the new script `scripts/default_tolerance_floor.jl` repeats the
+    measurement. The measurement uses one ansatz, the ReLU³ activation with S = 4 neurons, R = 8
+    Gauss nodes and the step 0.1; other activations and widths are not measured, and their floor
+    can lie above the default. The values bound the 2-norm of the residual, GeometricSolvers'
+    default stopping norm. With the seed `OGA1dNormalized()` or on 4 nodes, the solve of
+    `ShallowNetAutodiff` can stop at a level of up to 1.2e-5 in `Float64`, above its default, and
+    such a run ends without `Success` (`KNOWN_ISSUES.md` K53). At any other element type, `Float16`
+    included, and for `DenseNet` and `VISE`, the default stays `GeometricIntegratorsBase`'s; a
+    caller's `f_abstol` wins. A `DenseNet` run with the default options does not converge:
+    `MaxIters` in `Float64`, `InternalLineSearchFailed` or `Stalled` in `Float32`, which
+    `KNOWN_ISSUES.md` K52 records.
   - The solver holds the cut of a caller's `SVDFactorization` in the real type of the iterate,
     because `GeometricSolvers.init` builds it: a `rtol = 1e-3` on a `Float32` problem is held as
     `1.0f-3`.
@@ -377,6 +385,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The cache of `DenseNet` has no field `X`.** `components!` copied a part of the unknowns into it
   on every call, in an order other than theirs, and nothing read it. The results of `DenseNet` do
   not change. This fixes K89.
+- **The constructor of each network integrator warns when the parameters of the ansatz outnumber
+  the conditions of the quadrature rule.** Per degree of freedom, `ShallowNet` and
+  `ShallowNetAutodiff` have `3S` parameters, the two reversible methods `2S`, and `DenseNet` those
+  of its network. A rule of `R` nodes gives `2R + 2` conditions, and `2R` for `ShallowNetAutodiff`
+  and `ShallowNetAutodiffReversible`, whose network does not move the ends. The warning names the
+  method and both counts, and each docstring gives its count. A count within the bound does not
+  imply that the solve converges. This fixes K81.
+- **`box_init_plain` draws its random numbers untyped and rounds the weights to the element type.**
+  One seed gives the same network at every precision, up to that rounding, so a `DenseNet` with the
+  seed `LSGD()` gives other numbers at an element type other than `Float64`. The `Float64` numbers
+  do not change. This fixes K88.
 
 ### Fixed
 
@@ -490,15 +509,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which was measured with 8 nodes.
 - **The example under "Getting started" of the documentation runs as written, and every step ends
   `Success`.** It loads `GeometricIntegrators`, which exports `integrate`, and uses ReLU³ with 4
-  neurons on 4 Gauss–Legendre nodes with the default solver options. Before, `integrate` was not in
-  scope, and with it in scope the `tanh` steps with 8 neurons did not converge. The page states that
-  a smooth activation can stop above the tolerance and that `sol.retcode` shows it. This fixes K80.
+  neurons on 5 Gauss–Legendre nodes, 12 parameters against 12 conditions, with the default solver
+  options. Before, `integrate` was not in scope, and with it in scope the `tanh` steps with 8
+  neurons did not converge. The page states that a smooth activation can stop above the tolerance
+  and that `sol.retcode` shows it. This fixes K80.
 - The docstring of `TemporalELM` states that with `:chebykan` and `r` features, all kept by the rank
   cut, the trial space is the polynomials of degree `r + 1`, so the step is that of the continuous
   Galerkin variational integrator of that degree, 7 for the default `r = 6`. This fixes K82.
 - The docstring of `ShallowNetAutodiff` gives its ansatz `(1 - t) q̄ + t q + t (1 - t) N(t)`, which
-  differs from the `N(t)` of `ShallowNet`, and its default seed `OGA1dNormalized()`. Before, it
-  called the ansatz identical to that of `ShallowNet`. This fixes K87.
+  differs from the `N(t)` of `ShallowNet`. Before, it called the ansatz identical to that of
+  `ShallowNet`. This fixes K87.
+- The docstrings of `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` say what `Success`
+  states: a stopping test of the solver held in each step. It states nothing on the accuracy of the
+  step, and does not identify which of several solutions the solve reached. For
+  `ShallowNetAutodiffReversible` with `regularization_factor = 0`, the second solution is a flat one,
+  where all inner weights are zero and the two amplitudes of each mirrored pair are equal, so the
+  step is that of the quadratic Galerkin method; a step whose neurons are all switched off is a
+  further solution, with the error of the linear step. This fixes K74.
+- The docstring of `ShallowNetAutodiffReversible` and the message of its constructor for an odd
+  number of neurons no longer say that a mirrored pair shares one output weight. Each neuron has its
+  own (K56, which stays open for the OGA pages).
+- The examples in the docstrings of `ShallowNet` and `DenseNet` have fewer parameters than
+  conditions: 4 neurons on 8 nodes, and a 3×3 network on 10 nodes.
+- The docstring of `OGA1d` and the OGA pages on the algorithms and the studies say that normalising
+  before selection steers the Newton solve into a different basin. They no longer call that basin
+  worse.
 - In `scripts/`, the docstring of `reference_solution` states order 16 for `Gauss(8)`, where it
   stated order 8 (K90), and the description of `:perturbed_pendulum` states that the term `A q q̇`
   is a total derivative, so only `A² q²/2` changes the equation of motion, and that `A q q̇` sets the
@@ -507,8 +542,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
   leave the file, because the code that they describe is fixed or removed. K7 and K21 keep only
   their open half: the unused penalty `λ` of `mae_loss`, and the two spellings in
-  `update_solution!`. K73 to K91 are new, from an audit of the seeds, the solver outcomes, the
-  documentation and the benchmark scripts.
+  `update_solution!`. K73 to K96 are new: K73 to K91 from an audit of the seeds, the solver
+  outcomes, the documentation and the benchmark scripts, K92 on the sign of the bias that
+  `box_init_plain` returns, K93 and K94 on two false comments, K95 on a loose accuracy bound of a
+  test, and K96 on a stale anchor in K48.
 
 ### Tests
 
@@ -667,8 +704,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `f_reltol`, `min_iterations` and `max_iterations` of `default_options` and of the solver of a
   `GeometricIntegrator` for the five network integrators and `VISE` in `Float64` and `Float32`
   and for `ShallowNet` in `Float16`, and that a caller's `f_abstol` reaches the solver of each
-  ShallowNet family. Its table holds `nothing` for `ShallowNetAutodiff` in `Float64`, where the
-  test checks the framework default. In
+  ShallowNet family. In
   `test/integration/step_outcome.jl`, the `ShallowNet` runs that assert `Success` pass no
   `f_abstol`, a new testset runs each ShallowNet family with the default options in `Float64` and
   `Float32` and asserts `Success` on both steps, and the capped `ShallowNet` runs pass
@@ -677,10 +713,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2-step run against the exact solution lies below
   `10 · n · A · ((3!)²/(6!·7!)·(ωh)⁷ + eps(T))`: the step error of the Galerkin variational
   integrator of degree 3, whose step map is the [3/3] Padé approximant of exp(iωh), plus a
-  rounding error of `eps(T)` per step. For `ShallowNetAutodiff` in `Float64`, the `Success`
-  assertion and the accuracy assertion are both `@test_broken` with K53. Its error on 2 steps is
-  3.8e-6 with either tolerance, so the accuracy assertion does not tell the two tolerances apart;
-  the `@test_broken` on `Success` fails as an Unexpected Pass under the old 1.2e-4 default.
+  rounding error of `eps(T)` per step.
+- **The refused Hermite option, the parameter count and the draws of `box_init_plain` are tested.**
+  `test/nvi/network_integrator_core.jl` asserts the `ArgumentError` for the five network integrators
+  with the default guess and with four guesses that give no trajectory, through
+  `GeometricIntegrator`, `integrate` and an ensemble, and the warning on each side of the bound and
+  at equality. `test/nvi/densenet.jl` asserts that the `Float32` and `Float16` draws are the rounded
+  `Float64` ones for 20 seeds. The accuracy guard of `ShallowNetAutodiff` in `Float64` takes the
+  bound 1e-8 in place of 1e-4.
 
 ## [0.6.1] — 2026-11-15
 

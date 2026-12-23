@@ -2,8 +2,8 @@
 # GeometricIntegratorsBase: the status of each step reaches the solution's `retcode` and `stats`,
 # `on_failure` reaches the run, the stage values of each copied step are recorded before a
 # caller's callback sees that step, a run of each ShallowNet family with the default options
-# converges to the exact solution within the step error (`ShallowNetAutodiff` in `Float64` does
-# not, K53), and `FreeKnotSpline` integrates without a solver.
+# converges to the exact solution within the step error, and `FreeKnotSpline` integrates without a
+# solver.
 
 using Test
 using NonlinearIntegrators
@@ -178,9 +178,7 @@ function step_error_bound(::Type{T}, n, h, ω, A) where {T}
 end
 
 # Each ShallowNet family runs both steps with its default options, converges, and ends at the
-# exact solution within `step_error_bound`. `ShallowNetAutodiff` in `Float64` keeps
-# GeometricIntegratorsBase's default `f_abstol`, which lies below the level where its solve stops
-# (K53): its run reports the failed line search, and its error lies above the bound.
+# exact solution within `step_error_bound`.
 @testset "$(row.name): a run with the default options ($T)" for row in NETWORK_INTEGRATORS[1:4],
     T in TEST_TYPES
 
@@ -190,13 +188,8 @@ end
 
     sol, _ = integrate(ho_problem(T), row.make(T); regularization_factor = T(1e-5))
     err = abs(Float64(collect(sol.q[:, 1])[end]) - qref)
-    if row.name == "ShallowNetAutodiff" && T == Float64
-        @test_broken sol.retcode == ReturnCode.Success  # issue #158, KNOWN_ISSUES.md K53
-        @test_broken err < bound  # issue #158, KNOWN_ISSUES.md K53
-    else
-        @test sol.retcode == ReturnCode.Success
-        @test err < bound
-    end
+    @test sol.retcode == ReturnCode.Success
+    @test err < bound
     @test sol.stats.naccept == 2
 end
 
