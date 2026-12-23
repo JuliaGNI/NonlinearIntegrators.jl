@@ -116,8 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   core and convergence studies that end `:unconverged` are expected as such too, each citing its
   entry in `KNOWN_ISSUES.md`: `ShallowNet` with the ReLU³ basis of `S = 6` on the convergence
   ladder (K65); `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on
-  `GaussLegendreQuadrature(8)`, on the convergence ladder and the core Morse row (K66); `VISE`
-  with the single-cosine ansatz, on the convergence row of the Morse oscillator at `h = 2` and
+  `GaussLegendreQuadrature(8)`, on 10 rows of the convergence ladder and the core Morse row (K66);
+  `VISE` with the single-cosine ansatz, on the convergence row of the Morse oscillator at `h = 2` and
   the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
   `ShallowNetAutodiffReversible` with the ReLU³ basis (K68); and the core double-pendulum rows
   of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³
@@ -129,11 +129,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rows whose inner solves end above their tolerance are expected `:unconverged` (K97): the
   convergence rows on the perturbed pendulum at `h` = 0.25, 0.5 and 2 and on the Morse oscillator
   at `h` = 0.25 and 0.5, the core rows on these two problems, and the structure row on the
-  perturbed pendulum. Round-off decides the status of three convergence rows: the perturbed
-  pendulum at `h = 1`, the Morse oscillator at `h = 0.125` and the harmonic oscillator at
-  `h = 0.25`. They are expected `:ok_or_unconverged` (K97), which `ode_unexpected` and the summary
-  tables accept for `:ok` and `:unconverged` and for no other status. Every other
-  `FreeKnotSpline(2)` row of the three studies is expected `:ok`.
+  perturbed pendulum. Apart from the three rows named next, every other `FreeKnotSpline(2)` row of
+  the three studies is expected `:ok`. Round-off decides the status of six rows: the convergence rows of
+  `FreeKnotSpline(2)` on the perturbed pendulum at `h = 1`, on the Morse oscillator at `h = 0.125`
+  and on the harmonic oscillator at `h = 0.25` (K97), and the rows of
+  `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Kepler's problem in the core
+  study with `e = 0.9`, in the convergence study with `e = 0.7` at `h = 0.025` and in the structure
+  study with `e = 0.7` (K66). They are expected `:ok_or_unconverged`, which `ode_unexpected` and the
+  summary tables accept for `:ok` and `:unconverged` and for no other status. The self-checks run
+  the three studies on a few problems and test the marks of the three rows on Kepler's problem.
   Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
   studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
   pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step
@@ -517,6 +521,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- **The API reference is on four pages of its own**: the network integrators, the other integrators,
+  the greedy algorithm and plotting. Before, all docstrings were on the home page, which reached
+  Documenter's size limit of 200 KiB. A link from outside to a docstring on the home page, such as
+  `/dev/#NonlinearIntegrators.OGA`, no longer reaches its target; the docstring is at
+  `/dev/api/greedy_algorithm/#NonlinearIntegrators.OGA`. This fixes K22.
 - The docstring of `ShallowNetAutodiffReversible` states that the ReLU³ activation needs a
   quadrature of at least 8 Gauss–Legendre nodes. With 4 nodes the step solve stops at a residual
   that falls with the step, the error of the quadrature, above the default `f_abstol` of 1.2e-14,

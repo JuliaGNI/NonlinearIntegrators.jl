@@ -608,7 +608,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, sweep of the harness
 
-### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 11 of the 28 rows of the convergence ladder and the core row on the Morse oscillator unconverged.
+### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 10 of the 28 rows of the convergence ladder and the core row on the Morse oscillator unconverged, and round-off decides the status of three rows on Kepler's problem.
 
 - location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
 - evidence: the rows `conv-<problem>-snadrev-relu3-h<h>`:
@@ -618,14 +618,31 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   (0.20). Perturbed pendulum: 5 `MaxIters` (3.5e-2). Morse oscillator: 0.5
   `InternalLineSearchFailed` (5.3e-2), 1 `MaxIters` (0.93), 2 `InternalLineSearchFailed` (2.6).
   Hénon–Heiles: 1 `InternalLineSearchFailed` (6.4e-3), 2 `MaxIters` (2.9e-2), 5
-  `InternalLineSearchFailed` (0.22). Kepler: 0.025 `Stalled` (4.8e-13), 0.2
-  `InternalLineSearchFailed` (0.35), 0.4 `MaxIters` (1.75). The other 17 rows end every step
-  `Success`. The core row `core-morse_oscillator-snadrev-relu3-s4` of
+  `InternalLineSearchFailed` (0.22). Kepler: 0.2 `InternalLineSearchFailed` (0.35), 0.4 `MaxIters`
+  (1.75). The row on Kepler's problem at 0.025 is in the table below, and the other 17 rows end
+  every step `Success`. The core row `core-morse_oscillator-snadrev-relu3-s4` of
   `scripts/ode_benchmark.jl` `function run_study_core(`, the same method and options over
   `T = 20` at `h = 0.25`, ends `MaxIters` (1.8e-2); the ladder's row at `h = 0.25` over `T = 10`
   ends `Success`. The number of failed steps per row and the cause are not determined. The
-  benchmark marks the 12 rows `expected_status = :unconverged` with this ID. Measured with the
+  benchmark marks the 11 rows `expected_status = :unconverged` with this ID. Measured with the
   versions of K65.
+
+  Round-off decides the status of three rows on Kepler's problem: some solves stall at a residual
+  just above `f_abstol = 1.2e-14`. The table gives the result of a Mac and of the DGX Spark (Linux
+  aarch64, Cortex-X925, Julia 1.13.5) from the start of the benchmark, and the runs that end
+  `Success` out of 100 starts perturbed by a relative 1e-15 on the DGX Spark:
+
+  | row | Mac | DGX Spark | `Success` in 100 perturbed starts, DGX Spark |
+  |:--|:--|:--|:--|
+  | `core-kepler_e09-snadrev-relu3-s4` | `Success` | `Stalled`, 1 of 120 steps | 52 |
+  | `conv-kepler_e07-snadrev-relu3-h0p025` | `Stalled` | `Success` | 98 |
+  | `struct-kepler_e07-snadrev-relu3` | `Stalled`, 1 of 12 audited runs | `Success` | 97 |
+
+  The other perturbed starts end `Stalled`, at a residual of at most 3.3e-14. The benchmark expects
+  these three rows to end `:ok` or `:unconverged`. Three more rows with `e = 0.7` end without
+  `Success` in a few of the 100 perturbed starts, and stay expected `:ok`:
+  `core-kepler_e07-snadrev-relu3-s4` in 1, and `conv-kepler_e07-snadrev-relu3`, `h` = 0.05 in 4 and
+  `h` = 0.1 in 1.
 - kind: defect
 - found: #163, sweep of the harness
 
@@ -684,15 +701,6 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `src/nvi/shallownet_autodiff_reversible.jl` `z = zero(DT)`. Same type, two spellings; `zero(DT)`
   is the one that says where the type comes from.
 - kind: defect
-- found: 2026-08-14
-
-### K22 · `docs/src/index.md` renders past Documenter's `size_threshold_warn`
-
-- location: `docs/src/index.md`
-- evidence: (118 KiB against
-  100 KiB), warning on every build. Still well under the 200 KiB hard threshold. It wants
-  splitting into per-family pages, which is a docs reorganisation rather than a fix.
-- kind: docs
 - found: 2026-08-14
 
 ### K46 · `compare_float16_activations.jl` labels its strategy `DogLeg`, but it measures `Newton/Backtracking`.
@@ -948,6 +956,10 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 
   The other perturbed starts end `MaxIters`. The benchmark expects these three rows to end `:ok` or
   `:unconverged`, and the other rows of the first table to end `:unconverged`.
+
+  An accepted iterate can also have the status `NONFINITE`: `dense_newton` with `tol = 1e-3` from 0
+  on `x > 0.5 ? NaN : x - 1` returns `[0.0]` with that code. In a step, that code would end the run
+  before the step is stored. No integration that reaches this case is known.
 - kind: defect
 - found: 2026-12-23
 
