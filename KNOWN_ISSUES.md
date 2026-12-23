@@ -871,18 +871,6 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 
 ## Seeds, solver outcomes and benchmark scripts
 
-### K79 · A run of `FreeKnotSpline` that completes reports `Success`, also where an inner solve ends with another return code.
-
-- location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
-- evidence: `integrate_step!` returns `nothing`, so `sol.stats` holds 0 iterations and no failure.
-  `dense_newton` accepts a residual up to 10 000 times its tolerance after a return code other than
-  `SUCCESS` and returns `nothing` above that level. In `descend_knots`, a trial solve returning
-  `nothing` halves the step `s` and can retain the previous accepted state, whereas a `nothing`
-  from the cubic, initial reduced-action, or final full-system solve makes the caller throw. The
-  worst status of the inner solves as return value closes it.
-- kind: defect
-- found: 2026-12-21, audit
-
 ### K92 · The bias of the box initialisation has the wrong sign for a `Dense` layer.
 
 - location: `src/nvi/utilities.jl` `b[i] = k * dot(p, n)`
@@ -922,6 +910,42 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 - evidence: the guard run ends with an error of 2.2e-16 (Julia 1.13.5), so a loss of accuracy of
   many orders passes it. The other three ShallowNet families have the bound 1e-8 in `Float64`.
 - kind: missing test
+- found: 2026-12-23
+
+### K97 · Inner solves of `FreeKnotSpline` end above their tolerance at round-off level, so a run with a small error ends without `Success`.
+
+- location: `src/free_knot/free_knot_spline.jl` `local tol = 16 * eps(T)`
+- evidence: the tolerance of a step is `16 eps (1 + |q̄|∞ + |p̄|∞)` in the max norm. Some inner solves
+  cycle at 1 to 46 times that value and end `MAXITERS`, or end `STALLED`. `dense_newton` accepts
+  their iterate up to 10⁴ times the tolerance, and the step reports the worst status. The rows of
+  `FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))` over `T = 10` in
+  `scripts/ode_benchmark.jl` that end so, with Julia 1.13.5 and `GeometricIntegratorsBase` 0.8.4:
+
+  | row | return code | failed | largest residual |
+  |:--|:--|:--|:--|
+  | `core-perturbed_pendulum-freeknot-s2` | `MaxIters` | 2 of 20 steps | 1.0e-13 |
+  | `core-morse_oscillator-freeknot-s2` | `MaxIters` | 4 of 40 steps | 9.8e-14 |
+  | `struct-perturbed_pendulum-freeknot` | `MaxIters` | 2 of 8 audited runs | 1.1e-13 |
+  | `conv-perturbed_pendulum-freeknot`, `h` = 0.25, 0.5, 1, 2 | `MaxIters` | 7 of 40, 2 of 20, 1 of 10, 1 of 5 steps | at most 2.3e-13 |
+  | `conv-morse_oscillator-freeknot`, `h` = 0.125, 0.25 | `MaxIters` | 4 of 80, 4 of 40 steps | at most 1.82e-13 |
+  | `conv-morse_oscillator-freeknot`, `h` = 0.5 | `Stalled` | 1 of 20 steps | 1.5e-13 |
+
+  The row `conv-perturbed_pendulum-freeknot-h0p25` ends `MaxIters` with an error of 9.9e-14. The
+  code of such a solve depends on round-off and can differ between machines: on Linux aarch64 the
+  first row also ends `MaxIters` with 2 of 20 failed steps, at a residual of 1.0e-12 and an error of
+  5.7e-12. The benchmark expects these rows to end `:unconverged`.
+- kind: defect
+- found: 2026-12-23
+
+### K98 · The testset "a collapsed step drops a knot" fails on Linux aarch64, because the full Newton solve does not converge.
+
+- location: `test/free_knot/free_knot_spline_unit.jl` `@testset "a collapsed step drops a knot" begin`
+- evidence: the harmonic oscillator from `q = 0.5`, `p = 0` with `h = 0.5` and
+  `FreeKnotSpline(4; descent_iterations = 0)` raises "FreeKnotSpline: the full Newton solve did not
+  converge at t = 0.0." in place of dropping a knot. The testset fails the same way on `51f9768`
+  (Julia 1.13.5, `GeometricSolvers` 0.1.10, Cortex-X925). Without the descent, stage 4 starts far
+  from its solution, so its path can depend on round-off.
+- kind: defect
 - found: 2026-12-23
 
 ## Entries about the form of this file

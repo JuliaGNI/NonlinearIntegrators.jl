@@ -67,6 +67,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DenseNet`: on one step of 0.5 of the same pendulum, `ShallowNet` ended `Stalled` at `q = 0`, and
   `ShallowNetAutodiffReversible` ended `Success` with an error of 2.9e-4. Pass both options. This
   fixes K75.
+- **A step of `FreeKnotSpline` returns the status of its worst inner solve.** A run can end with
+  another return code than `Success`, and throws under `on_failure = :error`, where an inner Newton
+  solve is accepted above its tolerance. Before, every run that raised no error ended `Success`
+  with 0 iterations and the residual 0. A code that ends a run is worse than any other failure, a
+  failure is worse than `SUCCESS`, and within each the larger residual is worse. The iterations are
+  the sum over the inner solves, those of an attempt whose knot is dropped included. The states of
+  a step do not change. A GeometricSolvers method as `solver` raises an `ArgumentError` at the
+  construction, in place of an `ErrorException` at the first step. The outcome states neither the
+  accuracy of a step nor that its knots are a minimum: some runs with an error at round-off level
+  end `MaxIters` (`KNOWN_ISSUES.md` K97). This fixes K79.
 
 ### Added
 
@@ -115,8 +125,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and the SVD cut `eps(T)^(2/3)`.
   The expected statuses of the `FreeKnotSpline(2)` convergence rows follow a re-run after #166
   with the same versions: the row on the Morse oscillator at `h = 2` raises on its first step and
-  is expected `:failed` (K62) with the error text "the reduced action has no minimum in z", and
-  the other `FreeKnotSpline(2)` convergence rows are expected `:ok`.
+  is expected `:failed` (K62) with the error text "the reduced action has no minimum in z". The
+  rows whose inner solves end above their tolerance are expected `:unconverged` (K97): the
+  convergence rows on the perturbed pendulum at `h` = 0.25, 0.5, 1 and 2 and on the Morse
+  oscillator at `h` = 0.125, 0.25 and 0.5, the core rows on these two problems, and the structure
+  row on the perturbed pendulum. Every other `FreeKnotSpline(2)` row of the three studies is
+  expected `:ok`.
   Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
   studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
   pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step
@@ -131,10 +145,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each record of `run_ode_case` and `run_control_case` holds `retcode`, the failed solves
     `n_failed` of the planned `n_solves`, the largest absolute residual norm `max_residual` and
     `refinement_diff`, and the summary tables print them (K77). A run without solver statistics,
-    which is one that threw, one of `FreeKnotSpline` or one of RK4, holds `-1` and `NaN` and
-    prints "—". The predictor records its own `VPRKGauss(1)` run, and its row ends `:unconverged`
-    where a solve of that run fails. The performance table prints the failed steps and the
-    residual too.
+    which is one that threw or one of RK4, holds `-1` and `NaN` and prints "—". The predictor
+    records its own `VPRKGauss(1)` run, and its row ends `:unconverged` where a solve of that run
+    fails. The performance table prints the failed steps and the residual too.
   - A structure row with an unconverged solve ends `:unconverged` in place of `:ok`, and its
     table prints the first unconverged return code and the largest residual (K78). The study
     states which rows it expects to end so. `run_study_structure` takes `problems_subset` and
@@ -377,11 +390,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The solver holds the cut of a caller's `SVDFactorization` in the real type of the iterate,
     because `GeometricSolvers.init` builds it: a `rtol = 1e-3` on a `Float32` problem is held as
     `1.0f-3`.
-  - `FreeKnotSpline` holds the solver `nothing`, its default, and its step returns no status.
-    `GeometricIntegratorsBase` 0.8 refuses `solver = nothing` for any other method whose cache
-    has an `nlsolution`, so `FreeKnotSpline` has its own `initsolver` for it. A GeometricSolvers
-    method passed as its `solver` raises `GeometricIntegratorsBase`'s `ErrorException` at the
-    first step.
+  - `FreeKnotSpline` holds the solver `nothing`, its default. `GeometricIntegratorsBase` 0.8
+    refuses `solver = nothing` for any other method whose cache has an `nlsolution`, so
+    `FreeKnotSpline` has its own `initsolver` for it.
 - **The cache of `DenseNet` has no field `X`.** `components!` copied a part of the unknowns into it
   on every call, in an order other than theirs, and nothing read it. The results of `DenseNet` do
   not change. This fixes K89.
@@ -693,8 +704,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of each step, a capped `VISE` run under `on_failure = :warn` and `:error`, that `record`,
   `on_failure` and a caller's `callback` reach the run, that the callback sees the entry of its
   step recorded, that each entry holds the values of its own step, and a `FreeKnotSpline` run
-  without a solver; `test/free_knot/free_knot_spline_unit.jl` checks the `retcode` of its
-  sixteen-step run. The `Float16` end-to-end test of
+  without a solver; `test/free_knot/free_knot_spline_unit.jl` checks the outcome of
+  `FreeKnotSpline`: the status that `worst_status` selects, a converged and a capped step, and a
+  step that drops a knot. The `Float16` end-to-end test of
   `test/nvi/network_integrators_unit.jl` asserts that its run throws nothing and writes a
   `retcode`, in place of accepting a `SingularException` or an exception of the solver, and
   `SOLVER_GAVE_UP` leaves the test helpers. The assertions on a caller's cut read it in the real
