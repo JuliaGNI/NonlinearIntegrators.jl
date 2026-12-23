@@ -205,7 +205,8 @@ end
     sol = integrate(int)
     @test sol.retcode == ReturnCode.Success
     @test sol.stats.naccept == 2
-    @test sol.stats.nnonliniter == 0
+    # the step returns the status of its own inner solves
+    @test sol.stats.nnonliniter > 0
     # the bound of `free_knot/free_knot_spline_unit.jl` on this problem, between the cubic step
     # (5.8e-10) and the free-knot step (1e-13)
     qend = collect(sol.q[:, 1])[end]

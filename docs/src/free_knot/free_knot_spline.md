@@ -122,8 +122,12 @@ The rate between ``h = 1`` and ``0.5`` is 6.3. The error at ``h = 0.25`` is at r
 
 - **Cost.** Each step runs nested ForwardDiff and allocates. It is a research method, much slower
   than the network integrators.
-- **No framework solver.** The step runs its own Newton solves, so a `solver` keyword passed to
-  `GeometricIntegrator` has no effect.
+- **No framework solver.** The step runs its own Newton solves, so `GeometricIntegrator` refuses a
+  GeometricSolvers method as `solver` with an `ArgumentError`.
+- **The outcome of a run is that of the inner solves.** Each step reports the status of its worst
+  inner solve. A run can therefore end without `Success` where a solve stops at round-off level
+  above its tolerance. The outcome states neither the accuracy of the step nor that its knots are
+  a minimum.
 - **Long steps.** Where the potential grows without bound, the action with fixed endpoints is
   unbounded below, and a long step finds no minimum in stage 2: it raises an error. The Morse
   oscillator with ``S = 2`` does so at ``h = 2``.

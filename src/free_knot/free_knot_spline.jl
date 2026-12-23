@@ -112,13 +112,24 @@ guess `v̄` only. It does not evaluate `ϑ`, `f` or `ω`, so nothing checks them
   - `descent_iterations`: the cap on stage 3.
   - `newton_iterations`: the cap on each Newton solve of stages 1, 2 and 4.
 
+# The outcome of a step
+
+A step returns the `GeometricSolvers.SolverStatus` of its worst inner solve, with the iterations
+of all of them. A code that ends a run is worse than any other failure, a failure is worse than
+`SUCCESS`, and within each the larger residual is worse. Each Newton solve of stages 1, 2 and 4
+that returns an iterate counts, also in an attempt whose knot is then dropped. So a run ends with
+another return code than `Success`, and throws under `on_failure = :error`, where an inner solve
+was accepted above its tolerance without passing another stopping test.
+
+The outcome states whether the inner solves met their stopping test. It states neither the accuracy
+of the step nor that its knots are a minimum of the reduced action.
+
 # Note
 
 This is a research method. Each step allocates and runs nested ForwardDiff, so it is much slower
 than the network integrators. The integrator does not use the framework's nonlinear solver: its
 solver is `nothing`, and a GeometricSolvers method passed as the `solver` keyword of
-`GeometricIntegrator` makes GeometricIntegratorsBase raise an `ErrorException` at the first step,
-because the step returns no status.
+`GeometricIntegrator` raises an `ArgumentError` at the construction.
 """
 struct FreeKnotSpline{QT} <: LODEMethod
     S::Int
@@ -157,10 +168,17 @@ GeometricIntegratorsBase.nlsolution(cache::FreeKnotSplineCache) = cache.x
 
 # The step solves with its own `dense_newton`, so the integrator holds no solver. Its cache has an
 # `nlsolution`, the unknowns of the last step, for which GeometricIntegratorsBase refuses
-# `solver = nothing` on any other method.
+# `solver = nothing` on any other method. A solver passed by the caller would never run, so it is
+# refused.
 function GeometricIntegratorsBase.initsolver(
         ::Nothing, ::FreeKnotSpline, ::CacheDict, p; options...)
     nothing
+end
+
+function GeometricIntegratorsBase.initsolver(
+        ::GeometricSolvers.NonlinearMethod, ::FreeKnotSpline, ::CacheDict, p; options...)
+    throw(ArgumentError("FreeKnotSpline runs its own Newton solves and takes no solver; " *
+                        "leave out the `solver` keyword."))
 end
 
 function GeometricIntegratorsBase.Cache{ST}(
@@ -261,7 +279,7 @@ function spline_theta(z, φ, S, D, q̄, Q)
 end
 
 """
-    dense_newton(F, x, tol, iterations)
+    dense_newton(F, x, tol, iterations, statuses = GeometricSolvers.SolverStatus[])
 
 Newton on the square system `F = 0` from `x`, by `GeometricSolvers.Newton` with the truncated
 SVD, so that a rank-deficient Jacobian takes the minimum-norm step. The solve succeeds when
@@ -270,9 +288,10 @@ which can end it above `tol` once the iterate stops moving. Otherwise it ends af
 steps, or at an earlier stop such as a stall, on the iterate of the smallest `|F|₂` that it met.
 The iterate of the solve is returned when the solve succeeds, or when its `|F|∞` is at most
 `10⁴ tol`, the round-off floor of a step; `nothing` otherwise. A NaN or negative `tol` returns
-`nothing`, and a negative `iterations` acts as `0`.
+`nothing`, and a negative `iterations` acts as `0`. A solve that returns its iterate appends its
+`GeometricSolvers.SolverStatus` to `statuses`.
 """
-function dense_newton(F, x, tol, iterations)
+function dense_newton(F, x, tol, iterations, statuses = GeometricSolvers.SolverStatus[])
     tol ≥ 0 || return nothing
     problem = GeometricSolvers.NonlinearProblem((r, y, p) -> copyto!(r, F(y)))
     method = GeometricSolvers.Newton(;
@@ -280,8 +299,28 @@ function dense_newton(F, x, tol, iterations)
     options = GeometricSolvers.Options(eltype(x); f_abstol = tol, f_reltol = 0,
         norm = GeometricSolvers.MaxNorm(), max_iterations = max(iterations, 0))
     y, status = GeometricSolvers.solve(problem, copy(x), method, nothing; options)
-    status.code === GeometricSolvers.SUCCESS || maximum(abs, F(y)) ≤ 10_000 * tol ? y :
-    nothing
+    status.code === GeometricSolvers.SUCCESS || maximum(abs, F(y)) ≤ 10_000 * tol ||
+        return nothing
+    push!(statuses, status)
+    y
+end
+
+"""
+    worst_status(T, statuses)
+
+The status of a step from the `statuses` of its inner solves, as a
+`GeometricSolvers.SolverStatus{T}`. It is that of the worst solve, with the iterations of all of
+them. A code that ends a run (`SINGULAR` or `NONFINITE`) is worse than any other failure, a
+failure is worse than `SUCCESS`, and within each the larger residual is worse.
+"""
+function worst_status(::Type{T}, statuses) where {T}
+    worst = argmax(statuses) do s
+        (GeometricIntegratorsBase.isfatal(s), s.code !== GeometricSolvers.SUCCESS, s.fnorm)
+    end
+    fields = map(fieldnames(typeof(worst))) do name
+        name === :iterations ? sum(s -> s.iterations, statuses) : getfield(worst, name)
+    end
+    GeometricSolvers.SolverStatus{T}(fields...)
 end
 
 """
@@ -305,7 +344,7 @@ function reduced_derivatives(A, z, φ)
 end
 
 """
-    descend_knots(A, z, φ, iterations, newton_iterations, tol)
+    descend_knots(A, z, φ, iterations, newton_iterations, tol, statuses)
 
 Minimise `f(φ) = min_z A(z, φ)` by Newton on `φ` with the reduced Hessian, made positive by the
 absolute value of its eigenvalues, and a step cap of 1, for at most `iterations` steps. The inner
@@ -319,11 +358,13 @@ A trial step is accepted on either of two tests:
   - **The reduced gradient halves**, where the reduced Hessian is positive definite. The gradient
     comes from automatic differentiation and resolves the minimum where `f` does not.
 
-The descent ends when neither test accepts a step of any length.
+The descent ends when neither test accepts a step of any length. Each inner solve that returns an
+iterate appends its status to `statuses`, also where its trial step is then refused.
 """
-function descend_knots(A, z, φ, iterations, newton_iterations, tol)
+function descend_knots(A, z, φ, iterations, newton_iterations, tol, statuses)
     inner(z, φ) = dense_newton(
-        y -> ForwardDiff.gradient!(similar(y), w -> A(w, φ), y), z, tol, newton_iterations)
+        y -> ForwardDiff.gradient!(similar(y), w -> A(w, φ), y), z, tol, newton_iterations,
+        statuses)
     z = inner(z, φ)
     z === nothing && return nothing
     fφ = A(z, φ)
@@ -399,14 +440,15 @@ Jacobian is formed only where a knot is degenerate.
 undetermined(F, x, S, D) = degenerate(x, S, D) && singular(ForwardDiff.jacobian(F, x))
 
 """
-    knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+    knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m, statuses)
 
 Stages 2 to 4 of a step with `S` knots, from the cubic step `cubic`. Returns the unknowns
 `x = (vec(a), vec(c), τ, p̃)` of the full system, or `nothing` where the full system does not
 determine a knot of `x` ([`undetermined`](@ref)): a knot that has reached an end of the step,
-merged with its neighbour or left the step, or that carries no truncated cubic.
+merged with its neighbour or left the step, or that carries no truncated cubic. The inner solves
+append their statuses to `statuses`.
 """
-function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m, statuses)
     T = eltype(q̄)
     Q = spline_q(cubic[1:(4D)], 0, D, one(T))
     p̃ = cubic[(4D + 1):end]
@@ -419,14 +461,15 @@ function knot_step(S, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
               spline_action(spline_theta(z, φ, S, D, q̄, Q), S, D, ξ, β, l, t̄, h, params)
     z₀ = vcat(cubic[2:4:(4D)], cubic[3:4:(4D)], zeros(T, S * D))
     descent = descend_knots(
-        A, z₀, zeros(T, S), m.descent_iterations, m.newton_iterations, tol)
+        A, z₀, zeros(T, S), m.descent_iterations, m.newton_iterations, tol, statuses)
     descent === nothing &&
         error("FreeKnotSpline: the reduced action has no minimum in z at t = $t̄.")
     z, φ = descent
 
     # 4. Newton on the full system
     F(x) = spline_residual(x, S, D, ξ, β, l, t̄, h, params, q̄, p̄)
-    x = dense_newton(F, vcat(spline_theta(z, φ, S, D, q̄, Q), p̃), tol, m.newton_iterations)
+    x = dense_newton(
+        F, vcat(spline_theta(z, φ, S, D, q̄, Q), p̃), tol, m.newton_iterations, statuses)
     x === nothing &&
         error("FreeKnotSpline: the full Newton solve did not converge at t = $t̄.")
     undetermined(F, x, S, D) ? nothing : x
@@ -458,30 +501,32 @@ function GeometricIntegratorsBase.integrate_step!(
     local β = T.(QuadratureRules.weights(m.quadrature))
     local l = equations(int).l
     local tol = 16 * eps(T) * (1 + maximum(abs, q̄) + maximum(abs, p̄))
+    # the statuses of the inner solves of the step, those of an attempt that drops a knot included
+    local statuses = GeometricSolvers.SolverStatus[]
 
     # 1. the cubic step, from the velocity guess of the problem
     v̄ = zeros(T, D)
     GeometricBase.initialguess(problem(int)).v(v̄, t̄, sol.q, sol.p, params)
     cubic = dense_newton(x -> spline_residual(x, 0, D, ξ, β, l, t̄, h, params, q̄, p̄),
         vcat(vec(permutedims(hcat(q̄, h .* v̄, zeros(T, D, 2)))), p̄), tol,
-        m.newton_iterations)
+        m.newton_iterations, statuses)
     cubic === nothing && error("FreeKnotSpline: the cubic step did not converge at t = $t̄.")
 
     # 2. to 4. with S knots, and with one knot fewer each time the step does not determine a
     # knot, down to the cubic step
     s = S
-    x = knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+    x = knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m, statuses)
     while x === nothing
         @warn "FreeKnotSpline: at t = $t̄ the $s-knot step does not determine a knot: a " *
               "knot is degenerate and the full system singular to working precision; it is " *
               "solved again with $(s - 1) knots."
         s -= 1
-        x = s == 0 ? cubic : knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m)
+        x = s == 0 ? cubic :
+            knot_step(s, D, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, m, statuses)
     end
 
     copyto!(nlsolution(int), pad_knots(x, s, S, D))
     sol.q .= reshape(spline_q(x[1:(end - D)], s, D, one(T)), size(sol.q))
     sol.p .= reshape(x[(end - D + 1):end], size(sol.p))
-    # no solver, so no status: GeometricIntegratorsBase reads `nothing` as none
-    return nothing
+    return worst_status(T, statuses)
 end

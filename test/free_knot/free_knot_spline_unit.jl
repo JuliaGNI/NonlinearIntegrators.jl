@@ -17,6 +17,8 @@ using GeometricProblems: MorseOscillator, PerturbedPendulum
 using LinearAlgebra: Diagonal
 using Logging
 using QuadratureRules
+# the package's own binding: GeometricSolvers is a dependency of the package, not of the tests
+import NonlinearIntegrators: GeometricSolvers
 
 # `test/helpers/testsetup.jl`, which the files before this one in a run include, disables every
 # log level up to `Warn` for the whole process. The warnings that this file asserts, and their
@@ -36,6 +38,20 @@ function cubic_step(l, q̄, p̄, t̄, h, params, quadrature)
     tol = 16 * eps() * (1 + abs(q̄[1]) + abs(p̄[1]))
     x = NonlinearIntegrators.dense_newton(F, [q̄[1], h * p̄[1], 0.0, 0.0, p̄[1]], tol, 50)
     NonlinearIntegrators.spline_q(x[1:4], 0, 1, 1.0), x[5:5]
+end
+
+# The statuses of the inner solves of stages 2 to 4 with the knots of `method`, for one degree of
+# freedom, from the cubic step of the same state as in `cubic_step`.
+function attempt_statuses(l, q̄, p̄, t̄, h, params, method)
+    quadrature = method.quadrature
+    ξ, β = QuadratureRules.nodes(quadrature), QuadratureRules.weights(quadrature)
+    F(x) = NonlinearIntegrators.spline_residual(x, 0, 1, ξ, β, l, t̄, h, params, q̄, p̄)
+    tol = 16 * eps() * (1 + abs(q̄[1]) + abs(p̄[1]))
+    cubic = NonlinearIntegrators.dense_newton(F, [q̄[1], h * p̄[1], 0.0, 0.0, p̄[1]], tol, 50)
+    statuses = GeometricSolvers.SolverStatus[]
+    NonlinearIntegrators.knot_step(
+        method.S, 1, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, method, statuses)
+    statuses
 end
 
 # RK4 with `n` steps on q̇ = ∂H/∂p, ṗ = -∂H/∂q of a one-dimensional problem, from (q, p) over T.
@@ -136,6 +152,110 @@ end
         x₀ = [0.5]
         @test isapprox(newton(x -> x .^ 2 .- 1, x₀, 1e-12, 50), [1.0]; atol = 8eps())
         @test x₀ == [0.5]
+
+        # The status of a solve is recorded when its iterate is returned, also above `tol`, and not
+        # when it returns `nothing`.
+        statuses = GeometricSolvers.SolverStatus[]
+        newton(x -> x .- 1, [0.0], 1e-12, 5, statuses)
+        newton(x -> x .^ 2 .+ 1, [0.5], 1.5e-4, 8, statuses)
+        newton(x -> x .^ 2 .+ 1, [0.5], 1.5e-5, 8, statuses)
+        newton(x -> x .- 1, [0.0], NaN, 5, statuses)
+        @test [s.code for s in statuses] ==
+              [GeometricSolvers.SUCCESS, GeometricSolvers.MAXITERS]
+        # the residual is that of the returned iterate, the best one
+        @test isapprox(statuses[2].fnorm, residuals[6]; rtol = 8eps())
+    end
+
+    @testset "worst_status" begin
+        worst_status = NonlinearIntegrators.worst_status
+        (; SUCCESS, STALLED, MAXITERS, SINGULAR, NONFINITE) = GeometricSolvers
+        function status(code, iterations, fnorm; T = Float64)
+            GeometricSolvers.SolverStatus{T}(
+                code, Int32(iterations), T(fnorm), T(0.5), Int32(0), false)
+        end
+        for order in (identity, reverse)
+            function worst(list...)
+                s = worst_status(Float64, order([list...]))
+                (s.code, Int(s.iterations), s.fnorm)
+            end
+            # a code that ends a run, then any other failure, then success, whatever the residuals
+            @test worst(status(SINGULAR, 2, 1e-9), status(MAXITERS, 3, 1e-3)) ==
+                  (SINGULAR, 5, 1e-9)
+            @test worst(status(NONFINITE, 2, 1e-9), status(STALLED, 3, 1e-3)) ==
+                  (NONFINITE, 5, 1e-9)
+            @test worst(status(STALLED, 2, 1e-9), status(SUCCESS, 3, 1e-3)) ==
+                  (STALLED, 5, 1e-9)
+            # within each, the larger residual
+            @test worst(status(SINGULAR, 1, 1e-9), status(NONFINITE, 2, 1e-8)) ==
+                  (NONFINITE, 3, 1e-8)
+            @test worst(status(STALLED, 1, 1e-9), status(MAXITERS, 2, 1e-8),
+                status(STALLED, 4, 1e-10)) == (MAXITERS, 7, 1e-8)
+            @test worst(status(SUCCESS, 1, 1e-15), status(SUCCESS, 2, 1e-16)) ==
+                  (SUCCESS, 3, 1e-15)
+        end
+        # the element type is the one asked for, and the other fields are those of the worst solve
+        s = worst_status(Float32, [status(STALLED, 2, 0.25)])
+        @test s isa GeometricSolvers.SolverStatus{Float32}
+        @test (s.code, s.iterations, s.fnorm, s.stepnorm) == (STALLED, 2, 0.25f0, 0.5f0)
+    end
+
+    # One step of the pendulum L = v²/2 + cos(q)/2 from q = 0.5, p = 0.3.
+    @testset "the outcome of a step" begin
+        ϑ(p, t, q, v, params) = (p .= v)
+        f(f, t, q, v, params) = (f .= -params.k .* sin.(q))
+        ω(ω, t, q, v, params) = (ω .= 0)
+        l(t, q, v, params) = v[1]^2 / 2 + params.k * cos(q[1])
+        v̄(v, t, q, p, params) = (v .= p)
+        prob = LODEProblem(ϑ, f, ω, l, (0.0, 0.5), 0.5, [0.5], [0.3];
+            v̄ = v̄, parameters = (k = 0.5,))
+
+        # every inner solve converges, and the iterations are those of all of them: the worst one
+        # starts at its solution and takes none
+        sol = @test_logs min_level=Logging.Warn integrate(prob, FreeKnotSpline(2))
+        @test sol.retcode == ReturnCode.Success
+        @test sol.stats.nnonlinconvfail == 0
+        @test sol.stats.nnonliniter > 0
+        @test 0 < sol.stats.maxfnorm
+
+        # without a descent, stage 2 and stage 4 have one solve each
+        @test length(attempt_statuses(l, [0.5], [0.3], 0.0, 0.5, (k = 0.5,),
+            FreeKnotSpline(1; descent_iterations = 0))) == 2
+
+        # The cap of two iterations ends the first inner solve, the cubic step, at 1.5e-14, above
+        # its tolerance 16 eps (1 + 0.5 + 0.3) = 6.4e-15 and below the floor of 10⁴ times it. The
+        # later solves converge, the last one too.
+        tol = 16 * eps() * 1.8
+        capped = FreeKnotSpline(2; newton_iterations = 2)
+        sol = @test_logs (:warn, r"^GeometricSolvers returned MAXITERS at timestep n=1 ") integrate(
+            prob, capped)
+        @test sol.retcode == ReturnCode.MaxIters
+        @test sol.stats.nnonlinconvfail == 1
+        @test tol < sol.stats.maxfnorm < 10_000 * tol
+        @test_throws r"^Nonlinear solver failed at timestep n=1" integrate(
+            prob, capped; on_failure = :error)
+
+        # the status has the element type of the state
+        ho = HarmonicOscillator.lodeproblem([0.5f0], [0.0f0]; timespan = (0.0f0, 1.0f0),
+            timestep = 0.5f0, parameters = HarmonicOscillator.default_parameters(Float32))
+        statuses = Any[]
+        sol = integrate(ho, FreeKnotSpline(2); callback = (run, n, st) -> push!(statuses, st))
+        @test sol.retcode == ReturnCode.Success
+        @test eltype(sol.q[end]) === Float32
+        @test length(statuses) == 2
+        @test all(s -> s isa GeometricSolvers.SolverStatus{Float32}, statuses)
+    end
+
+    @testset "a solver is refused at the construction" begin
+        prob = HarmonicOscillator.lodeproblem([0.5], [0.0]; timespan = (0.0, 0.5),
+            timestep = 0.5, parameters = HarmonicOscillator.default_parameters())
+        err = try
+            GeometricIntegrator(prob, FreeKnotSpline(2); solver = GeometricSolvers.Newton())
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test err isa ArgumentError &&
+              startswith(err.msg, "FreeKnotSpline runs its own Newton")
     end
 
     @testset "harmonic oscillator, S = $S" for S in (4, 6)
@@ -255,7 +375,11 @@ end
         prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
             timespan = (0.0, 8.0), timestep = 0.5, parameters = params)
         sol = integrate(prob, FreeKnotSpline(4))
-        @test sol.retcode == ReturnCode.Success
+        # Inner solves can cycle at a few times the tolerance, 16 eps (1 + |q̄|∞ + |p̄|∞) with
+        # |q|, |p| ≤ 0.5, and then end at their cap. The round-off decides which do, so the bound
+        # on the residual is 100 times the tolerance and the return code is free.
+        @test sol.stats.naccept == 16
+        @test 0 < sol.stats.maxfnorm < 100 * 16 * eps() * 2
         q = collect(sol.q[:, 1])
         qref = [HarmonicOscillator.exact_solution_q(0.5n, 0.5, 0.0, 0.0, params)
                 for n in 0:16]
@@ -277,11 +401,20 @@ end
             timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
         int = GeometricIntegrator(prob, FreeKnotSpline(2))
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step does not determine a knot") integrate(int)
-        @test sol.retcode == ReturnCode.Success
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 2-knot step does not determine a knot") (
+            :warn, r"^GeometricSolvers returned \w+ at timestep n=1 ") integrate(int)
+        # an inner solve of the two-knot attempt stalls above its tolerance, and it counts although
+        # its knot is dropped
+        @test sol.retcode != ReturnCode.Success
+        @test sol.stats.nnonlinconvfail == 1
         one_knot = integrate(prob, FreeKnotSpline(1))
         @test isapprox(sol.q[end][1], one_knot.q[end][1]; rtol = 8eps())
         @test isapprox(sol.p[end][1], one_knot.p[end][1]; rtol = 8eps())
+        # the iterations are those of the dropped attempt and of the step with one knot
+        l = GeometricIntegratorsBase.equations(int).l
+        dropped = attempt_statuses(l, [-0.65], [0.0], 0.0, 0.5, params, FreeKnotSpline(2))
+        @test sol.stats.nnonliniter ==
+              sum(s -> s.iterations, dropped) + one_knot.stats.nnonliniter
         τ, c = knots_and_weights(nlsolution(int), 2, 1)
         @test τ[2] == 1 && c[2] == 0
         @test live(τ[1:1], c[1:1])
@@ -309,10 +442,11 @@ end
         params = PerturbedPendulum.default_parameters()
         two(T) = PerturbedPendulum.lodeproblem([0.5], [0.0];
             timespan = (0.0, T), timestep = 1.0, parameters = params)
+        # `:any`, because the run also warns where an inner solve cycles above its tolerance
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 9\.0 the 2-knot step does not determine a knot") integrate(
+            :warn, r"^FreeKnotSpline: at t = 9\.0 the 2-knot step does not determine a knot") match_mode=:any integrate(
             two(10.0), FreeKnotSpline(2))
-        @test sol.retcode == ReturnCode.Success
+        @test sol.stats.naccept == 10
         sol9 = integrate(two(9.0), FreeKnotSpline(2))
         @test collect(sol.q[0:9]) == collect(sol9.q[0:9])
         q9, p9 = sol9.q[end][1], sol9.p[end][1]
