@@ -82,7 +82,7 @@ The default seed: the original `{±1} × (bias grid)` dictionary, raw-projection
 and a QR fit of the `√w`-scaled design matrix.
 
 Its atom choices are pinned by the regression tests: normalising before selection steers
-the Newton solve into a different and empirically worse basin.
+the Newton solve into a different basin.
 """
 OGA1d(; kwargs...) = OGA(BiasGrid1d(), RawProjection(), WeightedQR(); kwargs...)
 

@@ -109,7 +109,8 @@ end
                     for R in (9, 10)])
 
     # `test/helpers/testsetup.jl` disables warnings for the rest of the process, so a file run
-    # before this one hides the warning. Enable it here, and restore that setting after.
+    # before this one hides the warning. Enable it here, and disable warnings after, as that
+    # helper does.
     Logging.disable_logging(Logging.BelowMinLevel)
     try
         @testset "$name, $size ($T)" for (name, size, make, P, C) in cases,
@@ -117,9 +118,12 @@ end
 
             if P > C
                 text = Regex("^$name: .*\\b$P parameters .*\\b$C conditions")
-                # one warning per construction, not one per process
-                @test_logs (:warn, text) min_level=Logging.Warn make(T)
-                @test_logs (:warn, text) min_level=Logging.Warn make(T)
+                # One warning per construction, not one per process. Both constructions share one
+                # logger, because each `@test_logs` counts a `maxlog` afresh.
+                @test_logs (:warn, text) (:warn, text) min_level=Logging.Warn begin
+                    make(T)
+                    make(T)
+                end
             else
                 @test_logs min_level=Logging.Warn make(T)
             end

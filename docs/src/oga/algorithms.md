@@ -238,7 +238,7 @@ its norm is non-finite, or its norm is below the floor.
 
 The default, and what the regression tests pin:
 normalising before selection changes which neurons are picked and steers the Newton solve
-into a different — empirically worse — basin. Not scale invariant, which is harmless on the
+into a different basin. Not scale invariant, which is harmless on the
 `±1` grid (comparable norms) and wrong on a 2-D grid.
 
 *Cost.* ``O(NM)``.

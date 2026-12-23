@@ -302,7 +302,7 @@ problem size, so there was never a performance reason to prefer a cheaper factor
 
 **Normalising the dictionary before selection was expected to be a straightforward
 improvement.** It is not: it changes which atoms are chosen, and at `Float64` with `ReLUᵏ` that
-steers the Newton solve into a worse basin. That is why [`RawProjection`](@ref) remains the
+steers the Newton solve into a different basin. That is why [`RawProjection`](@ref) remains the
 default and normalised selection is an explicit opt-in, and why `OGA1d`'s selected atoms are
 pinned by a regression test rather than left free to drift.
 

@@ -531,6 +531,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own (K56, which stays open for the OGA pages).
 - The examples in the docstrings of `ShallowNet` and `DenseNet` have fewer parameters than
   conditions: 4 neurons on 8 nodes, and a 3×3 network on 10 nodes.
+- The docstring of `OGA1d` and the OGA pages on the algorithms and the studies say that normalising
+  before selection steers the Newton solve into a different basin. They no longer call that basin
+  worse.
 - In `scripts/`, the docstring of `reference_solution` states order 16 for `Gauss(8)`, where it
   stated order 8 (K90), and the description of `:perturbed_pendulum` states that the term `A q q̇`
   is a total derivative, so only `A² q²/2` changes the equation of motion, and that `A q q̇` sets the
@@ -539,8 +542,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that shared K52 and K53 with other entries are K71 and K72. K6, K10, K12, K15, K18, K19 and K20
   leave the file, because the code that they describe is fixed or removed. K7 and K21 keep only
   their open half: the unused penalty `λ` of `mae_loss`, and the two spellings in
-  `update_solution!`. K73 to K91 are new, from an audit of the seeds, the solver outcomes, the
-  documentation and the benchmark scripts.
+  `update_solution!`. K73 to K92 are new: K73 to K91 from an audit of the seeds, the solver
+  outcomes, the documentation and the benchmark scripts, and K92 on the sign of the bias that
+  `box_init_plain` returns.
 
 ### Tests
 
