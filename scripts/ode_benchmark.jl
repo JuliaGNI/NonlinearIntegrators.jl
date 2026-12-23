@@ -1024,14 +1024,17 @@ function run_study_core(;
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
                 expected_status = :unconverged, expected_reason = "K53 precision-independent residual floor"))
         # ADRev ReLU³ on Gauss-8, here and in every study: on Gauss-4 the step equations keep a
-        # discretisation residual that scales with h and stays above the solver tolerance
-        adrev_reason = pid == :morse_oscillator ? "K66" : relu3_reason
+        # discretisation residual that scales with h and stays above the solver tolerance.
+        # Round-off decides whether the row on Kepler's problem with e = 0.9 converges (K66)
+        adrev_round_off = pid == :kepler_e09
+        adrev_reason = adrev_round_off || pid == :morse_oscillator ? "K66" : relu3_reason
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-relu3-s4",
                 :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
                 () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
-                expected_status = isempty(adrev_reason) ? :ok : :unconverged,
+                expected_status = adrev_round_off ? :ok_or_unconverged :
+                                  isempty(adrev_reason) ? :ok : :unconverged,
                 expected_reason = adrev_reason))
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-silu-s6",
@@ -1139,18 +1142,18 @@ function run_study_structure(;
 
     struct_rows = Any[]
 
-    # The rows of which at least one audited solve ends unconverged. On Kepler's problem that is
-    # 1 of the 12 solves of `snadrev-relu3`, which stalls with a residual of 1.3e-14. So near
-    # round-off, the status of that row can differ between machines and optimisation levels. In the
-    # row of `FreeKnotSpline`, 2 of the 8 solves end above the tolerance (K97).
+    # The rows of which at least one audited solve ends unconverged. In the row of
+    # `FreeKnotSpline`, 2 of the 8 solves end above the tolerance (K97).
     expected_unconverged = Set([
-        "struct-perturbed_pendulum-hybrid", "struct-perturbed_pendulum-freeknot",
-        "struct-kepler_e07-snadrev-relu3"])
+        "struct-perturbed_pendulum-hybrid", "struct-perturbed_pendulum-freeknot"])
     for pid in (:harmonic_oscillator, :perturbed_pendulum, :henon_heiles_qp, :kepler_e07),
         tag in ("sn-tanh", "sn-silu", "snrev-tanh", "snad-relu3", "snadrev-tanh")
 
         push!(expected_unconverged, "struct-$(pid)-$(tag)")
     end
+    # The row whose status round-off decides: in some runs 1 or 2 of its 12 solves stall, at a
+    # residual just above the tolerance of 1.2e-14 (K66)
+    round_off = "struct-kepler_e07-snadrev-relu3"
 
     # `structure_status` gives the status of a row, whose `err_msg` holds the messages of the
     # diagnostics that threw. `n_unconverged` counts the solves of the symplecticity and
@@ -1225,7 +1228,8 @@ function run_study_structure(;
             cond_raw, cond_eq, gap_orders = gap, res_norm = rnorm,
             kink_int, kink_ext, kink_dead, worst...,
             status = structure_status(errs, worst.n_unconverged),
-            expected_status = stem in expected_unconverged ? :unconverged : :ok,
+            expected_status = stem == round_off ? :ok_or_unconverged :
+                              stem in expected_unconverged ? :unconverged : :ok,
             err_msg = join(errs, "; "))
         push!(struct_rows, row)
         return row
@@ -1368,7 +1372,7 @@ function run_study_structure(;
         for r in struct_rows
             ks = r.kink_int >= 0 ? "$(r.kink_int)/$(r.kink_ext)/$(r.kink_dead)" : "—"
             rks = r.n_unknowns > 0 ? "$(r.rank)/$(r.n_unknowns)" : "—"
-            st_s = r.status == r.expected_status ? string(r.status) :
+            st_s = status_expected(r) ? string(r.status) :
                    string(r.status) * " (exp:" * string(r.expected_status) * ")"
             println(io, "| ", r.problem, " | ", r.label,
                 " | ", r.h, " | ", st_s, " | ", r.n_unconverged,
@@ -1406,14 +1410,16 @@ function run_study_convergence(;
     b_r3_ad = get_shallownet_basis(:relu3, 4; symbolic = false)
     recs = Any[]
     # the steps h of each problem at which the ShallowNet ReLU³ S=6 rows end every step `Success`
-    # (the others end unconverged, K65), at which the ADRev ReLU³ rows end unconverged (K66), and
-    # at which the hybrid rows end every step `Success`
+    # (the others end unconverged, K65), at which the ADRev ReLU³ rows end unconverged and at which
+    # round-off decides whether they do (K66), and at which the hybrid rows end every step
+    # `Success`
     sn6_ok = Dict(:harmonic_oscillator => (0.25, 0.5, 1.0),
         :perturbed_pendulum => (0.25, 0.5, 1.0), :morse_oscillator => (0.25,),
         :henon_heiles_qp => (0.5,))
     adrev_unconverged = Dict(:harmonic_oscillator => (5.0,), :perturbed_pendulum => (5.0,),
         :morse_oscillator => (0.5, 1.0, 2.0), :henon_heiles_qp => (1.0, 2.0, 5.0),
-        :kepler_e07 => (0.025, 0.2, 0.4))
+        :kepler_e07 => (0.2, 0.4))
+    adrev_round_off = Dict(:kepler_e07 => (0.025,))
     hybrid_ok = Dict(:harmonic_oscillator => (0.25, 0.5, 1.0, 2.0),
         :perturbed_pendulum => (2.0,), :morse_oscillator => (0.0625,))
     # the steps h at which inner solves of the FreeKnotSpline rows end above their tolerance (K97),
@@ -1437,7 +1443,8 @@ function run_study_convergence(;
         for h in hs
             hs_tag = replace(@sprintf("%.4g", h), "." => "p")
             sn6_conv = h in get(sn6_ok, pid, ())
-            adrev_unconv = h in get(adrev_unconverged, pid, ())
+            adrev_status = h in get(adrev_round_off, pid, ()) ? :ok_or_unconverged :
+                           h in get(adrev_unconverged, pid, ()) ? :unconverged : :ok
             hybrid_conv = h in get(hybrid_ok, pid, ())
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-vprk2-h$(hs_tag)", :vprk,
@@ -1501,8 +1508,8 @@ function run_study_convergence(;
                     # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
                     () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                     T = T_c, h = h, solver_kwargs = reg, ref_cache, runs_dir,
-                    expected_status = adrev_unconv ? :unconverged : :ok,
-                    expected_reason = adrev_unconv ? "K66" : ""))
+                    expected_status = adrev_status,
+                    expected_reason = adrev_status == :ok ? "" : "K66"))
             if pid in (:harmonic_oscillator, :perturbed_pendulum, :morse_oscillator)
                 nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
                 vise_unconverged = pid == :morse_oscillator && h == 2.0
@@ -1864,7 +1871,7 @@ function run_study_perf(;
         println(io, _env_line(perf_rows))
         println(io)
         println(io,
-            "Method: `BLAS.set_num_threads(1)`, one prebuilt integrator per row, warmed before timing. Per-step figures are one N-step run divided by N (median ms and minimum bytes over repeats); they include the per-run cost of solution storage and run setup, so rows compare per step only at equal N. A retcode other than `Success` means the timed runs contain unconverged steps. Failed steps and Max residual are the largest number of failed steps and the largest absolute residual norm of one timed run; both are \"—\" for a method without solver statistics.")
+            "Method: `BLAS.set_num_threads(1)`, one prebuilt integrator per row, warmed before timing. Per-step figures are one N-step run divided by N (median ms and minimum bytes over repeats); they include the per-run cost of solution storage and run setup, so rows compare per step only at equal N. A retcode other than `Success` means the timed runs contain unconverged steps. Failed steps and Max residual are the largest number of failed steps and the largest absolute residual norm of one timed run; both are \"—\" for a run that raised.")
         println(io)
         println(io,
             "| Problem | D | Method | DOFs | N | Retcode | Failed steps | Max residual | Median ms/step | Min ms/step | Bytes/step | `residual!` bytes | Last iters |")

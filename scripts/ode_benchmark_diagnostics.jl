@@ -4,9 +4,10 @@
 #
 # `run_ode_diagnostics_selfchecks()` checks the energy, Kepler, Toda, symplecticity,
 # reversibility, Jacobian-rank and performance helpers, the expected-status check
-# `ode_unexpected`, the solver outcome in the records and the summary table, and the status of
-# a structure row; the energy, Kepler, Toda, symplecticity, unconverged-solve, expected-error
-# and solver-outcome checks each include a negative control.
+# `ode_unexpected`, the solver outcome in the records and the summary table, the status of a
+# structure row, and the rows on Kepler's problem whose status round-off decides; the energy,
+# Kepler, Toda, symplecticity, unconverged-solve, expected-error, solver-outcome and round-off
+# checks each include a negative control.
 
 using ForwardDiff
 using GeometricIntegrators
@@ -740,7 +741,7 @@ compare per step only at equal `nsteps`.
   - `retcode` (the first retcode other than `Success` of the timed runs, else `Success`;
     otherwise the timings include unconverged steps),
   - `n_failed`, `max_residual` (the largest number of failed steps and the largest residual
-    of one timed run; `-1` and `NaN` for a method without solver statistics).
+    of one timed run).
 """
 function measure_step_performance(
         spec::ODEProblemSpec,
@@ -1024,5 +1025,35 @@ function run_ode_diagnostics_selfchecks()
         @test structure_status(["rank: SingularException(1)"], 1) == :failed
         @test occursin("start near the exact", vise_label(:harmonic_oscillator, "VISE"))
         @test vise_label(:morse_oscillator, "VISE") == "VISE"
+
+        # 11. The `ShallowNetADRev ReLU³ (S=4)` rows on Kepler's problem whose status round-off
+        # decides (K66) are marked so; negative control: every other row of the three runs keeps one
+        # expected status. The studies run on a few problems only, each into an empty directory
+        round_off(rows) = [r.stem for r in rows if r.expected_status == :ok_or_unconverged]
+        mktempdir() do dir
+            rows = run_study_core(; runs_dir = dir, results_dir = dir,
+                problems_subset = [:kepler_e09, :henon_heiles_chaotic])
+            @test round_off(rows) == ["core-kepler_e09-snadrev-relu3-s4"]
+            @test [r.expected_reason for r in rows if occursin("snadrev-relu3", r.stem)] ==
+                  ["K66", ""]
+        end
+        mktempdir() do dir
+            rows = run_study_convergence(; runs_dir = dir, results_dir = dir,
+                problems_subset = [:kepler_e07])
+            @test round_off(rows) == ["conv-kepler_e07-snadrev-relu3-h0p025"]
+            ladder = filter(r -> occursin("snadrev-relu3", r.stem), rows)
+            @test [r.h for r in ladder] == [0.025, 0.05, 0.1, 0.2, 0.4]
+            @test [r.expected_status for r in ladder] ==
+                  [:ok_or_unconverged, :ok, :ok, :unconverged, :unconverged]
+            @test [r.expected_reason for r in ladder] == ["K66", "", "", "K66", "K66"]
+        end
+        mktempdir() do dir
+            rows = run_study_structure(; runs_dir = dir, results_dir = dir,
+                problems_subset = [:kepler_e07], longtime = false).struct_rows
+            @test round_off(rows) == ["struct-kepler_e07-snadrev-relu3"]
+            table = readlines(joinpath(dir, "summary_structure.md"))
+            line = only(filter(contains("| ShallowNetADRev ReLU³ (S=4) |"), table))
+            @test !occursin("(exp:", line)
+        end
     end
 end
