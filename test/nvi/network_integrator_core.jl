@@ -79,12 +79,15 @@ end
 
 # `nvi/network_integrators_unit.jl` runs the five methods with both Hermite options, with the
 # default options and with `NoExtrapolation`.
-@testset "a guess that gives a Hermite trajectory is accepted" begin
-    method = shallow(ShallowNetAutodiff, Float64, 4, 8;
-        initial_trajectory_method = HermiteExtrapolation())
+@testset "a guess that gives a Hermite trajectory is accepted, and other methods need none" begin
+    make(; kw...) = shallow(ShallowNetAutodiff, Float64, 4, 8; kw...)
+    prob = pendulum(Float64)
+    hermite = make(; initial_trajectory_method = HermiteExtrapolation())
     for guess in (HermiteExtrapolation(), NormalizedHermiteExtrapolation())
-        int = GeometricIntegrator(pendulum(Float64), method; initialguess = guess)
-        @test NI.iguess(int) === guess
+        @test NI.iguess(GeometricIntegrator(prob, hermite; initialguess = guess)) === guess
+    end
+    for kw in ((;), (; initial_trajectory_method = NoExtrapolation()))
+        @test NI.iguess(GeometricIntegrator(prob, make(; kw...))) isa NoInitialGuess
     end
 end
 
