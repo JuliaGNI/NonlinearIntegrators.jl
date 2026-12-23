@@ -1007,6 +1007,15 @@ function run_ode_diagnostics_selfchecks()
         @test isequal(worst_outcome([]),
             (; retcode = "Success", n_unconverged = 0,
                 n_failed = -1, max_residual = NaN))
+        # A row whose status round-off decides may end `:ok` or `:unconverged` and no other way;
+        # negative control: any other row keeps its one expected status
+        n_unexpected(status, expected_status) = length(ode_unexpected([(;
+            status, expected_status, err_msg = "")]))
+        @test n_unexpected(:ok, :ok_or_unconverged) == 0
+        @test n_unexpected(:unconverged, :ok_or_unconverged) == 0
+        @test n_unexpected(:failed, :ok_or_unconverged) == 1
+        @test n_unexpected(:diverged, :ok_or_unconverged) == 1
+        @test n_unexpected(:ok, :unconverged) == 1
 
         # 10. The status of a structure row, and the labels of the `VISE` rows
         @test structure_status(String[], 0) == :ok

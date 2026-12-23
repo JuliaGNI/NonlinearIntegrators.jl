@@ -127,10 +127,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the same versions: the row on the Morse oscillator at `h = 2` raises on its first step and
   is expected `:failed` (K62) with the error text "the reduced action has no minimum in z". The
   rows whose inner solves end above their tolerance are expected `:unconverged` (K97): the
-  convergence rows on the perturbed pendulum at `h` = 0.25, 0.5, 1 and 2 and on the Morse
-  oscillator at `h` = 0.125, 0.25 and 0.5, the core rows on these two problems, and the structure
-  row on the perturbed pendulum. Every other `FreeKnotSpline(2)` row of the three studies is
-  expected `:ok`.
+  convergence rows on the perturbed pendulum at `h` = 0.25, 0.5 and 2 and on the Morse oscillator
+  at `h` = 0.25 and 0.5, the core rows on these two problems, and the structure row on the
+  perturbed pendulum. Round-off decides the status of three convergence rows: the perturbed
+  pendulum at `h = 1`, the Morse oscillator at `h = 0.125` and the harmonic oscillator at
+  `h = 0.25`. They are expected `:ok_or_unconverged` (K97), which `ode_unexpected` and the summary
+  tables accept for `:ok` and `:unconverged` and for no other status. Every other
+  `FreeKnotSpline(2)` row of the three studies is expected `:ok`.
   Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
   studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
   pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step
@@ -706,7 +709,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step recorded, that each entry holds the values of its own step, and a `FreeKnotSpline` run
   without a solver; `test/free_knot/free_knot_spline_unit.jl` checks the outcome of
   `FreeKnotSpline`: the status that `worst_status` selects, a converged and a capped step, and a
-  step that drops a knot. The `Float16` end-to-end test of
+  step that drops a knot. Its testset of a collapsed step without the descent starts the harmonic
+  oscillator from `q = 0.5`, `p = -0.3` with `h = 1` and three knots, in place of `p = 0` with
+  `h = 0.5` and four: round-off decided whether the old start dropped a knot, and the testset
+  failed on Linux aarch64. The `Float16` end-to-end test of
   `test/nvi/network_integrators_unit.jl` asserts that its run throws nothing and writes a
   `retcode`, in place of accepting a `SingularException` or an exception of the solver, and
   `SOLVER_GAVE_UP` leaves the test helpers. The assertions on a caller's cut read it in the real

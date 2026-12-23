@@ -326,23 +326,27 @@ end
 
     # Without the descent, stage 4 starts from uniform knots and the full Newton solve carries a
     # knot out of the step, where the full system is singular. The step must not return the
-    # collapsed point: it drops a knot, and the three-knot step from uniform knots, without the
-    # descent, is the three-knot step with it, at an error of 3.4e-13.
+    # collapsed point: it drops a knot and is the two-knot step, whose error in q is its truncation
+    # error, 2.49e-10; the bound is twice that.
+    #
+    # Plain Newton from uniform knots can depend on round-off, so the start values matter. From
+    # (0.5, -0.3) with h = 1 and three knots, the step drops exactly one knot also when q, p and h
+    # are perturbed by a relative 1e-16 to 1e-8 (500 of 500 runs on a DGX Spark, Linux aarch64).
     @testset "a collapsed step drops a knot" begin
         params = HarmonicOscillator.default_parameters()
-        prob = HarmonicOscillator.lodeproblem([0.5], [0.0];
-            timespan = (0.0, 0.5), timestep = 0.5, parameters = params)
-        int = GeometricIntegrator(prob, FreeKnotSpline(4; descent_iterations = 0))
+        prob = HarmonicOscillator.lodeproblem([0.5], [-0.3];
+            timespan = (0.0, 1.0), timestep = 1.0, parameters = params)
+        int = GeometricIntegrator(prob, FreeKnotSpline(3; descent_iterations = 0))
         sol = @test_logs (
-            :warn, r"^FreeKnotSpline: at t = 0\.0 the 4-knot step does not determine a knot") integrate(int)
-        three = integrate(prob, FreeKnotSpline(3; descent_iterations = 0))
-        @test isapprox(sol.q[end][1], three.q[end][1]; rtol = 8eps())
-        @test isapprox(sol.p[end][1], three.p[end][1]; rtol = 8eps())
-        τ, c = knots_and_weights(nlsolution(int), 4, 1)
-        @test τ[4] == 1 && c[4] == 0
-        @test live(τ[1:3], c[1:3])
-        qref = HarmonicOscillator.exact_solution_q(0.5, 0.5, 0.0, 0.0, params)
-        @test abs(sol.q[end][1] - qref) < 1e-12
+            :warn, r"^FreeKnotSpline: at t = 0\.0 the 3-knot step does not determine a knot") integrate(int)
+        two = integrate(prob, FreeKnotSpline(2; descent_iterations = 0))
+        @test isapprox(sol.q[end][1], two.q[end][1]; rtol = 8eps())
+        @test isapprox(sol.p[end][1], two.p[end][1]; rtol = 8eps())
+        τ, c = knots_and_weights(nlsolution(int), 3, 1)
+        @test τ[3] == 1 && c[3] == 0
+        @test live(τ[1:2], c[1:2])
+        qref = HarmonicOscillator.exact_solution_q(1.0, 0.5, -0.3, 0.0, params)
+        @test abs(sol.q[end][1] - qref) < 5e-10
     end
 
     # On a free particle the cubic step is exact, no knot carries a truncated cubic, and the full

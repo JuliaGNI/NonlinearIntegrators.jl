@@ -933,18 +933,20 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
   The row `conv-perturbed_pendulum-freeknot-h0p25` ends `MaxIters` with an error of 9.9e-14. The
   code of such a solve depends on round-off and can differ between machines: on Linux aarch64 the
   first row also ends `MaxIters` with 2 of 20 failed steps, at a residual of 1.0e-12 and an error of
-  5.7e-12. The benchmark expects these rows to end `:unconverged`.
-- kind: defect
-- found: 2026-12-23
+  5.7e-12.
 
-### K98 · The testset "a collapsed step drops a knot" fails on Linux aarch64, because the full Newton solve does not converge.
+  Round-off decides the status of three convergence rows. The table is from a Mac. The DGX Spark
+  (Linux aarch64, Cortex-X925, Julia 1.13.5) gives, from the start of the benchmark and from 20
+  starts perturbed by a relative 1e-15:
 
-- location: `test/free_knot/free_knot_spline_unit.jl` `@testset "a collapsed step drops a knot" begin`
-- evidence: the harmonic oscillator from `q = 0.5`, `p = 0` with `h = 0.5` and
-  `FreeKnotSpline(4; descent_iterations = 0)` raises "FreeKnotSpline: the full Newton solve did not
-  converge at t = 0.0." in place of dropping a knot. The testset fails the same way on `51f9768`
-  (Julia 1.13.5, `GeometricSolvers` 0.1.10, Cortex-X925). Without the descent, stage 4 starts far
-  from its solution, so its path can depend on round-off.
+  | row | Mac | DGX Spark | `Success` in 20 perturbed starts, DGX Spark |
+  |:--|:--|:--|:--|
+  | `conv-perturbed_pendulum-freeknot`, `h` = 1 | `MaxIters`, 1 of 10 steps | `Success` | 12 |
+  | `conv-morse_oscillator-freeknot`, `h` = 0.125 | `MaxIters`, 4 of 80 steps | `MaxIters`, 5 of 80 steps | 3 |
+  | `conv-harmonic_oscillator-freeknot`, `h` = 0.25 | `Success` | `Success` | 15 |
+
+  The other perturbed starts end `MaxIters`. The benchmark expects these three rows to end `:ok` or
+  `:unconverged`, and the other rows of the first table to end `:unconverged`.
 - kind: defect
 - found: 2026-12-23
 

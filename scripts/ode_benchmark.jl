@@ -878,7 +878,7 @@ function write_summary_markdown(path::String, title::String, recs::Vector)
             else
                 "—"
             end
-            st_s = r.status == r.expected_status ? string(r.status) :
+            st_s = status_expected(r) ? string(r.status) :
                    string(r.status) * " (exp:" * string(r.expected_status) * ")"
             println(io, "| `", r.stem, "` | ", r.problem, " | ", r.label, " | ", r.dofs,
                 " | ", r.h, " | ", st_s, " | ", r.retcode, " | ", _fmt_failed(r), " | ",
@@ -1141,8 +1141,8 @@ function run_study_structure(;
 
     # The rows of which at least one audited solve ends unconverged. On Kepler's problem that is
     # 1 of the 12 solves of `snadrev-relu3`, which stalls with a residual of 1.3e-14. So near
-    # round-off, the status of that row can differ between machines and optimisation levels. So can
-    # that of the row of `FreeKnotSpline`: 2 of its 8 solves end above the tolerance (K97).
+    # round-off, the status of that row can differ between machines and optimisation levels. In the
+    # row of `FreeKnotSpline`, 2 of the 8 solves end above the tolerance (K97).
     expected_unconverged = Set([
         "struct-perturbed_pendulum-hybrid", "struct-perturbed_pendulum-freeknot",
         "struct-kepler_e07-snadrev-relu3"])
@@ -1416,6 +1416,12 @@ function run_study_convergence(;
         :kepler_e07 => (0.025, 0.2, 0.4))
     hybrid_ok = Dict(:harmonic_oscillator => (0.25, 0.5, 1.0, 2.0),
         :perturbed_pendulum => (2.0,), :morse_oscillator => (0.0625,))
+    # the steps h at which inner solves of the FreeKnotSpline rows end above their tolerance (K97),
+    # and those at which round-off decides whether one does
+    freeknot_unconverged = Dict(:perturbed_pendulum => (0.25, 0.5, 2.0),
+        :morse_oscillator => (0.25, 0.5))
+    freeknot_round_off = Dict(:harmonic_oscillator => (0.25,),
+        :perturbed_pendulum => (1.0,), :morse_oscillator => (0.125,))
 
     ladders = [
         (:harmonic_oscillator, 10.0, [0.125, 0.25, 0.5, 1.0, 2.0, 5.0]),
@@ -1517,18 +1523,19 @@ function run_study_convergence(;
                         expected_status = hybrid_conv ? :ok : :unconverged))
                 if h >= 0.125
                     freeknot_failed = pid == :morse_oscillator && h == 2.0
-                    # inner solves that end above their tolerance
-                    freeknot_unconverged = pid == :perturbed_pendulum ? 0.25 <= h <= 2.0 :
-                                           pid == :morse_oscillator && h <= 0.5
+                    freeknot_status = freeknot_failed ? :failed :
+                                      h in get(freeknot_round_off, pid, ()) ?
+                                      :ok_or_unconverged :
+                                      h in get(freeknot_unconverged, pid, ()) ?
+                                      :unconverged : :ok
                     push!(recs,
                         run_ode_case(sp, "conv-$(pid)-freeknot-h$(hs_tag)",
                             :free_knot, "FreeKnotSpline (S=2)",
                             () -> FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4));
                             T = min(T_c, 10.0), h = h, ref_cache, runs_dir,
-                            expected_status = freeknot_failed ? :failed :
-                                              freeknot_unconverged ? :unconverged : :ok,
+                            expected_status = freeknot_status,
                             expected_reason = freeknot_failed ? "K62" :
-                                              freeknot_unconverged ? "K97" : "",
+                                              freeknot_status == :ok ? "" : "K97",
                             expected_error = freeknot_failed ?
                                              "the reduced action has no minimum in z" : ""))
                 end
@@ -1886,18 +1893,26 @@ function run_study_perf(;
     return (; perf_rows, basis_timings)
 end
 
+# Whether a row ends with its `expected_status`. The value `:ok_or_unconverged` marks a row whose
+# status round-off decides, and stands for `:ok` and `:unconverged`.
+function status_expected(r)
+    return r.status == r.expected_status ||
+           (r.expected_status == :ok_or_unconverged && r.status in (:ok, :unconverged))
+end
+
 """
     ode_unexpected(rows)
 
 Return the rows whose `status` differs from their `expected_status`, in both directions: a row
 expected `:ok` that does not converge, and a row expected `:unconverged` or `:failed` that ends
-`:ok`, whose marking is then stale. A row that ends `:failed` as expected is returned too when
+`:ok`, whose marking is then stale. A row expected `:ok_or_unconverged`, whose status round-off
+decides, is returned unless it ends `:ok` or `:unconverged`. A row that ends `:failed` as expected is returned too when
 its `err_msg` does not contain its `expected_error`, so another error does not pass as the
 expected one. A row without `expected_error` matches any error message.
 """
 function ode_unexpected(rows)
     return filter(rows) do r
-        r.status != r.expected_status ||
+        !status_expected(r) ||
             (r.status == :failed && !occursin(get(r, :expected_error, ""), r.err_msg))
     end
 end
