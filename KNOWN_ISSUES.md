@@ -896,6 +896,20 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 - kind: defect
 - found: 2026-12-21, audit
 
+### K92 · The bias of the box initialisation has the wrong sign for a `Dense` layer.
+
+- location: `src/nvi/utilities.jl` `b[i] = k * dot(p, n)`
+- evidence: `box_init_plain` draws a point `p` in the unit box and a direction `n` for each neuron,
+  and returns `W = k n` and `b = k (p · n)`. The neuron `σ(W x - b)` then has its kink at `p` and the
+  largest argument 1 in the box, but a `Dense` layer computes `σ(W x + b)`. For 10 000 neurons
+  with one input on [0, 1], no kink lies in the interval, and 5011 neurons are never active under
+  `ReLU`. With `b = -k (p · n)`, each kink lies in the interval and each neuron has the largest
+  argument 1. The start of `DenseNet` with the seed `LSGD()` comes from this function. The change of
+  the sign changes the numbers of each such run, so it needs a measurement of the runs before and
+  after.
+- kind: defect
+- found: 2026-12-23
+
 ## Entries about the form of this file
 
 ### K31 · Several moved entries refer to text that is not in this file.
