@@ -525,10 +525,10 @@ Never throws on solver failure; records exact `status` and error message. A row 
 `:failed` names the text that its error message contains in `expected_error`.
 
 The record holds the outcome of the step solves: `retcode`, the failed solves `n_failed` of the
-`n_solves` planned ones, and the largest absolute residual norm `max_residual`. A run without
-solver statistics, which is one that threw or one of `FreeKnotSpline`, has `n_failed = -1` and
-`max_residual = NaN`. `refinement_diff` is the difference in `q` that the check of the reference
-solution gives (`compute_reference`).
+`n_solves` planned ones, and the largest absolute residual norm `max_residual`. A run that threw
+has no solver statistics: its `n_failed` is `-1` and its `max_residual` is `NaN`.
+`refinement_diff` is the difference in `q` that the check of the reference solution gives
+(`compute_reference`).
 """
 function run_ode_case(
         spec::ODEProblemSpec,
@@ -607,7 +607,7 @@ function run_ode_case(
             stage_mats = res[2]
             internal_vals = res[2]
         end
-        outcome = run_outcome(meth, sol)
+        outcome = solver_outcome(sol)
         ts, qs, ps = _extract_qp(sol)
         if any(q -> any(!isfinite, q), qs) || any(p -> any(!isfinite, p), ps)
             status = :diverged
@@ -1044,11 +1044,15 @@ function run_study_core(;
         # (2D FreeKnotSpline stalls >3 min in nested 4-stage Schur ForwardDiff compilation/solve)
         if sp.D == 1
             T_fk = min(T_nl, 10.0)
+            # inner solves that end above their tolerance
+            freeknot_unconverged = pid in (:perturbed_pendulum, :morse_oscillator)
             push!(recs,
                 run_ode_case(
                     sp, "core-$(pid)-freeknot-s2", :free_knot, "FreeKnotSpline (S=2)",
                     () -> FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4));
-                    T = T_fk, h = h, ref_cache, runs_dir, skip_existing))
+                    T = T_fk, h = h, ref_cache, runs_dir, skip_existing,
+                    expected_status = freeknot_unconverged ? :unconverged : :ok,
+                    expected_reason = freeknot_unconverged ? "K97" : ""))
         end
 
         # VISE & Hybrid VISE/NN on supported problems
@@ -1137,9 +1141,11 @@ function run_study_structure(;
 
     # The rows of which at least one audited solve ends unconverged. On Kepler's problem that is
     # 1 of the 12 solves of `snadrev-relu3`, which stalls with a residual of 1.3e-14. So near
-    # round-off, the status of that row can differ between machines and optimisation levels.
+    # round-off, the status of that row can differ between machines and optimisation levels. So can
+    # that of the row of `FreeKnotSpline`: 2 of its 8 solves end above the tolerance (K97).
     expected_unconverged = Set([
-        "struct-perturbed_pendulum-hybrid", "struct-kepler_e07-snadrev-relu3"])
+        "struct-perturbed_pendulum-hybrid", "struct-perturbed_pendulum-freeknot",
+        "struct-kepler_e07-snadrev-relu3"])
     for pid in (:harmonic_oscillator, :perturbed_pendulum, :henon_heiles_qp, :kepler_e07),
         tag in ("sn-tanh", "sn-silu", "snrev-tanh", "snad-relu3", "snadrev-tanh")
 
@@ -1511,13 +1517,18 @@ function run_study_convergence(;
                         expected_status = hybrid_conv ? :ok : :unconverged))
                 if h >= 0.125
                     freeknot_failed = pid == :morse_oscillator && h == 2.0
+                    # inner solves that end above their tolerance
+                    freeknot_unconverged = pid == :perturbed_pendulum ? 0.25 <= h <= 2.0 :
+                                           pid == :morse_oscillator && h <= 0.5
                     push!(recs,
                         run_ode_case(sp, "conv-$(pid)-freeknot-h$(hs_tag)",
                             :free_knot, "FreeKnotSpline (S=2)",
                             () -> FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4));
                             T = min(T_c, 10.0), h = h, ref_cache, runs_dir,
-                            expected_status = freeknot_failed ? :failed : :ok,
-                            expected_reason = freeknot_failed ? "K62" : "",
+                            expected_status = freeknot_failed ? :failed :
+                                              freeknot_unconverged ? :unconverged : :ok,
+                            expected_reason = freeknot_failed ? "K62" :
+                                              freeknot_unconverged ? "K97" : "",
                             expected_error = freeknot_failed ?
                                              "the reduced action has no minimum in z" : ""))
                 end

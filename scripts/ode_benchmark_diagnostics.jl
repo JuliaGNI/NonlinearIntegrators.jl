@@ -311,13 +311,6 @@ end
 # The counts of a run that has no solver statistics.
 const NO_SOLVER_STATS = (; n_failed = -1, max_residual = NaN)
 
-# The `solver_outcome` of a run of `method`. `FreeKnotSpline` runs no solver of the integrator,
-# so its statistics are zero whatever its inner solves did: the method decides, not the counts.
-function run_outcome(method, result)
-    outcome = solver_outcome(result)
-    return method isa FreeKnotSpline ? (; outcome..., NO_SOLVER_STATS...) : outcome
-end
-
 # The outcome of several runs of one method: the return code of the first run that did not end
 # `Success`, the number of such runs, and the largest `n_failed` and `max_residual` of one run.
 function worst_outcome(outcomes)
@@ -336,8 +329,8 @@ function structure_status(errs, n_unconverged::Int)
     return !isempty(errs) ? :failed : n_unconverged != 0 ? :unconverged : :ok
 end
 
-# One-step map `z = (q, p) ↦ Φ_h(z)`. The `run_outcome` of each solve goes to `outcomes`, so a
-# caller can tell a defect of converged steps from one of steps that stopped at the iteration
+# One-step map `z = (q, p) ↦ Φ_h(z)`. The `solver_outcome` of each solve goes to `outcomes`,
+# so a caller can tell a defect of converged steps from one of steps that stopped at the iteration
 # cap.
 function canonical_step_map(
         spec::ODEProblemSpec,
@@ -353,7 +346,7 @@ function canonical_step_map(
         pr = spec.build_lode(q0, p0; timespan = (0.0, h), timestep = h)
         meth = method_builder()
         sol = _unpack_sol(integrate(pr, meth; solver_kwargs...))
-        push!(outcomes, run_outcome(meth, sol))
+        push!(outcomes, solver_outcome(sol))
         return vcat(collect(Float64, sol.q[end]), collect(Float64, sol.p[end]))
     end
     return step_map
@@ -407,7 +400,7 @@ max-norm return defect against `(spec.q0, spec.p0)`. When `use_involution` is `t
 (the default for time-reversal-invariant Hamiltonians `H(q, -p) = H(q, p)`), the
 backward leg applies the momentum involution `p -> -p` and integrates forward with `+h`.
 When `use_involution` is `false` (default for `:perturbed_pendulum`), the backward leg
-integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The `run_outcome` of
+integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The `solver_outcome` of
 each leg goes to `outcomes`.
 """
 function time_reversibility_defect(
@@ -423,7 +416,7 @@ function time_reversibility_defect(
     function leg(prob)
         meth = method_builder()
         sol = _unpack_sol(integrate(prob, meth; solver_kwargs...))
-        push!(outcomes, run_outcome(meth, sol))
+        push!(outcomes, solver_outcome(sol))
         return sol
     end
     T = nsteps * h
@@ -778,7 +771,7 @@ function measure_step_performance(
             bytes_run[r] = b_al
         end
         times_ms[r] = 1e3 * t_el / nsteps
-        push!(outcomes, run_outcome(meth, _PERF_SINK[]))
+        push!(outcomes, solver_outcome(_PERF_SINK[]))
     end
     worst = worst_outcome(outcomes)
 
@@ -1005,13 +998,7 @@ function run_ode_diagnostics_selfchecks()
                 problems_subset = Symbol[]))
         end
 
-        # 9. A method without solver statistics is known by its type: its counts are zero, as
-        # those of a converged run are
-        no_failure = (; retcode = :Success, stats = (; nnonlinconvfail = 0, maxfnorm = 0.0))
-        knots = FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))
-        @test run_outcome(VPRKGauss(2), no_failure).n_failed == 0
-        @test run_outcome(knots, no_failure).n_failed == -1
-        @test isnan(run_outcome(knots, no_failure).max_residual)
+        # 9. The outcome of several runs: the first failed return code and the largest counts
         three = [(; retcode, n_failed, max_residual)
                  for (retcode, n_failed, max_residual) in (
             ("Success", 0, 1e-15), ("Stalled", 2, 1e-3), ("MaxIters", 5, 1e-6))]
