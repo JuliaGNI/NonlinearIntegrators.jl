@@ -475,7 +475,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `LINESEARCH_FAILED`, at 1.3e-8 to 5.9e-5 (median 8.8e-7); the trajectory error is 4.7e-6. The
   cause is the quadrature, which is too coarse at 4 nodes: the docstring of
   `ShallowNetAutodiffReversible` states 8 nodes as the minimum with ReLU³, and on Gauss-8, which
-  every ADRev ReLU³ row of the benchmark uses, the rows `lt-perturbed_pendulum-snadrev-relu3` and
+  every ADRev ReLU³ row of the studies with `S = 4` uses, `lt-perturbed_pendulum-snadrev-relu3` and
   `lt-henon_heiles_qp-snadrev-relu3` end every step `SUCCESS`, at a residual norm of at most
   1.2e-14 and a final error of 9.8e-15 and 1.3e-11; both rows expect `:ok`. The constructor
   compares the parameters with the conditions of the rule, 8 with 8 here, and does not check for
@@ -608,7 +608,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, sweep of the harness
 
-### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 10 of the 29 rows of the convergence ladder and the core row on the Morse oscillator unconverged, and round-off decides the status of three rows on Kepler's problem.
+### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 10 of the 29 rows of the convergence ladder and the core row on the Morse oscillator unconverged, and round-off decides the status of three of its rows and of one row of `ShallowNetAutodiff` on Kepler's problem.
 
 - location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
 - evidence: the rows `conv-<problem>-snadrev-relu3-h<h>`:
@@ -627,23 +627,28 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   benchmark marks the 11 rows `expected_status = :unconverged` with this ID. Measured with the
   versions of K65.
 
-  Round-off decides the status of three rows on Kepler's problem: some solves stall at a residual
-  just above `f_abstol = 1.2e-14`. The table gives the result of a Mac and of the DGX Spark (Linux
-  aarch64, Cortex-X925, Julia 1.13.5) from the start of the benchmark, and the runs that end
-  `Success` out of 100 starts perturbed by a relative 1e-15 on the DGX Spark:
+  Round-off decides the status of four rows on Kepler's problem: some solves stall at a residual
+  just above `f_abstol = 1.2e-14`. The row `core-kepler_e09-snad-relu3-s4` is that of
+  `ShallowNetAutodiff` with the same basis, nodes and options. The table gives the result of a Mac
+  and of the DGX Spark (Linux aarch64, Cortex-X925, Julia 1.13.5) from the start of the benchmark,
+  and the runs that end `Success` out of 100 starts perturbed by a relative 1e-15 on the DGX Spark:
 
   | row | Mac | DGX Spark | `Success` in 100 perturbed starts, DGX Spark |
   |:--|:--|:--|:--|
   | `core-kepler_e09-snadrev-relu3-s4` | `Success` | `Stalled`, 1 of 120 steps | 52 |
   | `conv-kepler_e07-snadrev-relu3-h0p025` | `Stalled` | `Success` | 98 |
   | `struct-kepler_e07-snadrev-relu3` | `Stalled`, 1 of 12 audited runs | `Success` | 97 |
+  | `core-kepler_e09-snad-relu3-s4` | `Success` | `Success` | 93 |
 
-  The other perturbed starts end `Stalled`. Their largest residual is 3.3e-14, in the core row, with
-  the OpenBLAS kernels `NEOVERSEV1`, which the benchmark uses there; with the kernels `NEOVERSEN1`
-  and `ARMV8` it is 4.2e-14, in the same row. The benchmark expects these three rows to end `:ok` or
-  `:unconverged`. Three more rows with `e = 0.7` end without `Success` in a few of the 100 perturbed
-  starts, and stay expected `:ok`: `core-kepler_e07-snadrev-relu3-s4` in 1, and
-  `conv-kepler_e07-snadrev-relu3`, `h` = 0.05 in 4 and `h` = 0.1 in 1.
+  The other perturbed starts end `Stalled`. The largest residual of the three rows of
+  `ShallowNetAutodiffReversible` is 3.3e-14, in the core row, with the OpenBLAS kernels
+  `NEOVERSEV1`, which the benchmark uses there; with the kernels `NEOVERSEN1` and `ARMV8` it is
+  4.2e-14, in the same row. The 7 starts of the row of `ShallowNetAutodiff` that stall do so in 1 of
+  120 steps, at a residual of at most 1.5e-14. The benchmark expects these four rows to end `:ok` or
+  `:unconverged`. Three more rows of `ShallowNetAutodiffReversible` with `e = 0.7` end without
+  `Success` in a few of the 100 perturbed starts, and stay expected `:ok`:
+  `core-kepler_e07-snadrev-relu3-s4` in 1, and `conv-kepler_e07-snadrev-relu3`, `h` = 0.05 in 4 and
+  `h` = 0.1 in 1.
 - kind: defect
 - found: #163, sweep of the harness
 
@@ -663,7 +668,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, sweep of the harness
 
-### K68 · On the Toda lattice of 4 particles, the core rows of `ShallowNet` and of `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` end unconverged.
+### K68 · On the Toda lattice of 4 particles, the core rows of `ShallowNet` and of `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4`, and the performance row of the latter, end unconverged.
 
 - location: `scripts/ode_benchmark.jl` `function run_study_core(`
 - evidence: over `T = 20` at `h = 0.5`. The row `core-toda_lattice_4-sn-relu3-s4`,
@@ -673,13 +678,22 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `core-toda_lattice_4-snadrev-relu3-s4`, `ShallowNetAutodiffReversible` of the basis with
   `symbolic = false` on `GaussLegendreQuadrature(8)`, with `regularization_factor = 1e-5,
   max_iterations = 40`, ends `InternalLineSearchFailed`, with 1.1e-2. The row
-  `core-toda_lattice_4-snrev-relu3-s4` ends `Success`. The number of failed steps and the cause
-  are not determined. The benchmark marks both rows `expected_status = :unconverged` with this
+  `core-toda_lattice_4-snrev-relu3-s4` ends `Success`. The number of failed steps of the core rows
+  is not determined. The benchmark marks both core rows `expected_status = :unconverged` with this
   ID. Measured with the versions of K65.
+
+  The row `perf-toda_lattice_4-snadrev-relu3` of `scripts/ode_benchmark.jl`
+  `function run_study_perf(`, the same method over 10 steps of 0.5 with a cap of 50 iterations, ends
+  `InternalLineSearchFailed` too: 2 of its 10 steps fail, at a residual of up to 3.4e-5 on a Mac and
+  2.6e-5 on the DGX Spark, against `f_abstol = 1.2e-14`. From 100 starts perturbed by a relative
+  1e-15 on the DGX Spark, every run ends so, with 2 to 4 failed steps. The time and the bytes per
+  step of this row therefore include steps that do not converge; the study records the return code
+  and expects `:ok`, because it compares no return code. Measured with Julia 1.13.5 and
+  GeometricIntegratorsBase 0.8.4. The cause is not determined for any of the three rows.
 - kind: defect
 - found: #163, sweep of the harness
 
-### K69 · On the double pendulum, the core rows of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` end `Stalled`.
+### K69 · On the double pendulum, the core rows of `ShallowNet`, `ShallowNetReversible`, `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` end `Stalled`.
 
 - location: `scripts/ode_benchmark.jl` `function run_study_core(`
 - evidence: over `T = 5` at `h = 0.05`, with `regularization_factor = 1e-5,
@@ -687,8 +701,14 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `core-double_pendulum-snrev-relu3-s4` (Gauss–Legendre of 4 nodes) end `Stalled`, each with a
   largest absolute error of the trajectory of 5.7e-6 against the reference, and the row
   `core-double_pendulum-snadrev-relu3-s4` (8 nodes, `symbolic = false`) ends `Stalled`, with
-  6.5e-5. The number of failed steps and the cause are not determined. The benchmark marks the
-  three rows `expected_status = :unconverged` with this ID. Measured with the versions of K65.
+  6.5e-5. The number of failed steps of these three rows is not determined. They are measured with
+  the versions of K65. The row `core-double_pendulum-snad-relu3-s4` (8 nodes, `symbolic = false`)
+  ends `Stalled` in 99 of 100 steps on a Mac and in 98 on the DGX Spark, at a residual of up to
+  2.8e-12 against the default `f_abstol` of 1.2e-14, with a largest absolute error of 3.9e-9. From
+  100 starts perturbed by a relative 1e-15 on the DGX Spark, every run ends `Stalled`, with 96 to
+  100 failed steps. This row is measured with Julia 1.13.5 and GeometricIntegratorsBase 0.8.4. The
+  cause is not determined. The benchmark marks the four rows `expected_status = :unconverged` with
+  this ID.
 - kind: defect
 - found: #163, sweep of the harness
 
@@ -964,14 +984,15 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 - kind: defect
 - found: 2026-12-23
 
-### K99 · The self-checks of the ODE benchmark do not catch a round-off mark on the core row of `ShallowNetADRev ReLU³ (S=4)` on Kepler's problem with `e = 0.7`.
+### K99 · The self-checks of the ODE benchmark do not catch a round-off mark on the core rows of `ShallowNetAD ReLU³ (S=4)` and `ShallowNetADRev ReLU³ (S=4)` on Kepler's problem with `e = 0.7`.
 
 - location: `scripts/ode_benchmark_diagnostics.jl` `problems_subset = [:kepler_e09, :henon_heiles_chaotic])`
 - evidence: item 11 of `run_ode_diagnostics_selfchecks` runs the core study on `:kepler_e09` and
-  `:henon_heiles_chaotic` only. With `adrev_round_off = pid in (:kepler_e07, :kepler_e09)` in
+  `:henon_heiles_chaotic` only. With `ad_round_off = pid in (:kepler_e07, :kepler_e09)` in
   `scripts/ode_benchmark.jl` `function run_study_core(`, all 8 assertions of the item still pass,
-  although `core-kepler_e07-snadrev-relu3-s4` is to keep the expected status `:ok` (K66). Adding
-  `:kepler_e07` to the subset, and its empty reason to the second assertion, closes it.
+  although `core-kepler_e07-snad-relu3-s4` and `core-kepler_e07-snadrev-relu3-s4` are to keep the
+  expected status `:ok`. Adding `:kepler_e07` to the subset, and the two empty reasons to the second
+  assertion, closes it.
 - kind: missing test
 - found: 2026-12-24; the plan of the change sets the core run of this check on `:kepler_e09`
 
