@@ -1508,7 +1508,7 @@ function run_study_convergence(;
             push!(recs,
                 run_ode_case(sp, "conv-$(pid)-snadrev-relu3-h$(hs_tag)",
                     :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
-                    # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
+                    # Gauss-8, for the reason that study 1 gives
                     () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                     T = T_c, h = h, solver_kwargs = reg, ref_cache, runs_dir,
                     expected_status = adrev_status,

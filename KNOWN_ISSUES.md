@@ -678,7 +678,9 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `core-toda_lattice_4-snadrev-relu3-s4`, `ShallowNetAutodiffReversible` of the basis with
   `symbolic = false` on `GaussLegendreQuadrature(8)`, with `regularization_factor = 1e-5,
   max_iterations = 40`, ends `InternalLineSearchFailed`, with 1.1e-2. The row
-  `core-toda_lattice_4-snrev-relu3-s4` ends `Success`. The number of failed steps of the core rows
+  `core-toda_lattice_4-snrev-relu3-s4` ends `Success`. On the DGX Spark, 8 of the 40 steps of the
+  core row of `ShallowNetAutodiffReversible` fail, at a residual of up to 9.8e-4
+  (`scripts/ode_benchmark_autodiff.jl`); the number of failed steps of the core row of `ShallowNet`
   is not determined. The benchmark marks both core rows `expected_status = :unconverged` with this
   ID. Measured with the versions of K65.
 
@@ -701,8 +703,10 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `core-double_pendulum-snrev-relu3-s4` (Gauss–Legendre of 4 nodes) end `Stalled`, each with a
   largest absolute error of the trajectory of 5.7e-6 against the reference, and the row
   `core-double_pendulum-snadrev-relu3-s4` (8 nodes, `symbolic = false`) ends `Stalled`, with
-  6.5e-5. The number of failed steps of these three rows is not determined. They are measured with
-  the versions of K65. The row `core-double_pendulum-snad-relu3-s4` (8 nodes, `symbolic = false`)
+  6.5e-5. On the DGX Spark, 99 of the 100 steps of the last of these three rows fail, at a residual
+  of up to 3.2e-13 (`scripts/ode_benchmark_autodiff.jl`); the number of failed steps of the other two
+  is not determined. The three rows are measured with the versions of K65. The row
+  `core-double_pendulum-snad-relu3-s4` (8 nodes, `symbolic = false`)
   ends `Stalled` in 99 of 100 steps on a Mac and in 98 on the DGX Spark, at a residual of up to
   2.8e-12 against the default `f_abstol` of 1.2e-14, with a largest absolute error of 3.9e-9. From
   100 starts perturbed by a relative 1e-15 on the DGX Spark, every run ends `Stalled`, with 96 to

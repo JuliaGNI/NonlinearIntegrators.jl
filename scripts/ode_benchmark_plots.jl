@@ -785,7 +785,7 @@ function plot_chapter_figures(;
         [
             ("core-double_pendulum-vprk3", "VPRKGauss(3)", :solid),
             ("core-double_pendulum-sn-relu3-s4", "ShallowNet ReLU³", :dash),
-            ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³ (K69)", :dot),
+            ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³", :dot),
             ("core-double_pendulum-snadrev-relu3-s4", "ShallowNetADRev ReLU³", :dashdot),
             ("core-double_pendulum-rk4", "RK4", :solid)
         ];
