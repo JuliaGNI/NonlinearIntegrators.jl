@@ -971,7 +971,7 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
   `:henon_heiles_chaotic` only. With `adrev_round_off = pid in (:kepler_e07, :kepler_e09)` in
   `scripts/ode_benchmark.jl` `function run_study_core(`, all 8 assertions of the item still pass,
   although `core-kepler_e07-snadrev-relu3-s4` is to keep the expected status `:ok` (K66). Adding
-  `:kepler_e07` to the subset closes it.
+  `:kepler_e07` to the subset, and its empty reason to the second assertion, closes it.
 - kind: missing test
 - found: 2026-12-24; the plan of the change sets the core run of this check on `:kepler_e09`
 

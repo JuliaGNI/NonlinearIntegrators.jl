@@ -1023,9 +1023,10 @@ function run_study_core(;
                 () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
                 expected_status = :unconverged, expected_reason = "K53 precision-independent residual floor"))
-        # ADRev ReLU³ on Gauss-8, here and in every study: on Gauss-4 the step equations keep a
-        # discretisation residual that scales with h and stays above the solver tolerance.
-        # Round-off decides whether the row on Kepler's problem with e = 0.9 converges (K66)
+        # ADRev ReLU³ on Gauss-8, here and in the structure and convergence studies: on Gauss-4 the
+        # step equations keep a discretisation residual that scales with h and stays above the
+        # solver tolerance. Round-off decides whether the row on Kepler's problem with e = 0.9
+        # converges (K66)
         adrev_round_off = pid == :kepler_e09
         adrev_reason = adrev_round_off || pid == :morse_oscillator ? "K66" : relu3_reason
         push!(recs,
