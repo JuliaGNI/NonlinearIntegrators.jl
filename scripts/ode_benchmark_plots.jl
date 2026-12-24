@@ -779,13 +779,13 @@ function plot_chapter_figures(;
         ];
         legend_pos = :cc)
 
-    # Autodiff K53 floor & Double Pendulum stress test
+    # Double Pendulum stress test: the solves of the three network rows end unconverged (K69)
     _two_panel_1d("ch5_autodiff_double_pendulum",
         "Double Pendulum (h = 0.05)",
         [
             ("core-double_pendulum-vprk3", "VPRKGauss(3)", :solid),
             ("core-double_pendulum-sn-relu3-s4", "ShallowNet ReLU³", :dash),
-            ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³ (K53)", :dot),
+            ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³ (K69)", :dot),
             ("core-double_pendulum-snadrev-relu3-s4", "ShallowNetADRev ReLU³", :dashdot),
             ("core-double_pendulum-rk4", "RK4", :solid)
         ];

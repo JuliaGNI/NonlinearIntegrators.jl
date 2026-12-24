@@ -1017,24 +1017,26 @@ function run_study_core(;
         b_si_ad = get_shallownet_basis(:silu, 6; symbolic = false)
         reg_ad4 = sp.D >= 4 ? reg_ad_hd : reg
         reg_ad6 = sp.D >= 2 ? reg_ad_hd : reg
+        # AD and ADRev ReLU³ with S = 4 run on Gauss-8, here and in every other study: on Gauss-4
+        # their solves can stop at a residual above the solver tolerance. Round-off decides whether
+        # the two rows on Kepler's problem with e = 0.9 converge (K66)
+        ad_round_off = pid == :kepler_e09
+        ad_reason = ad_round_off ? "K66" : pid == :double_pendulum ? "K69" : ""
         push!(recs,
             run_ode_case(
                 sp, "core-$(pid)-snad-relu3-s4", :shallownet_ad, "ShallowNetAD ReLU³ (S=4)",
-                () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400);
+                () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
-                expected_status = :unconverged, expected_reason = "K53 precision-independent residual floor"))
-        # ADRev ReLU³ on Gauss-8, here and in the structure and convergence studies: on Gauss-4 the
-        # step equations keep a discretisation residual that scales with h and stays above the
-        # solver tolerance. Round-off decides whether the row on Kepler's problem with e = 0.9
-        # converges (K66)
-        adrev_round_off = pid == :kepler_e09
-        adrev_reason = adrev_round_off || pid == :morse_oscillator ? "K66" : relu3_reason
+                expected_status = ad_round_off ? :ok_or_unconverged :
+                                  isempty(ad_reason) ? :ok : :unconverged,
+                expected_reason = ad_reason))
+        adrev_reason = ad_round_off || pid == :morse_oscillator ? "K66" : relu3_reason
         push!(recs,
             run_ode_case(sp, "core-$(pid)-snadrev-relu3-s4",
                 :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
                 () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400);
                 T = T_nl, h = h, solver_kwargs = reg_ad4, ref_cache, runs_dir, skip_existing,
-                expected_status = adrev_round_off ? :ok_or_unconverged :
+                expected_status = ad_round_off ? :ok_or_unconverged :
                                   isempty(adrev_reason) ? :ok : :unconverged,
                 expected_reason = adrev_reason))
         push!(recs,
@@ -1148,7 +1150,7 @@ function run_study_structure(;
     expected_unconverged = Set([
         "struct-perturbed_pendulum-hybrid", "struct-perturbed_pendulum-freeknot"])
     for pid in (:harmonic_oscillator, :perturbed_pendulum, :henon_heiles_qp, :kepler_e07),
-        tag in ("sn-tanh", "sn-silu", "snrev-tanh", "snad-relu3", "snadrev-tanh")
+        tag in ("sn-tanh", "sn-silu", "snrev-tanh", "snadrev-tanh")
 
         push!(expected_unconverged, "struct-$(pid)-$(tag)")
     end
@@ -1261,10 +1263,10 @@ function run_study_structure(;
             () -> ShallowNetReversible(b_th, GaussLegendreQuadrature(4); dict_amount = 400), h; sk = reg)
         audit_one(
             pid, "struct-$(pid)-snad-relu3", :shallownet_ad, "ShallowNetAD ReLU³ (S=4)",
-            () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(4); dict_amount = 400), h; sk = reg)
+            # Gauss-8 for AD and ADRev ReLU³, for the reason that study 1 gives
+            () -> ShallowNetAutodiff(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400), h; sk = reg)
         audit_one(pid, "struct-$(pid)-snadrev-relu3",
             :shallownet_ad_rev, "ShallowNetADRev ReLU³ (S=4)",
-            # Gauss-8: the residual of the step equations on Gauss-4 scales with h (study 1)
             () -> ShallowNetAutodiffReversible(b_r3_ad, GaussLegendreQuadrature(8); dict_amount = 400), h; sk = reg)
         audit_one(pid, "struct-$(pid)-snadrev-tanh",
             :shallownet_ad_rev, "ShallowNetADRev tanh (S=4)",
@@ -1815,10 +1817,11 @@ function run_study_perf(;
             bench_one(pid, "perf-$(pid)-sn-silu", :shallownet, "ShallowNet SiLU (CSE+iip)",
                 () -> ShallowNet(b_si, Q4; dict_amount = 400), h; nsteps = ns, nrepeats = nr, sk = sk_fast)
             bench_one(pid, "perf-$(pid)-snad-relu3", :shallownet_ad, "ShallowNetAD ReLU³",
-                () -> ShallowNetAutodiff(b_r3_ad, Q4; dict_amount = 400), h; nsteps = ns, nrepeats = nr, sk = sk_fast)
+                () -> ShallowNetAutodiff(b_r3_ad, Q8; dict_amount = 400), h; nsteps = ns, nrepeats = nr, sk = sk_fast)
+            # on the Toda lattice some of the timed steps do not converge (K68)
             bench_one(pid, "perf-$(pid)-snadrev-relu3",
                 :shallownet_ad_rev, "ShallowNetADRev ReLU³",
-                () -> ShallowNetAutodiffReversible(b_r3_ad, Q4; dict_amount = 400), h; nsteps = ns, nrepeats = nr, sk = sk_fast)
+                () -> ShallowNetAutodiffReversible(b_r3_ad, Q8; dict_amount = 400), h; nsteps = ns, nrepeats = nr, sk = sk_fast)
         end
         if pid == :harmonic_oscillator
             nb_v, init_v = build_vise_basis_and_init(pid, :paper_single)
