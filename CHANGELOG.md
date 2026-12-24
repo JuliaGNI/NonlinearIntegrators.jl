@@ -117,8 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry in `KNOWN_ISSUES.md`: `ShallowNet` with the ReLU³ basis of `S = 6` on the convergence
   ladder (K65); `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on
   `GaussLegendreQuadrature(8)`, on 10 rows of the convergence ladder and the core Morse row (K66);
-  `VISE` with the single-cosine ansatz, on the convergence row of the Morse oscillator at `h = 2` and
-  the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
+  `VISE` with the single-cosine ansatz, on the convergence row of the Morse oscillator at `h = 2`
+  and the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
   `ShallowNetAutodiffReversible` with the ReLU³ basis (K68); and the core double-pendulum rows
   of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³
   basis (K69). The expected statuses follow a full sweep of the harness with Julia 1.13.5,
@@ -130,9 +130,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   convergence rows on the perturbed pendulum at `h` = 0.25, 0.5 and 2 and on the Morse oscillator
   at `h` = 0.25 and 0.5, the core rows on these two problems, and the structure row on the
   perturbed pendulum. Apart from the three rows named next, every other `FreeKnotSpline(2)` row of
-  the three studies is expected `:ok`. Round-off decides the status of six rows: the convergence rows of
-  `FreeKnotSpline(2)` on the perturbed pendulum at `h = 1`, on the Morse oscillator at `h = 0.125`
-  and on the harmonic oscillator at `h = 0.25` (K97), and the rows of
+  the three studies is expected `:ok`. Round-off decides the status of six rows: the convergence
+  rows of `FreeKnotSpline(2)` on the perturbed pendulum at `h = 1`, on the Morse oscillator at
+  `h = 0.125` and on the harmonic oscillator at `h = 0.25` (K97), and the rows of
   `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Kepler's problem in the core
   study with `e = 0.9`, in the convergence study with `e = 0.7` at `h = 0.025` and in the structure
   study with `e = 0.7` (K66). They are expected `:ok_or_unconverged`, which `ode_unexpected` and the

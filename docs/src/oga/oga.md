@@ -191,7 +191,8 @@ seed finite and well-behaved, so the run proceeds at the working precision — a
 The helpers — `weighted_lstsq`, `scaled_lstsq`, `ridged_lstsq`, `oga_norm_floor`,
 `oga_tikhonov`, `bias_grid`, `weight_grid`, `pivoted_qr_lstsq`, `jacobi_svd`,
 `truncated_svd_lstsq`, `oga_check_precision` and the `IncrementalQRState` factorisation —
-are documented with their full docstrings on the page [Greedy Algorithm](../api/greedy_algorithm.md).
+are documented with their full docstrings on the page
+[Greedy Algorithm](../api/greedy_algorithm.md).
 
 ## References
 
