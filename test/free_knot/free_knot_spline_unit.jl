@@ -47,7 +47,8 @@ function attempt_statuses(l, q̄, p̄, t̄, h, params, method)
     ξ, β = QuadratureRules.nodes(quadrature), QuadratureRules.weights(quadrature)
     F(x) = NonlinearIntegrators.spline_residual(x, 0, 1, ξ, β, l, t̄, h, params, q̄, p̄)
     tol = 16 * eps() * (1 + abs(q̄[1]) + abs(p̄[1]))
-    cubic = NonlinearIntegrators.dense_newton(F, [q̄[1], h * p̄[1], 0.0, 0.0, p̄[1]], tol, 50)
+    cubic = NonlinearIntegrators.dense_newton(
+        F, [q̄[1], h * p̄[1], 0.0, 0.0, p̄[1]], tol, method.newton_iterations)
     statuses = GeometricSolvers.SolverStatus[]
     NonlinearIntegrators.knot_step(
         method.S, 1, cubic, q̄, p̄, ξ, β, l, t̄, h, params, tol, method, statuses)

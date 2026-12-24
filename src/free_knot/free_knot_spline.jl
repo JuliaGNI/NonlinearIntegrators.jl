@@ -279,7 +279,7 @@ function spline_theta(z, φ, S, D, q̄, Q)
 end
 
 """
-    dense_newton(F, x, tol, iterations, statuses = GeometricSolvers.SolverStatus[])
+    dense_newton(F, x, tol, iterations, statuses = GeometricSolvers.SolverStatus{real(eltype(x))}[])
 
 Newton on the square system `F = 0` from `x`, by `GeometricSolvers.Newton` with the truncated
 SVD, so that a rank-deficient Jacobian takes the minimum-norm step. The solve succeeds when
@@ -291,7 +291,8 @@ The iterate of the solve is returned when the solve succeeds, or when its `|F|�
 `nothing`, and a negative `iterations` acts as `0`. A solve that returns its iterate appends its
 `GeometricSolvers.SolverStatus` to `statuses`.
 """
-function dense_newton(F, x, tol, iterations, statuses = GeometricSolvers.SolverStatus[])
+function dense_newton(F, x, tol, iterations,
+        statuses = GeometricSolvers.SolverStatus{real(eltype(x))}[])
     tol ≥ 0 || return nothing
     problem = GeometricSolvers.NonlinearProblem((r, y, p) -> copyto!(r, F(y)))
     method = GeometricSolvers.Newton(;
@@ -502,7 +503,7 @@ function GeometricIntegratorsBase.integrate_step!(
     local l = equations(int).l
     local tol = 16 * eps(T) * (1 + maximum(abs, q̄) + maximum(abs, p̄))
     # the statuses of the inner solves of the step, those of an attempt that drops a knot included
-    local statuses = GeometricSolvers.SolverStatus[]
+    local statuses = GeometricSolvers.SolverStatus{real(T)}[]
 
     # 1. the cubic step, from the velocity guess of the problem
     v̄ = zeros(T, D)
