@@ -1365,7 +1365,7 @@ function run_study_structure(;
         println(io, _env_line(longtime_recs))
         println(io)
         println(io,
-            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual. First retcode is that of the first of them, \"—\" where there is none. Max residual is the largest absolute residual norm of all audited solves, \"—\" for a method without solver statistics.")
+            "Unconv. counts the solves of the symplecticity and reversibility audits whose `retcode` is not `Success`; their defects include the solver residual. First retcode is that of the first of them, \"—\" where there is none. Max residual is the largest absolute residual norm of all audited solves, \"—\" for a row without an audited solve.")
         println(io)
         println(io,
             "| Problem | Method | h | Status | Unconv. | First retcode | Max residual | Symp defect | |det-1| | Rev(4) | Rev(20) | Rank/N | Gap (dec) | Cond(eq) | Res norm | Kinks (int/ext/dead) |")
