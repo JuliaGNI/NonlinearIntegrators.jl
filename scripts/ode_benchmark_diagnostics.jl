@@ -4,9 +4,10 @@
 #
 # `run_ode_diagnostics_selfchecks()` checks the energy, Kepler, Toda, symplecticity,
 # reversibility, Jacobian-rank and performance helpers, the expected-status check
-# `ode_unexpected`, the solver outcome in the records and the summary table, and the status of
-# a structure row; the energy, Kepler, Toda, symplecticity, unconverged-solve, expected-error
-# and solver-outcome checks each include a negative control.
+# `ode_unexpected`, the solver outcome in the records and the summary table, the status of a
+# structure row, and the rows on Kepler's problem whose status round-off decides; the energy,
+# Kepler, Toda, symplecticity, unconverged-solve, expected-error, solver-outcome and round-off
+# checks each include a negative control.
 
 using ForwardDiff
 using GeometricIntegrators
@@ -311,13 +312,6 @@ end
 # The counts of a run that has no solver statistics.
 const NO_SOLVER_STATS = (; n_failed = -1, max_residual = NaN)
 
-# The `solver_outcome` of a run of `method`. `FreeKnotSpline` runs no solver of the integrator,
-# so its statistics are zero whatever its inner solves did: the method decides, not the counts.
-function run_outcome(method, result)
-    outcome = solver_outcome(result)
-    return method isa FreeKnotSpline ? (; outcome..., NO_SOLVER_STATS...) : outcome
-end
-
 # The outcome of several runs of one method: the return code of the first run that did not end
 # `Success`, the number of such runs, and the largest `n_failed` and `max_residual` of one run.
 function worst_outcome(outcomes)
@@ -336,8 +330,8 @@ function structure_status(errs, n_unconverged::Int)
     return !isempty(errs) ? :failed : n_unconverged != 0 ? :unconverged : :ok
 end
 
-# One-step map `z = (q, p) ↦ Φ_h(z)`. The `run_outcome` of each solve goes to `outcomes`, so a
-# caller can tell a defect of converged steps from one of steps that stopped at the iteration
+# One-step map `z = (q, p) ↦ Φ_h(z)`. The `solver_outcome` of each solve goes to `outcomes`,
+# so a caller can tell a defect of converged steps from one of steps that stopped at the iteration
 # cap.
 function canonical_step_map(
         spec::ODEProblemSpec,
@@ -353,7 +347,7 @@ function canonical_step_map(
         pr = spec.build_lode(q0, p0; timespan = (0.0, h), timestep = h)
         meth = method_builder()
         sol = _unpack_sol(integrate(pr, meth; solver_kwargs...))
-        push!(outcomes, run_outcome(meth, sol))
+        push!(outcomes, solver_outcome(sol))
         return vcat(collect(Float64, sol.q[end]), collect(Float64, sol.p[end]))
     end
     return step_map
@@ -407,7 +401,7 @@ max-norm return defect against `(spec.q0, spec.p0)`. When `use_involution` is `t
 (the default for time-reversal-invariant Hamiltonians `H(q, -p) = H(q, p)`), the
 backward leg applies the momentum involution `p -> -p` and integrates forward with `+h`.
 When `use_involution` is `false` (default for `:perturbed_pendulum`), the backward leg
-integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The `run_outcome` of
+integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The `solver_outcome` of
 each leg goes to `outcomes`.
 """
 function time_reversibility_defect(
@@ -423,7 +417,7 @@ function time_reversibility_defect(
     function leg(prob)
         meth = method_builder()
         sol = _unpack_sol(integrate(prob, meth; solver_kwargs...))
-        push!(outcomes, run_outcome(meth, sol))
+        push!(outcomes, solver_outcome(sol))
         return sol
     end
     T = nsteps * h
@@ -747,7 +741,7 @@ compare per step only at equal `nsteps`.
   - `retcode` (the first retcode other than `Success` of the timed runs, else `Success`;
     otherwise the timings include unconverged steps),
   - `n_failed`, `max_residual` (the largest number of failed steps and the largest residual
-    of one timed run; `-1` and `NaN` for a method without solver statistics).
+    of one timed run).
 """
 function measure_step_performance(
         spec::ODEProblemSpec,
@@ -778,7 +772,7 @@ function measure_step_performance(
             bytes_run[r] = b_al
         end
         times_ms[r] = 1e3 * t_el / nsteps
-        push!(outcomes, run_outcome(meth, _PERF_SINK[]))
+        push!(outcomes, solver_outcome(_PERF_SINK[]))
     end
     worst = worst_outcome(outcomes)
 
@@ -1005,13 +999,7 @@ function run_ode_diagnostics_selfchecks()
                 problems_subset = Symbol[]))
         end
 
-        # 9. A method without solver statistics is known by its type: its counts are zero, as
-        # those of a converged run are
-        no_failure = (; retcode = :Success, stats = (; nnonlinconvfail = 0, maxfnorm = 0.0))
-        knots = FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))
-        @test run_outcome(VPRKGauss(2), no_failure).n_failed == 0
-        @test run_outcome(knots, no_failure).n_failed == -1
-        @test isnan(run_outcome(knots, no_failure).max_residual)
+        # 9. The outcome of several runs: the first failed return code and the largest counts
         three = [(; retcode, n_failed, max_residual)
                  for (retcode, n_failed, max_residual) in (
             ("Success", 0, 1e-15), ("Stalled", 2, 1e-3), ("MaxIters", 5, 1e-6))]
@@ -1020,6 +1008,15 @@ function run_ode_diagnostics_selfchecks()
         @test isequal(worst_outcome([]),
             (; retcode = "Success", n_unconverged = 0,
                 n_failed = -1, max_residual = NaN))
+        # A row whose status round-off decides may end `:ok` or `:unconverged` and no other way;
+        # negative control: any other row keeps its one expected status
+        n_unexpected(status, expected_status) = length(ode_unexpected([(;
+            status, expected_status, err_msg = "")]))
+        @test n_unexpected(:ok, :ok_or_unconverged) == 0
+        @test n_unexpected(:unconverged, :ok_or_unconverged) == 0
+        @test n_unexpected(:failed, :ok_or_unconverged) == 1
+        @test n_unexpected(:diverged, :ok_or_unconverged) == 1
+        @test n_unexpected(:ok, :unconverged) == 1
 
         # 10. The status of a structure row, and the labels of the `VISE` rows
         @test structure_status(String[], 0) == :ok
@@ -1028,5 +1025,35 @@ function run_ode_diagnostics_selfchecks()
         @test structure_status(["rank: SingularException(1)"], 1) == :failed
         @test occursin("start near the exact", vise_label(:harmonic_oscillator, "VISE"))
         @test vise_label(:morse_oscillator, "VISE") == "VISE"
+
+        # 11. The `ShallowNetADRev ReLU³ (S=4)` rows on Kepler's problem whose status round-off
+        # decides (K66) are marked so; negative control: every other row of the three runs keeps one
+        # expected status. The studies run on a few problems only, each into an empty directory
+        round_off(rows) = [r.stem for r in rows if r.expected_status == :ok_or_unconverged]
+        mktempdir() do dir
+            rows = run_study_core(; runs_dir = dir, results_dir = dir,
+                problems_subset = [:kepler_e09, :henon_heiles_chaotic])
+            @test round_off(rows) == ["core-kepler_e09-snadrev-relu3-s4"]
+            @test [r.expected_reason for r in rows if occursin("snadrev-relu3", r.stem)] ==
+                  ["K66", ""]
+        end
+        mktempdir() do dir
+            rows = run_study_convergence(; runs_dir = dir, results_dir = dir,
+                problems_subset = [:kepler_e07])
+            @test round_off(rows) == ["conv-kepler_e07-snadrev-relu3-h0p025"]
+            ladder = filter(r -> occursin("snadrev-relu3", r.stem), rows)
+            @test [r.h for r in ladder] == [0.025, 0.05, 0.1, 0.2, 0.4]
+            @test [r.expected_status for r in ladder] ==
+                  [:ok_or_unconverged, :ok, :ok, :unconverged, :unconverged]
+            @test [r.expected_reason for r in ladder] == ["K66", "", "", "K66", "K66"]
+        end
+        mktempdir() do dir
+            rows = run_study_structure(; runs_dir = dir, results_dir = dir,
+                problems_subset = [:kepler_e07], longtime = false).struct_rows
+            @test round_off(rows) == ["struct-kepler_e07-snadrev-relu3"]
+            table = readlines(joinpath(dir, "summary_structure.md"))
+            line = only(filter(contains("| ShallowNetADRev ReLU³ (S=4) |"), table))
+            @test !occursin("(exp:", line)
+        end
     end
 end

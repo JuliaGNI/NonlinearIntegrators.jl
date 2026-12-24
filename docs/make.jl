@@ -92,10 +92,16 @@ DocMeta.setdocmeta!(NonlinearIntegrators, :DocTestSetup, :(using NonlinearIntegr
 bib = CitationBibliography(joinpath(@__DIR__, "NonlinearIntegrators.bib"))
 println(joinpath(@__DIR__, "NonlinearIntegrators.bib"))
 # `modules` names the top-level module only, and `checkdocs` is left at its default. That pairing
-# is why `docs/src/index.md` carries a *second* `@autodocs` block for the `Diagnostics` submodule:
-# `@autodocs` does not descend into a submodule while `checkdocs` does, so without that block the
-# submodule's docstrings are checked, found undocumented, and `makedocs` fails with
+# is why `docs/src/api/plotting.md` carries a *second* `@autodocs` block for the `Diagnostics`
+# submodule: `@autodocs` does not descend into a submodule while `checkdocs` does, so without that
+# block the submodule's docstrings are checked, found undocumented, and `makedocs` fails with
 # `:missing_docs`. Narrowing `checkdocs` would hide the gap instead of closing it.
+#
+# The docstrings are split into the four pages of `docs/src/api/`, so that no page reaches
+# Documenter's default `size_threshold`. The `@autodocs` blocks list their source files in `Pages`,
+# which matches by `endswith`, so each entry starts with `/` to match at a directory boundary. A
+# docstring on no page fails the build with `:missing_docs`, and one on two pages fails it with
+# `:autodocs_block`.
 makedocs(
     sitename = "NonlinearIntegrators.jl",
     plugins = [bib,],
@@ -117,7 +123,13 @@ makedocs(
         ],
         "Variational Integrator with Symbolic Expression" => "vise/vise.md",
         "Free-Knot Spline Integrator" => "free_knot/free_knot_spline.md",
-        "Benchmarks" => "benchmarks/benchmarks.md"
+        "Benchmarks" => "benchmarks/benchmarks.md",
+        "API reference" => [
+            "Network integrators" => "api/network_integrators.md",
+            "Other integrators" => "api/other_integrators.md",
+            "Greedy algorithm" => "api/greedy_algorithm.md",
+            "Plotting" => "api/plotting.md"
+        ]
     ]
 )
 

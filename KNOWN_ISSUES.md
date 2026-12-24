@@ -100,7 +100,7 @@
   `MethodError: no method matching eigen!(::Symmetric{BigFloat, Matrix{BigFloat}}; alg::RobustRepresentations, …)`
   at `eigen` in `descend_knots`. The `UndefRefError` ends such a step in stage 1 instead. Only a
   direct call of `dense_newton` loses a result. No test of `FreeKnotSpline` runs a type other
-  than `Float64`.
+  than `Float32` and `Float64`.
 - kind: upstream
 - found: 2026-11-30
 
@@ -584,7 +584,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #167, review; a limit of the decided default cut `eps(T)^(2/3)`
 
-### K65 · `ShallowNet` with the ReLU³ basis of `S = 6` on Gauss–Legendre of 6 nodes, with no shift, ends 21 of the 28 rows of the convergence ladder unconverged.
+### K65 · `ShallowNet` with the ReLU³ basis of `S = 6` on Gauss–Legendre of 6 nodes, with no shift, ends 21 of the 29 rows of the convergence ladder unconverged.
 
 - location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
 - evidence: the rows `conv-<problem>-sn-relu3-s6-h<h>`:
@@ -599,7 +599,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `InternalLineSearchFailed` (1.5e-7), 0.25 `MaxIters` (8.9e-7), 1 `InternalLineSearchFailed`
   (9.9e-6), 2 `MaxIters` (1.2e-3), 5 `MaxIters` (5.4e-3). Kepler: 0.025
   `InternalLineSearchFailed` (1.1e-7), 0.05 `Stalled` (5.6e-6), 0.1 `Stalled` (3.7e-4), 0.2
-  `MaxIters` (0.25), 0.4 `MaxIters` (0.71). The other 7 rows end every step `Success`: the
+  `MaxIters` (0.25), 0.4 `MaxIters` (0.71). The other 8 rows end every step `Success`: the
   oscillator and the perturbed pendulum at `h = 0.25`, 0.5 and 1, the Morse oscillator at 0.25 and
   Hénon–Heiles at 0.5. The number of failed steps per row and the cause are not determined. The
   benchmark marks the 21 rows `expected_status = :unconverged` with this ID. Measured on `5d277af`:
@@ -608,7 +608,7 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
 - kind: defect
 - found: #163, sweep of the harness
 
-### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 11 of the 28 rows of the convergence ladder and the core row on the Morse oscillator unconverged.
+### K66 · `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Gauss–Legendre of 8 nodes ends 10 of the 29 rows of the convergence ladder and the core row on the Morse oscillator unconverged, and round-off decides the status of three rows on Kepler's problem.
 
 - location: `scripts/ode_benchmark.jl` `function run_study_convergence(`
 - evidence: the rows `conv-<problem>-snadrev-relu3-h<h>`:
@@ -618,14 +618,32 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   (0.20). Perturbed pendulum: 5 `MaxIters` (3.5e-2). Morse oscillator: 0.5
   `InternalLineSearchFailed` (5.3e-2), 1 `MaxIters` (0.93), 2 `InternalLineSearchFailed` (2.6).
   Hénon–Heiles: 1 `InternalLineSearchFailed` (6.4e-3), 2 `MaxIters` (2.9e-2), 5
-  `InternalLineSearchFailed` (0.22). Kepler: 0.025 `Stalled` (4.8e-13), 0.2
-  `InternalLineSearchFailed` (0.35), 0.4 `MaxIters` (1.75). The other 17 rows end every step
-  `Success`. The core row `core-morse_oscillator-snadrev-relu3-s4` of
+  `InternalLineSearchFailed` (0.22). Kepler: 0.2 `InternalLineSearchFailed` (0.35), 0.4 `MaxIters`
+  (1.75). The row on Kepler's problem at 0.025 is in the table below, and the other 18 rows end
+  every step `Success`. The core row `core-morse_oscillator-snadrev-relu3-s4` of
   `scripts/ode_benchmark.jl` `function run_study_core(`, the same method and options over
   `T = 20` at `h = 0.25`, ends `MaxIters` (1.8e-2); the ladder's row at `h = 0.25` over `T = 10`
   ends `Success`. The number of failed steps per row and the cause are not determined. The
-  benchmark marks the 12 rows `expected_status = :unconverged` with this ID. Measured with the
+  benchmark marks the 11 rows `expected_status = :unconverged` with this ID. Measured with the
   versions of K65.
+
+  Round-off decides the status of three rows on Kepler's problem: some solves stall at a residual
+  just above `f_abstol = 1.2e-14`. The table gives the result of a Mac and of the DGX Spark (Linux
+  aarch64, Cortex-X925, Julia 1.13.5) from the start of the benchmark, and the runs that end
+  `Success` out of 100 starts perturbed by a relative 1e-15 on the DGX Spark:
+
+  | row | Mac | DGX Spark | `Success` in 100 perturbed starts, DGX Spark |
+  |:--|:--|:--|:--|
+  | `core-kepler_e09-snadrev-relu3-s4` | `Success` | `Stalled`, 1 of 120 steps | 52 |
+  | `conv-kepler_e07-snadrev-relu3-h0p025` | `Stalled` | `Success` | 98 |
+  | `struct-kepler_e07-snadrev-relu3` | `Stalled`, 1 of 12 audited runs | `Success` | 97 |
+
+  The other perturbed starts end `Stalled`. Their largest residual is 3.3e-14, in the core row, with
+  the OpenBLAS kernels `NEOVERSEV1`, which the benchmark uses there; with the kernels `NEOVERSEN1`
+  and `ARMV8` it is 4.2e-14, in the same row. The benchmark expects these three rows to end `:ok` or
+  `:unconverged`. Three more rows with `e = 0.7` end without `Success` in a few of the 100 perturbed
+  starts, and stay expected `:ok`: `core-kepler_e07-snadrev-relu3-s4` in 1, and
+  `conv-kepler_e07-snadrev-relu3`, `h` = 0.05 in 4 and `h` = 0.1 in 1.
 - kind: defect
 - found: #163, sweep of the harness
 
@@ -684,15 +702,6 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   `src/nvi/shallownet_autodiff_reversible.jl` `z = zero(DT)`. Same type, two spellings; `zero(DT)`
   is the one that says where the type comes from.
 - kind: defect
-- found: 2026-08-14
-
-### K22 · `docs/src/index.md` renders past Documenter's `size_threshold_warn`
-
-- location: `docs/src/index.md`
-- evidence: (118 KiB against
-  100 KiB), warning on every build. Still well under the 200 KiB hard threshold. It wants
-  splitting into per-family pages, which is a docs reorganisation rather than a fix.
-- kind: docs
 - found: 2026-08-14
 
 ### K46 · `compare_float16_activations.jl` labels its strategy `DogLeg`, but it measures `Newton/Backtracking`.
@@ -871,18 +880,6 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 
 ## Seeds, solver outcomes and benchmark scripts
 
-### K79 · A run of `FreeKnotSpline` that completes reports `Success`, also where an inner solve ends with another return code.
-
-- location: `src/free_knot/free_knot_spline.jl` `# no solver, so no status: GeometricIntegratorsBase reads`
-- evidence: `integrate_step!` returns `nothing`, so `sol.stats` holds 0 iterations and no failure.
-  `dense_newton` accepts a residual up to 10 000 times its tolerance after a return code other than
-  `SUCCESS` and returns `nothing` above that level. In `descend_knots`, a trial solve returning
-  `nothing` halves the step `s` and can retain the previous accepted state, whereas a `nothing`
-  from the cubic, initial reduced-action, or final full-system solve makes the caller throw. The
-  worst status of the inner solves as return value closes it.
-- kind: defect
-- found: 2026-12-21, audit
-
 ### K92 · The bias of the box initialisation has the wrong sign for a `Dense` layer.
 
 - location: `src/nvi/utilities.jl` `b[i] = k * dot(p, n)`
@@ -923,6 +920,60 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
   many orders passes it. The other three ShallowNet families have the bound 1e-8 in `Float64`.
 - kind: missing test
 - found: 2026-12-23
+
+### K97 · Inner solves of `FreeKnotSpline` end above their tolerance at round-off level, so a run with a small error ends without `Success`.
+
+- location: `src/free_knot/free_knot_spline.jl` `local tol = 16 * eps(T)`
+- evidence: the tolerance of a step is `16 eps (1 + |q̄|∞ + |p̄|∞)` in the max norm. Some inner
+  solves cycle above that value, at up to 46 times it in the runs of the first table and at 223
+  times it in the Linux aarch64 run below, and end `MAXITERS`, or end `STALLED`. `dense_newton`
+  accepts their iterate up to 10⁴ times the tolerance, and the step reports the worst status. The
+  rows of `FreeKnotSpline(2; quadrature = GaussLegendreQuadrature(4))` over `T = 10` in
+  `scripts/ode_benchmark.jl` that end so, with Julia 1.13.5 and `GeometricIntegratorsBase` 0.8.4:
+
+  | row | return code | failed | largest residual |
+  |:--|:--|:--|:--|
+  | `core-perturbed_pendulum-freeknot-s2` | `MaxIters` | 2 of 20 steps | 1.0e-13 |
+  | `core-morse_oscillator-freeknot-s2` | `MaxIters` | 4 of 40 steps | 9.8e-14 |
+  | `struct-perturbed_pendulum-freeknot` | `MaxIters` | 2 of 8 audited runs | 1.1e-13 |
+  | `conv-perturbed_pendulum-freeknot`, `h` = 0.25, 0.5, 1, 2 | `MaxIters` | 7 of 40, 2 of 20, 1 of 10, 1 of 5 steps | at most 2.3e-13 |
+  | `conv-morse_oscillator-freeknot`, `h` = 0.125, 0.25 | `MaxIters` | 4 of 80, 4 of 40 steps | at most 1.82e-13 |
+  | `conv-morse_oscillator-freeknot`, `h` = 0.5 | `Stalled` | 1 of 20 steps | 1.5e-13 |
+
+  The row `conv-perturbed_pendulum-freeknot-h0p25` ends `MaxIters` with an error of 9.9e-14. The
+  code of such a solve depends on round-off and can differ between machines: on Linux aarch64 the
+  first row also ends `MaxIters` with 2 of 20 failed steps, at a residual of 1.0e-12 and an error of
+  5.7e-12.
+
+  Round-off decides the status of three convergence rows. The table is from a Mac. The DGX Spark
+  (Linux aarch64, Cortex-X925, Julia 1.13.5) gives, from the start of the benchmark and from 20
+  starts perturbed by a relative 1e-15:
+
+  | row | Mac | DGX Spark | `Success` in 20 perturbed starts, DGX Spark |
+  |:--|:--|:--|:--|
+  | `conv-perturbed_pendulum-freeknot`, `h` = 1 | `MaxIters`, 1 of 10 steps | `Success` | 12 |
+  | `conv-morse_oscillator-freeknot`, `h` = 0.125 | `MaxIters`, 4 of 80 steps | `MaxIters`, 5 of 80 steps | 3 |
+  | `conv-harmonic_oscillator-freeknot`, `h` = 0.25 | `Success` | `Success` | 15 |
+
+  The other perturbed starts end `MaxIters`. The benchmark expects these three rows to end `:ok` or
+  `:unconverged`, and the other rows of the first table to end `:unconverged`.
+
+  An accepted iterate can also have the status `NONFINITE`: `dense_newton` with `tol = 1e-3` from 0
+  on `x > 0.5 ? NaN : x - 1` returns `[0.0]` with that code. In a step, that code would end the run
+  before the step is stored. No integration that reaches this case is known.
+- kind: defect
+- found: 2026-12-23
+
+### K99 · The self-checks of the ODE benchmark do not catch a round-off mark on the core row of `ShallowNetADRev ReLU³ (S=4)` on Kepler's problem with `e = 0.7`.
+
+- location: `scripts/ode_benchmark_diagnostics.jl` `problems_subset = [:kepler_e09, :henon_heiles_chaotic])`
+- evidence: item 11 of `run_ode_diagnostics_selfchecks` runs the core study on `:kepler_e09` and
+  `:henon_heiles_chaotic` only. With `adrev_round_off = pid in (:kepler_e07, :kepler_e09)` in
+  `scripts/ode_benchmark.jl` `function run_study_core(`, all 8 assertions of the item still pass,
+  although `core-kepler_e07-snadrev-relu3-s4` is to keep the expected status `:ok` (K66). Adding
+  `:kepler_e07` to the subset, and its empty reason to the second assertion, closes it.
+- kind: missing test
+- found: 2026-12-24; the plan of the change sets the core run of this check on `:kepler_e09`
 
 ## Entries about the form of this file
 
