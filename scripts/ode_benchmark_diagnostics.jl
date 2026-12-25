@@ -1,6 +1,7 @@
 # Reusable physics diagnostics, geometric structure audits, Jacobian rank / active-kink /
-# branch-jump diagnostics, predictor & non-symplectic RK4 controls, and allocation / timing
-# measurement helpers for the NonlinearIntegrators.jl ODE benchmark.
+# branch-jump diagnostics, predictor & non-symplectic RK4 controls, allocation / timing
+# measurement helpers, the dual residual of the curve of a step, the error of each coordinate, and
+# a count of the evaluations of the force for the NonlinearIntegrators.jl ODE benchmark.
 #
 # `run_ode_diagnostics_selfchecks()` checks the energy, Kepler, Toda, symplecticity,
 # reversibility, Jacobian-rank and performance helpers, the expected-status check
@@ -391,18 +392,21 @@ function symplecticity_defect(
     return (; defect, det_err)
 end
 
+# The problems whose Hamiltonian is not even in the momentum.
+const NOT_REVERSIBLE = (:perturbed_pendulum, :perturbed_pendulum_phase)
+
 """
     time_reversibility_defect(spec, method_builder, h; nsteps = 4, solver_kwargs = (;),
-                              use_involution = (spec.id != :perturbed_pendulum),
+                              use_involution = !(spec.id in NOT_REVERSIBLE),
                               outcomes = Any[])
 
 Integrate `nsteps` steps forward with `+h`, then reverse to `t = 0` and return the
 max-norm return defect against `(spec.q0, spec.p0)`. When `use_involution` is `true`
 (the default for time-reversal-invariant Hamiltonians `H(q, -p) = H(q, p)`), the
 backward leg applies the momentum involution `p -> -p` and integrates forward with `+h`.
-When `use_involution` is `false` (default for `:perturbed_pendulum`), the backward leg
-integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The `solver_outcome` of
-each leg goes to `outcomes`.
+When `use_involution` is `false` (default for the problems in `NOT_REVERSIBLE`), the
+backward leg integrates directly with `timestep = -h` on `(nsteps * h, 0.0)`. The
+`solver_outcome` of each leg goes to `outcomes`.
 """
 function time_reversibility_defect(
         spec::ODEProblemSpec,
@@ -410,7 +414,7 @@ function time_reversibility_defect(
         h::Float64;
         nsteps::Int = 4,
         solver_kwargs = (;),
-        use_involution::Bool = (spec.id != :perturbed_pendulum),
+        use_involution::Bool = !(spec.id in NOT_REVERSIBLE),
         outcomes::Vector = Any[]
 )
     # one leg: the solution of `prob`, with its outcome recorded
@@ -815,7 +819,168 @@ function measure_step_performance(
     )
 end
 
-# ---- 8. Self-checks and failing negative controls ----------------------------
+# ---- 8. Residuals of the curve of one step, coordinate errors and evaluations ----
+
+"""
+    composite_rule(breaks, panels, order) -> (; τ, w, lengths)
+
+A Gauss rule with `order` nodes on each interval between `panels + 1` equidistant points of [0, 1]
+and the points `breaks`, at which the integrand may have a kink. A break that is `NaN`, outside
+(0, 1), or at most 1e-9 after another point or before the end is skipped.
+"""
+function composite_rule(breaks, panels::Int, order::Int)
+    rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
+    edges = [0.0]
+    for x in sort!(vcat(collect(1:(panels - 1)) ./ panels, Float64.(collect(breaks))))
+        edges[end] + 1e-9 < x < 1 - 1e-9 && push!(edges, x)
+    end
+    lengths = diff(push!(edges, 1.0))
+    τ = reduce(vcat, [edges[k] .+ lengths[k] .* QuadratureRules.nodes(rule)
+                      for k in eachindex(lengths)])
+    w = reduce(vcat, [l .* QuadratureRules.weights(rule) for l in lengths])
+    return (; τ, w, lengths)
+end
+
+"""
+    fine_rule(T = Float64; breaks = (), panels = 8, order = 8) -> (; τ, w, primitive)
+
+The [`composite_rule`](@ref) of the diagnostics of a step. `primitive * f.(τ)` holds the integrals
+of `f` from 0 to each node.
+"""
+function fine_rule(::Type{T} = Float64; breaks = (), panels::Int = 8,
+        order::Int = 8) where {T <: AbstractFloat}
+    rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
+    c, b = QuadratureRules.nodes(rule), QuadratureRules.weights(rule)
+    (; τ, w, lengths) = composite_rule(breaks, panels, order)
+    # the integrals of the Lagrange polynomials of the nodes c from 0 to each node
+    inner = [c[i]^j / j for i in 1:order, j in 1:order] /
+            [c[i]^(j - 1) for i in 1:order, j in 1:order]
+    primitive = zeros(length(τ), length(τ))
+    for k in eachindex(lengths)
+        at = ((k - 1) * order + 1):(k * order)
+        primitive[at, at] = lengths[k] .* inner
+        primitive[(k * order + 1):end, at] .= transpose(lengths[k] .* b)
+    end
+    return (; τ = T.(τ), w = T.(w), primitive = T.(primitive))
+end
+
+"""
+    dual_residual(problem, t, h, Q, V; rule = fine_rule(eltype(Q))) -> (; dual, relative)
+
+The residual of the Euler–Lagrange equation of a `LODEProblem` along one curve q(t + τh), given by
+the D × M matrices of its values `Q` and its velocities `V` = dq/dt at the nodes of `rule`, a
+[`fine_rule`](@ref).
+
+- `dual` is the largest value of ∫ (∂L/∂q̇ ⋅ δq̇ + ∂L/∂q ⋅ δq) dt over the variations δq that vanish at
+  both ends of the step and have ∫ |δq̇|² dt = 1. It is the L² norm in time of
+  ∂L/∂q̇ - ∫ ∂L/∂q dt minus its mean.
+- `relative` is `dual` over the L² norm in time of ∂L/∂q̇ and ∫ ∂L/∂q dt together.
+
+Both are `NaN` for a curve on which the residual is not finite.
+
+It is no error bound in general. It bounds the distance to an exact curve only for a regular
+Lagrangian, a step so short that the second variation of the action is positive near the curve, and
+a residual that is small against that positive constant.
+"""
+function dual_residual(
+        problem, t::Real, h::Real, Q::AbstractMatrix{T}, V::AbstractMatrix{T};
+        rule = fine_rule(T)) where {T <: AbstractFloat}
+    D, M = size(Q)
+    size(V) == (D, M) && M == length(rule.τ) || throw(DimensionMismatch(
+        "Q and V need $(length(rule.τ)) columns and one size, got $(size(Q)) and $(size(V))"))
+    fs = GeometricIntegratorsBase.functions(problem)
+    params = GeometricIntegratorsBase.parameters(problem)
+    P, F = zeros(T, D, M), zeros(T, D, M)
+    for j in 1:M
+        tj = T(t) + rule.τ[j] * T(h)
+        fs.ϑ(view(P, :, j), tj, view(Q, :, j), view(V, :, j), params)
+        fs.f(view(F, :, j), tj, view(Q, :, j), view(V, :, j), params)
+    end
+    I = T(h) .* (F * transpose(rule.primitive))
+    root = sqrt.(rule.w)
+    W = P .- I
+    W .-= W * rule.w
+    W .*= transpose(root)
+    all(isfinite, W) || return (; dual = T(NaN), relative = T(NaN))
+    size_W = norm(W)
+    whole = hypot(norm(P .* transpose(root)), norm(I .* transpose(root)))
+    return (; dual = sqrt(abs(T(h))) * size_W,
+        relative = iszero(whole) ? zero(T) : size_W / whole)
+end
+
+"""
+    coordinate_errors(q_num, q_ref, amplitude = coordinate_amplitudes(q_ref))
+
+The largest error of each coordinate over the states, divided by its amplitude. A coordinate with
+the amplitude 0 gives `NaN`, and one with a number that is not finite in `q_num` gives `Inf`.
+"""
+function coordinate_errors(q_num::AbstractVector{<:AbstractVector{<:Real}},
+        q_ref::AbstractVector{<:AbstractVector{<:Real}},
+        amplitude::AbstractVector{<:Real} = coordinate_amplitudes(q_ref))
+    length(q_num) == length(q_ref) || throw(DimensionMismatch(
+        "$(length(q_num)) states against $(length(q_ref)) of the reference"))
+    isempty(q_ref) && throw(ArgumentError("an error needs at least 1 state"))
+    all(q -> length(q) == length(amplitude), Iterators.flatten((q_num, q_ref))) ||
+        throw(DimensionMismatch("a state has not the $(length(amplitude)) coordinates of the " *
+                                "amplitudes"))
+    return map(eachindex(amplitude)) do k
+        iszero(amplitude[k]) && return NaN
+        e = maximum(abs(Float64(a[k]) - Float64(b[k])) for (a, b) in zip(q_num, q_ref))
+        isfinite(e) ? e / Float64(amplitude[k]) : Inf
+    end
+end
+
+"""Half the range of each coordinate over the states `qs`."""
+function coordinate_amplitudes(qs::AbstractVector{<:AbstractVector{<:Real}})
+    isempty(qs) && throw(ArgumentError("an amplitude needs at least 1 state"))
+    return map(eachindex(first(qs))) do k
+        low, high = extrema(q -> Float64(q[k]), qs)
+        (high - low) / 2
+    end
+end
+
+"""
+    EvaluationCounter
+
+`values` counts the calls of the force ∂L/∂q, and `partials` the directional derivatives that these
+calls carry in `ForwardDiff.Dual` numbers. The second number depends on the chunk size of
+ForwardDiff, so it is a count of work and no property of a method.
+"""
+mutable struct EvaluationCounter
+    values::Int
+    partials::Int
+end
+
+# GeometricEquations takes a force only when it is a `Function`.
+struct CountedForce{F} <: Function
+    f::F
+    counter::EvaluationCounter
+end
+
+dual_width(::Type) = 0
+dual_width(::Type{<:ForwardDiff.Dual{T, V, N}}) where {T, V, N} = N
+
+function (c::CountedForce)(f, t, q, v, params)
+    c.counter.values += 1
+    c.counter.partials += max(dual_width(eltype(q)), dual_width(eltype(v)))
+    return c.f(f, t, q, v, params)
+end
+
+"""
+    counted_problem(problem::LODEProblem) -> (problem, counter)
+
+The same problem with a force that counts its calls in an [`EvaluationCounter`](@ref).
+"""
+function counted_problem(problem::LODEProblem)
+    e, counter = GeometricIntegratorsBase.equation(problem), EvaluationCounter(0, 0)
+    counted = LODEProblem(
+        e.ϑ, CountedForce(e.f, counter), e.g, e.ω, e.lagrangian, problem.timespan,
+        problem.timestep, problem.ics; v̄ = e.v̄, f̄ = CountedForce(e.f̄, counter),
+        invariants = e.invariants, parameters = problem.parameters, periodicity = e.periodicity)
+    return counted, counter
+end
+
+# ---- 9. Self-checks and failing negative controls ----------------------------
 
 function run_ode_diagnostics_selfchecks()
     catalog, _ = build_ode_problem_catalog()

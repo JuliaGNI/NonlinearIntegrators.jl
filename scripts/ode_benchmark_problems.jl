@@ -1,9 +1,10 @@
 # Benchmark problem registry, analytic/high-order symplectic reference oracles,
 # and Hamiltonian/invariant evaluators for the NonlinearIntegrators.jl ODE benchmark.
 #
-# Covers all five problems from the NVI and VISE papers plus five harder stress-test
+# Covers all five problems from the NVI and VISE papers plus seven harder stress-test
 # regimes (chaotic Hénon–Heiles, high-eccentricity Kepler e=0.7 & e=0.9, Double Pendulum,
-# strongly anharmonic Morse oscillator) and a 16-DOF Toda lattice scaling benchmark.
+# strongly anharmonic Morse oscillator, stiff spring pendulum, perturbed pendulum with a phase
+# in time) and a 16-DOF Toda lattice scaling benchmark.
 
 using GeometricEquations
 using GeometricIntegrators
@@ -155,6 +156,151 @@ function build_kepler_lode(
         f̄ = _kepler_f!,
         parameters = parameters,
         invariants = (h = _kepler_h,)
+    )
+end
+
+# ---- Stiff spring pendulum ---------------------------------------------------
+# A mass m on a spring of the stiffness K and the rest length l, in the plane, with gravity along
+# -q₂: L(q, v) = m |v|² / 2 - K (|q| - l)² / 2 - m g q₂. The spring oscillates with the frequency
+# √(K / m), the pendulum with about √(g / l).
+
+function _spring_pendulum_ϑ!(p, t, q, v, params)
+    p[1] = params.m * v[1]
+    p[2] = params.m * v[2]
+    nothing
+end
+
+function _spring_pendulum_f!(f, t, q, v, params)
+    r = hypot(q[1], q[2])
+    pull = params.K * (r - params.l) / r
+    f[1] = -pull * q[1]
+    f[2] = -pull * q[2] - params.m * params.g
+    nothing
+end
+
+function _spring_pendulum_g!(g, t, q, v, λ, params)
+    g[1] = λ[1]
+    g[2] = λ[2]
+    nothing
+end
+
+function _spring_pendulum_ω!(ω, t, q, v, params)
+    fill!(ω, zero(eltype(ω)))
+    nothing
+end
+
+function _spring_pendulum_v̄!(v, t, q, p, params)
+    v[1] = p[1] / params.m
+    v[2] = p[2] / params.m
+    nothing
+end
+
+function _spring_pendulum_potential(q, params)
+    params.K * (hypot(q[1], q[2]) - params.l)^2 / 2 + params.m * params.g * q[2]
+end
+
+function _spring_pendulum_l(t, q, v, params)
+    params.m * (v[1]^2 + v[2]^2) / 2 - _spring_pendulum_potential(q, params)
+end
+
+function _spring_pendulum_h(t, q, p, params)
+    (p[1]^2 + p[2]^2) / (2 * params.m) + _spring_pendulum_potential(q, params)
+end
+
+const SPRING_PENDULUM_PARAMETERS = (m = 1.0, l = 1.0, g = 1.0, K = 1000.0)
+
+function build_spring_pendulum_lode(
+        q0::AbstractVector{T} = [1.05, 0.0],
+        p0::AbstractVector{T} = [0.0, 0.0];
+        timespan = (0.0, 6.0),
+        timestep = 0.15,
+        parameters = SPRING_PENDULUM_PARAMETERS
+) where {T}
+    LODEProblem(
+        _spring_pendulum_ϑ!,
+        _spring_pendulum_f!,
+        _spring_pendulum_g!,
+        _spring_pendulum_ω!,
+        _spring_pendulum_l,
+        timespan,
+        timestep,
+        collect(T, q0),
+        collect(T, p0);
+        v̄ = _spring_pendulum_v̄!,
+        f̄ = _spring_pendulum_f!,
+        parameters = map(T, parameters),
+        invariants = (h = _spring_pendulum_h,)
+    )
+end
+
+# ---- Perturbed pendulum with a phase that depends on time --------------------
+# The perturbed pendulum of `GeometricProblems.PerturbedPendulum` with the phase φ(t) = φ₀ + Ω t:
+# L(t, q, v) = v² / 2 + ω² cos(q) + A(t) q v + A(t)² q² / 2,
+# H(t, q, p) = p² / 2 - ω² cos(q) - A(t) q p, with
+# A(t) = ε (3 sin(2φ(t)) + 7 sin(3φ(t))) / 10. H depends on time, so it is not conserved.
+
+function _phase_pendulum_A(t, params)
+    φ = params.φ₀ + params.Ω * t
+    params.ε * (3 * sin(2φ) + 7 * sin(3φ)) / 10
+end
+
+function _phase_pendulum_ϑ!(p, t, q, v, params)
+    p[1] = v[1] + _phase_pendulum_A(t, params) * q[1]
+    nothing
+end
+
+function _phase_pendulum_f!(f, t, q, v, params)
+    A = _phase_pendulum_A(t, params)
+    f[1] = -params.ω^2 * sin(q[1]) + A * v[1] + A^2 * q[1]
+    nothing
+end
+
+function _phase_pendulum_g!(g, t, q, v, λ, params)
+    g[1] = _phase_pendulum_A(t, params) * λ[1]
+    nothing
+end
+
+function _phase_pendulum_ω!(ω, t, q, v, params)
+    ω[1, 1] = zero(eltype(ω))
+    nothing
+end
+
+function _phase_pendulum_v̄!(v, t, q, p, params)
+    v[1] = p[1] - _phase_pendulum_A(t, params) * q[1]
+    nothing
+end
+
+function _phase_pendulum_l(t, q, v, params)
+    A = _phase_pendulum_A(t, params)
+    v[1]^2 / 2 + params.ω^2 * cos(q[1]) + A * q[1] * v[1] + A^2 * q[1]^2 / 2
+end
+
+function _phase_pendulum_h(t, q, p, params)
+    p[1]^2 / 2 - params.ω^2 * cos(q[1]) - _phase_pendulum_A(t, params) * q[1] * p[1]
+end
+
+const PHASE_PENDULUM_PARAMETERS = (ω = 0.5, ε = 0.5, φ₀ = π / 3, Ω = 1.0)
+
+function build_phase_pendulum_lode(
+        q0::AbstractVector{T} = [0.5],
+        p0::AbstractVector{T} = [0.0];
+        timespan = (0.0, 100.0),
+        timestep = 0.5,
+        parameters = PHASE_PENDULUM_PARAMETERS
+) where {T}
+    LODEProblem(
+        _phase_pendulum_ϑ!,
+        _phase_pendulum_f!,
+        _phase_pendulum_g!,
+        _phase_pendulum_ω!,
+        _phase_pendulum_l,
+        timespan,
+        timestep,
+        collect(T, q0),
+        collect(T, p0);
+        v̄ = _phase_pendulum_v̄!,
+        f̄ = _phase_pendulum_f!,
+        parameters = map(T, parameters)
     )
 end
 
@@ -465,11 +611,69 @@ function build_ode_problem_catalog()
         "Scaling stress test; N=16 periodic Toda lattice, α=0.64 (high-D unknown and allocation scaling)."
     )
 
+    # 12. Stiff spring pendulum (stress test, two time scales)
+    spring_spec = ODEProblemSpec(
+        :spring_pendulum,
+        "Stiff Spring Pendulum (K=1000)",
+        :stress,
+        2,
+        6.0,
+        0.15,
+        [0.0375, 0.075, 0.15, 0.3, 0.6],
+        0.0025,
+        [1.05, 0.0],
+        [0.0, 0.0],
+        (q0, p0; timespan, timestep) -> build_spring_pendulum_lode(
+            q0, p0; timespan = timespan, timestep = timestep
+        ),
+        (t, q, p) -> _spring_pendulum_h(t, q, p, SPRING_PENDULUM_PARAMETERS),
+        nothing,
+        "Stress test; m=l=g=1, K=1000, the spring stretched by 5 % and at rest: " *
+        "fast period 2π/√K = 0.199, h_ladder from 0.19 to 3.0 fast periods."
+    )
+
+    # 13. Perturbed pendulum with the phase φ₀ + Ω t (stress test, explicit time)
+    phase_spec = ODEProblemSpec(
+        :perturbed_pendulum_phase,
+        "Perturbed Pendulum with Phase in Time",
+        :stress,
+        1,
+        100.0,
+        0.5,
+        [0.125, 0.25, 0.5, 1.0, 2.0],
+        0.005,
+        [0.5],
+        [0.0],
+        (q0, p0; timespan, timestep) -> build_phase_pendulum_lode(
+            q0, p0; timespan = timespan, timestep = timestep
+        ),
+        (t, q, p) -> _phase_pendulum_h(t, q, p, PHASE_PENDULUM_PARAMETERS),
+        nothing,
+        "Stress test; explicit time in the Lagrangian, ω=0.5, ε=0.5, φ(t) = π/3 + t, q0=0.5, " *
+        "p0=0. The energy is not conserved."
+    )
+
     specs = [
         ho_spec, pend_spec, pp_spec, hh_qp_spec, toda4_spec,
-        hh_ch_spec, kepler07_spec, kepler09_spec, dp_spec, morse_spec, toda16_spec
+        hh_ch_spec, kepler07_spec, kepler09_spec, dp_spec, morse_spec, toda16_spec,
+        spring_spec, phase_spec
     ]
     return Dict(s.id => s for s in specs), [s.id for s in specs]
+end
+
+"""
+    with_initial_state(spec, q0, p0)
+
+The problem `spec` with other initial data and no exact solution, so that `compute_reference`
+integrates its reference.
+"""
+function with_initial_state(
+        spec::ODEProblemSpec, q0::AbstractVector{<:Real}, p0::AbstractVector{<:Real})
+    length(q0) == length(p0) == spec.D || throw(DimensionMismatch(
+        "$(spec.id) has $(spec.D) degrees of freedom, got $(length(q0)) and $(length(p0)) values"))
+    return ODEProblemSpec(spec.id, spec.label, spec.category, spec.D, spec.default_T,
+        spec.default_h, spec.h_ladder, spec.h_ref, collect(Float64, q0), collect(Float64, p0),
+        spec.build_lode, spec.hamiltonian, nothing, spec.notes)
 end
 
 # ---- Independent Reference Oracle (analytic or 16th-order VPRKGauss(8)) -----

@@ -5,7 +5,8 @@
 # builds; it has no `[compat]` entry, because the bound of NonlinearIntegrators applies.
 #
 # The ODE benchmark harness — `ode_benchmark*.jl`, `run_all_ode_benchmarks.jl` — also needs
-# AbstractNeuralNetworks, GeometricEquations, Logging, Profile and Test.
+# AbstractNeuralNetworks, GeometricEquations, Logging, Profile and Test. `ode_features.jl` also
+# needs Random.
 #
 # **No `Plots`.** CairoMakie is the one plotting backend here, as everywhere in this tree. The last
 # user was `vise_plot.jl`, which loaded Plots *alongside* CairoMakie — so a bare `plot` was
@@ -41,6 +42,7 @@ Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 Profile = "9abbd945-dff8-562f-b5e8-e1ebf5ef1b79"
 QuadratureRules = "a08977f5-a20d-4b99-b11f-f5ea535e0575"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"
