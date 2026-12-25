@@ -224,11 +224,11 @@ function build_spring_pendulum_lode(
         _spring_pendulum_l,
         timespan,
         timestep,
-        collect(T, q0),
-        collect(T, p0);
+        collect(float(T), q0),
+        collect(float(T), p0);
         v̄ = _spring_pendulum_v̄!,
         f̄ = _spring_pendulum_f!,
-        parameters = map(T, parameters),
+        parameters = map(float(T), parameters),
         invariants = (h = _spring_pendulum_h,)
     )
 end
@@ -296,11 +296,11 @@ function build_phase_pendulum_lode(
         _phase_pendulum_l,
         timespan,
         timestep,
-        collect(T, q0),
-        collect(T, p0);
+        collect(float(T), q0),
+        collect(float(T), p0);
         v̄ = _phase_pendulum_v̄!,
         f̄ = _phase_pendulum_f!,
-        parameters = map(T, parameters)
+        parameters = map(float(T), parameters)
     )
 end
 

@@ -139,6 +139,26 @@ end
         @test g.stop≈step.p atol=1e-12
         @test step.converged
     end
+    # the scales of the equations at the nodes of the step: |p₀|, |∂L/∂q̇| and |h ∂L/∂q| are each the
+    # largest once. The displacement of the spring pendulum is that of its first coordinate
+    for (largest_term, spec, h, m) in (
+        (1, with_initial_state(PENDULUM, [-0.5], [1.0]), 0.1, polynomial_galerkin(3)),
+        (2, with_initial_state(PENDULUM, [0.5], [1.0]), 0.1, moving_galerkin(:tanh, 1)),
+        (3, SPRING, 0.1, polynomial_galerkin(6)))
+        step, data, _ = one_step(spec, h, m)
+        P, F = zeros(spec.D), zeros(spec.D)
+        terms, len = [maximum(abs, data.p), 0.0, 0.0], 0.0
+        for τ in step.stepper.step.τ
+            q, v = step_curve(step, data, τ)
+            data.ϑ(P, data.t + τ * h, q, v, data.params)
+            data.f(F, data.t + τ * h, q, v, data.params)
+            terms[2:3] .= max.(terms[2:3], (maximum(abs, P), h * maximum(abs, F)))
+            len = max(len, largest(q, data.q))
+        end
+        @test argmax(terms) == largest_term
+        @test step.momentum≈maximum(terms) rtol=1e-12
+        @test step.length≈len rtol=1e-12
+    end
 end
 
 @testset "polynomial row" begin
@@ -178,13 +198,15 @@ end
     @test defect(PHASE, 1.0, frozen_galerkin(:tanh, 3)) < 1e-7
     @test defect(PENDULUM, 0.5, moving_galerkin(:tanh, 2)) < 1e-7
     @test defect(KEPLER, 0.1, moving_galerkin(:sin, 3)) < 1e-7
-    # the control: features fitted to each step depend on its initial state
+    # the control: features fitted to each step depend on its initial state. Its defect is 1.9e-4 on
+    # the spring pendulum and 1.1e-3 on Kepler's problem
     @test defect(SPRING, 0.15, fitted_galerkin(:tanh, 1)) > 1e-4
+    @test defect(KEPLER, 0.4, fitted_galerkin(:tanh, 1)) > 1e-4
 end
 
 @testset "start of the fit" begin
     step, _, _ = one_step(SPRING, 0.15, moving_galerkin(:tanh, 2))
-    poly, _, _ = one_step(SPRING, 0.15, polynomial_galerkin(9))
+    poly, data, _ = one_step(SPRING, 0.15, polynomial_galerkin(9))
     @test step.start_status === :converged
     @test step.start_q≈poly.q atol=8 * eps()
     fits = [one_step(SPRING, 0.15, fitted_galerkin(:tanh, 2; starts = n))[1] for n in 1:4]
@@ -193,6 +215,19 @@ end
     @test errors[4] < errors[1] / 2
     @test step.fit_error≈errors[4] rtol=1e-6
     @test all(s -> maximum(abs, vcat(step_features(s)...)) <= 100, fits)
+    # the error is that of the least-squares fit of the velocity with the features of the control
+    fine = fine_rule(Float64)
+    w, b = step_features(fits[4])
+    left = map(1:2) do k
+        v = [0.15 * step_curve(poly, data, τ)[2][k] for τ in fine.τ] .-
+            (poly.q[k] - data.q[k])
+        A = [ForwardDiff.derivative(
+                 x -> gap([j == i for j in 1:4], w[:, k], b[:, k], tanh, x), τ)
+             for τ in fine.τ, i in 1:4]
+        A, v = sqrt.(fine.w) .* A, sqrt.(fine.w) .* v
+        sum(abs2, v - A * (pinv(A; rtol = 1e-12) * v))
+    end
+    @test errors[4]≈sqrt(sum(left)) rtol=1e-2
     # the momentum of the start is that of its curve, which is the chord of a linear dictionary
     pendulum = with_initial_state(PENDULUM, [0.5], [0.3])
     chord, _, _ = one_step(pendulum, 0.5, polynomial_galerkin(3))
@@ -204,8 +239,16 @@ end
     # the fit of a curve at rest keeps its first start: the draw of the seed 1000 × 3 + 1, times 2
     kept = best_approximation(fitted_galerkin(:tanh, 2; seed = 3), zeros(1, 64))
     @test (kept.w, kept.b) == 2 .* draw_features(2, 1, 3001)
+    # start i multiplies its draw by i mod 4 + 1: on a curve made of those features, start i wins
+    for (i, factor) in ((2, 3), (3, 4), (4, 1))
+        w, b = factor .* draw_features(4, 1, 3000 + i)
+        A, _, _ = feature_velocities(FEATURE_ACTIVATIONS.sin, w[:, 1], b[:, 1], fine.τ)
+        own = best_approximation(
+            fitted_galerkin(:sin, 4; seed = 3), permutedims(A * [1.0, -0.7, 0.4, 0.9]))
+        @test own.w≈w atol=1e-6
+        @test own.b≈b atol=1e-6
+    end
     # a jump of the velocity asks for a slope above 100
-    fine = fine_rule(Float64)
     B = zeros(64, 0)
     target = feature_velocities(FEATURE_ACTIVATIONS.tanh, [400.0], [40.0], fine.τ)[1][:, 1]
     steep = fit_features(
@@ -301,6 +344,17 @@ end
     for tolerance in (0.0, -1.0, NaN, Inf)
         @test_throws r"^ArgumentError: the tolerance" polynomial_galerkin(3; tolerance)
     end
+    # a tolerance that Float32 rounds to infinity or to zero
+    for tolerance in (1e39, 1e-60)
+        for m in (polynomial_galerkin(3; tolerance), moving_galerkin(:tanh, 1; tolerance))
+            @test_throws r"^ArgumentError: the tolerance .* in Float32" run_steps(
+                PENDULUM, 0.5, 1, m, Float32)
+            @test only(run_steps(PENDULUM, 0.5, 1, m)[2]).converged == (tolerance > 1)
+        end
+    end
+    # numbers of unknowns above typemax(Int)
+    @test_throws r"^ArgumentError: .* at most 80" frozen_galerkin(:tanh, typemax(Int))
+    @test_throws r"^ArgumentError: .* at most 80" moving_galerkin(:tanh, 2^62)
     m = polynomial_galerkin(3)
     pendulum(q, p, h) = PENDULUM.build_lode([q], [p]; timespan = (0.0, 1.0), timestep = h)
     @test_throws r"^ArgumentError: the initial data" integrate(pendulum(NaN, 0.0, 0.5), m)
@@ -315,6 +369,10 @@ end
         @test_throws r"^ArgumentError: the step runs in Float32 or Float64" integrate(
             pendulum(x, zero(x), 0.5), m)
     end
+    for (panels, order) in ((0, 8), (1, 0), (1, 91))
+        @test_throws r"^ArgumentError: a composite rule needs" composite_rule((), panels, order)
+    end
+    @test sum(composite_rule((), 1, 90).w) ≈ 1
 end
 
 @testset "reversed step" begin
@@ -565,6 +623,13 @@ end
         (t, q, v, params) -> v[1]^2 / 2, (0.0, h), h, [0.0], [0.0])
     @test dual_residual(free, 0.0, h, ones(1, 64), zeros(1, 64)) ==
           (; dual = 0.0, relative = 0.0)
+    # along a nearly exact curve from t = 3, with the time of each node
+    for T in (Float64, Float32), h in (0.5, -0.5)
+
+        pr = PHASE.build_lode(T[0.5], T[0.2]; timespan = (T(3), T(3 + h)), timestep = T(h))
+        step = only(integrate(pr, polynomial_galerkin(16))[2])
+        @test step.converged && step.dual_relative < 100 * eps(T)
+    end
     # the integrals of the powers below the order, also where the powers of the nodes lose their
     # digits in Float64
     for order in (8, 12, 36, 40)
@@ -630,6 +695,13 @@ end
         empty(num), empty(ref))
     @test_throws r"^ArgumentError: an error needs at least 1 state" coordinate_errors(
         empty(num), empty(ref), ones(3))
+    for x in (NaN, Inf)
+        @test_throws r"^ArgumentError: the reference holds" coordinate_errors([[1.0]], [[x]], [1.0])
+    end
+    for a in (-1.0, NaN, Inf)
+        @test_throws r"^ArgumentError: an amplitude is negative" coordinate_errors(
+            [[1.0]], [[1.0]], [a])
+    end
 end
 
 @testset "evaluations" begin
@@ -648,6 +720,10 @@ end
         g(F, 0.0, [1.0, 0.0], [0.0, 1.0], parameters(pr))
     end
     @test (counter.values, counter.partials) == (2, 0)
+    # a counter around a run also counts the diagnostics, twice 64 nodes in each step
+    pr, counter = counted_problem(problem(PENDULUM, 0.5, 2))
+    _, steps = integrate(pr, polynomial_galerkin(3))
+    @test counter.values == sum(s -> s.evaluations, steps) + 2 * 2 * 64
 end
 
 @testset "problems" begin
@@ -669,12 +745,25 @@ end
         @test V≈v atol=1e-14
         @test H(t, q, P, a)≈sum(P .* v) - l(t, q, v, a) atol=1e-13
         @test all(x -> x isa Float32, values(parameters(problem(spec, 0.1, 1, Float32))))
+        # integer data give the problem in Float64
+        function short_run(q0, p0)
+            integrate(build(q0, p0; timespan = (0.0, 0.1), timestep = 0.1, parameters = a),
+                polynomial_galerkin(3))[1]
+        end
+        q0, p0 = [2, 1][1:D], [1, 3][1:D]
+        @test states(short_run(q0, p0)) == states(short_run(float(q0), float(p0)))
     end
     # the Lagrangian of the spring pendulum, and the values of the catalogue
     a = SPRING_PENDULUM_PARAMETERS
     @test _spring_pendulum_l(0.0, [0.6, 0.9], [0.3, 0.2], a) ≈
           0.13 / 2 - 500 * (sqrt(1.17) - 1)^2 - 0.9
     @test SPRING.hamiltonian(0.0, SPRING.q0, SPRING.p0) ≈ 500 * 0.05^2
+    entry(s) = (
+        s.label, s.category, s.default_T, s.default_h, s.h_ladder, s.h_ref, s.q0, s.p0)
+    @test entry(SPRING) == ("Stiff Spring Pendulum (K=1000)", :stress, 6.0, 0.15,
+        [0.0375, 0.075, 0.15, 0.3, 0.6], 0.0025, [1.05, 0.0], [0.0, 0.0])
+    @test entry(PHASE) == ("Perturbed Pendulum with Phase in Time", :stress, 100.0, 0.5,
+        [0.125, 0.25, 0.5, 1.0, 2.0], 0.005, [0.5], [0.0])
     # Ω = 0 is the problem of GeometricProblems, and t moves the phase
     pp = GeometricProblems.PerturbedPendulum
     fixed(φ₀) = (ω = 0.5, ε = 0.5, φ₀, Ω = 0.0)
@@ -699,6 +788,13 @@ end
     v = permutedims(4 .* τ .^ 3)
     @test best_approximation(polynomial_galerkin(3), v).error≈(4 / 20 / sqrt(7)) /
                                                               sqrt(16 / 7 - 1) rtol=1e-9
+    # over both degrees of freedom together: the second one, 2τ, is in the space, and its norm counts
+    @test best_approximation(polynomial_galerkin(3), [v; permutedims(2 .* τ)]).error ≈
+          (4 / 20 / sqrt(7)) / sqrt(16 / 7 - 1 + 1 / 3) rtol=1e-9
+    m, wave = fitted_galerkin(:tanh, 1), permutedims(3 .* sin.(9 .* τ))
+    norm² = 9 * (1 / 2 - sin(18) / 36 - ((1 - cos(9)) / 9)^2)
+    @test best_approximation(m, [wave; permutedims(2 .* τ)]).error ≈
+          best_approximation(m, wave).error * sqrt(norm² / (norm² + 1 / 3)) rtol=1e-6
     # the sum of the Legendre polynomials of the degrees 1 to 15 is in the space of the degree 16
     function legendre_sum(z)
         P, Pn, total = 1.0, z, z

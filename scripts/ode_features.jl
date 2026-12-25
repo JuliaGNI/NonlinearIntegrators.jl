@@ -60,7 +60,8 @@ the keywords
 - `nodes`: the number R of nodes of the Gauss rule of a step, more than the unknowns per degree of
   freedom and at most 80. The default is 32 for up to 24 unknowns N, else N + 8. The kinks of
   `:relu3` cut the step into m intervals, and for m > 1 each has a rule of max(8, ⌈R/m⌉) nodes;
-- `tolerance`: the largest relative residual of a converged step, in units of eps(T);
+- `tolerance`: the largest relative residual of a converged step, in units of eps(T). A step refuses
+  one that T rounds to 0 or to infinity;
 - `max_iterations`: of Newton's method.
 """
 struct FeatureGalerkin{A <: Activation} <: LODEMethod
@@ -86,7 +87,8 @@ struct FeatureGalerkin{A <: Activation} <: LODEMethod
             throw(ArgumentError("max_iterations must be at least 1, got $max_iterations"))
         isfinite(tolerance) && tolerance > 0 ||
             throw(ArgumentError("the tolerance must be positive and finite, got $tolerance"))
-        N = degree + (kind === :moving ? 3 : 1) * neurons
+        # in a wider type, because the product of a large count wraps
+        N = degree + widemul(kind === :moving ? 3 : 1, neurons)
         R = something(nodes, max(N + 8, 32))
         R > N ||
             throw(ArgumentError("$R nodes for $N unknowns: a step needs more nodes than " *
@@ -581,9 +583,12 @@ function FeatureStepper{T}(m::FeatureGalerkin, D::Integer, w = m.w, b = m.b) whe
 end
 
 function solve_step(s::FeatureStepper{T}, data::StepData{T}, x₀::Vector{T}) where {T}
+    tolerance = T(s.method.tolerance) * eps(T)
+    isfinite(tolerance) && tolerance > 0 || throw(ArgumentError(
+        "the tolerance of $(s.method.tolerance) eps is $tolerance in $T"))
     inner = inner_unknowns(s.space)
     r = solve_equations(x -> discrete_equations(s.space, s.step, data, x), inner, x₀;
-        tolerance = T(s.method.tolerance) * eps(T), max_iterations = s.method.max_iterations)
+        tolerance, max_iterations = s.method.max_iterations)
     return (; r..., residual = relative_residual(inner, r.e))
 end
 

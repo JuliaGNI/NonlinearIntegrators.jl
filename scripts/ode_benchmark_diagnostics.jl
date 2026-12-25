@@ -826,9 +826,12 @@ end
 
 A Gauss rule with `order` nodes on each interval between `panels + 1` equidistant points of [0, 1]
 and the points `breaks`, at which the integrand may have a kink. A break that is `NaN`, outside
-(0, 1), or at most 1e-9 after another point or before the end is skipped.
+(0, 1), or at most 1e-9 after another point or before the end is skipped. `order` is at most 90,
+because above it the Gauss weights of QuadratureRules lose their accuracy.
 """
 function composite_rule(breaks, panels::Int, order::Int)
+    panels >= 1 && 1 <= order <= 90 || throw(ArgumentError(
+        "a composite rule needs at least 1 panel and 1 to 90 nodes, got $panels and $order"))
     rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
     # read here, because a comprehension over `rule`, whose inferred type is abstract, does not infer
     c, b = QuadratureRules.nodes(rule), QuadratureRules.weights(rule)
@@ -914,7 +917,8 @@ end
     coordinate_errors(q_num, q_ref, amplitude = coordinate_amplitudes(q_ref))
 
 The largest error of each coordinate over the states, divided by its amplitude. A coordinate with
-the amplitude 0 gives `NaN`, and one with a number that is not finite in `q_num` gives `Inf`.
+the amplitude 0 gives `NaN`, and one with a number that is not finite in `q_num` gives `Inf`. The
+reference must be finite, and the amplitudes finite and not negative.
 """
 function coordinate_errors(q_num::AbstractVector{<:AbstractVector{<:Real}},
         q_ref::AbstractVector{<:AbstractVector{<:Real}},
@@ -925,6 +929,10 @@ function coordinate_errors(q_num::AbstractVector{<:AbstractVector{<:Real}},
     all(q -> length(q) == length(amplitude), Iterators.flatten((q_num, q_ref))) ||
         throw(DimensionMismatch("a state has not the $(length(amplitude)) coordinates of the " *
                                 "amplitudes"))
+    all(q -> all(isfinite, q), q_ref) ||
+        throw(ArgumentError("the reference holds a number that is not finite"))
+    all(a -> isfinite(a) && a >= 0, amplitude) ||
+        throw(ArgumentError("an amplitude is negative or not finite: $amplitude"))
     return map(eachindex(amplitude)) do k
         iszero(amplitude[k]) && return NaN
         e = maximum(abs(Float64(a[k]) - Float64(b[k])) for (a, b) in zip(q_num, q_ref))
@@ -971,7 +979,9 @@ end
 """
     counted_problem(problem::LODEProblem) -> (problem, counter)
 
-The same problem with a force that counts its calls in an [`EvaluationCounter`](@ref).
+The same problem with a force that counts its calls in an [`EvaluationCounter`](@ref). In a run of
+`ode_features.jl` with `diagnostics = true` this counter also holds the calls of the diagnostics;
+the records of the steps hold those of the steps alone.
 """
 function counted_problem(problem::LODEProblem)
     e, counter = GeometricIntegratorsBase.equation(problem), EvaluationCounter(0, 0)
