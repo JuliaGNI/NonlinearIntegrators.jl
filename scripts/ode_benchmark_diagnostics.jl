@@ -1026,16 +1026,18 @@ function run_ode_diagnostics_selfchecks()
         @test occursin("start near the exact", vise_label(:harmonic_oscillator, "VISE"))
         @test vise_label(:morse_oscillator, "VISE") == "VISE"
 
-        # 11. The `ShallowNetADRev ReLU³ (S=4)` rows on Kepler's problem whose status round-off
-        # decides (K66) are marked so; negative control: every other row of the three runs keeps one
-        # expected status. The studies run on a few problems only, each into an empty directory
+        # 11. The `ShallowNetAD ReLU³ (S=4)` and `ShallowNetADRev ReLU³ (S=4)` rows on Kepler's
+        # problem whose status round-off decides (K66) are marked so; negative control: every other
+        # row of the three runs keeps one expected status. The studies run on a few problems only,
+        # each into an empty directory
         round_off(rows) = [r.stem for r in rows if r.expected_status == :ok_or_unconverged]
         mktempdir() do dir
             rows = run_study_core(; runs_dir = dir, results_dir = dir,
                 problems_subset = [:kepler_e09, :henon_heiles_chaotic])
-            @test round_off(rows) == ["core-kepler_e09-snadrev-relu3-s4"]
-            @test [r.expected_reason for r in rows if occursin("snadrev-relu3", r.stem)] ==
-                  ["K66", ""]
+            @test round_off(rows) ==
+                  ["core-kepler_e09-snad-relu3-s4", "core-kepler_e09-snadrev-relu3-s4"]
+            @test [r.expected_reason for r in rows if occursin(r"snad(rev)?-relu3", r.stem)] ==
+                  ["K66", "K66", "", ""]
         end
         mktempdir() do dir
             rows = run_study_convergence(; runs_dir = dir, results_dir = dir,

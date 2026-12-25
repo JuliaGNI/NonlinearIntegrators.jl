@@ -55,6 +55,7 @@ missing figure stays distinguishable from a failed run.
 | `run_oga_seeds.jl` | does the orthogonal-greedy seed change the answer? six variants |
 | `figures.jl` | globs `runs/`, renders, writes `results/`. **The only place `save` is called.** |
 | `compare_runs.jl` | compares two directories of archives numerically; the check for any change that is supposed to be a refactoring |
+| `ode_benchmark_autodiff.jl` | the core run of the ODE benchmark for `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` with 4 and 8 nodes, with and without the shift. Not part of the registry: it takes its output directory as the first argument, then the problems, and writes its records and `summary_autodiff.md` there |
 
 ### No figure code lives here
 

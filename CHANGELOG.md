@@ -120,9 +120,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VISE` with the single-cosine ansatz, on the convergence row of the Morse oscillator at `h = 2`
   and the core pendulum row (K67); the core Toda lattice rows of `ShallowNet` and
   `ShallowNetAutodiffReversible` with the ReLU³ basis (K68); and the core double-pendulum rows
-  of `ShallowNet`, `ShallowNetReversible` and `ShallowNetAutodiffReversible` with the ReLU³
-  basis (K69). The expected statuses follow a full sweep of the harness with Julia 1.13.5,
-  `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers` 0.1.10 and the SVD cut `eps(T)^(2/3)`.
+  of `ShallowNet`, `ShallowNetReversible`, `ShallowNetAutodiff` and
+  `ShallowNetAutodiffReversible` with the ReLU³ basis (K69). The expected statuses follow a full
+  sweep of the harness with Julia 1.13.5, `GeometricIntegratorsBase` 0.8.4, `GeometricSolvers`
+  0.1.10 and the SVD cut `eps(T)^(2/3)`, and those of the `ShallowNetAutodiff` rows with the ReLU³
+  basis later runs of these rows on 8 nodes. Apart from the double pendulum and from Kepler's
+  problem with `e = 0.9`, named below, each core and structure row of `ShallowNetAutodiff` with the
+  ReLU³ basis is expected `:ok`.
   The expected statuses of the `FreeKnotSpline(2)` convergence rows follow a re-run after #166
   with the same versions: the row on the Morse oscillator at `h = 2` raises on its first step and
   is expected `:failed` (K62) with the error text "the reduced action has no minimum in z". The
@@ -130,24 +134,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   convergence rows on the perturbed pendulum at `h` = 0.25, 0.5 and 2 and on the Morse oscillator
   at `h` = 0.25 and 0.5, the core rows on these two problems, and the structure row on the
   perturbed pendulum. Apart from the three rows named next, every other `FreeKnotSpline(2)` row of
-  the three studies is expected `:ok`. Round-off decides the status of six rows: the convergence
+  the three studies is expected `:ok`. Round-off decides the status of seven rows: the convergence
   rows of `FreeKnotSpline(2)` on the perturbed pendulum at `h = 1`, on the Morse oscillator at
-  `h = 0.125` and on the harmonic oscillator at `h = 0.25` (K97), and the rows of
+  `h = 0.125` and on the harmonic oscillator at `h = 0.25` (K97), the rows of
   `ShallowNetAutodiffReversible` with the ReLU³ basis of `S = 4` on Kepler's problem in the core
   study with `e = 0.9`, in the convergence study with `e = 0.7` at `h = 0.025` and in the structure
-  study with `e = 0.7` (K66). They are expected `:ok_or_unconverged`, which `ode_unexpected` and the
+  study with `e = 0.7`, and the core row of `ShallowNetAutodiff` with this basis on Kepler's problem
+  with `e = 0.9` (K66). They are expected `:ok_or_unconverged`, which `ode_unexpected` and the
   summary tables accept for `:ok` and `:unconverged` and for no other status. The self-checks run
-  the three studies on a few problems and test the marks of the three rows on Kepler's problem.
-  Every `ShallowNetAutodiffReversible` ReLU³ row of the core, structure, long-time and convergence
-  studies uses `GaussLegendreQuadrature(8)`, on which its long-time rows on the perturbed
-  pendulum and on Hénon–Heiles end every step `SUCCESS` (Gauss-4 leaves a residual of the step
-  equations that scales with h, and fails every step of both long runs, K59); the `VISE`
-  single-cosine ansatz for the pendulum fixes its centre at π; and the `ShallowNet` ReLU³ S=6
-  convergence rows and the ReLU³ seed-ablation rows run without the `regularization_factor`
-  shift.
+  the three studies on a few problems and test the marks of the four rows on Kepler's problem.
+  Every row of `ShallowNetAutodiff` and of `ShallowNetAutodiffReversible` with the ReLU³ basis of
+  `S = 4` in the core, structure, long-time, convergence and performance studies, and both methods
+  in the allocation profile, use `GaussLegendreQuadrature(8)`. On it the long-time rows of
+  `ShallowNetAutodiffReversible` on the perturbed pendulum and on Hénon–Heiles end every step
+  `SUCCESS` (Gauss-4 leaves a residual of the step equations that scales with h, and fails every
+  step of both long runs, K59). The performance row of `ShallowNetAutodiffReversible` on the Toda
+  lattice of 4 particles ends `InternalLineSearchFailed`, with 2 of 10 steps failed, so its time and
+  bytes per step include steps that do not converge (K68). The `VISE` single-cosine ansatz for the
+  pendulum fixes its centre at π, and the `ShallowNet` ReLU³ S=6 convergence rows and the ReLU³
+  seed-ablation rows run without the `regularization_factor` shift.
   Two more rows are expected `:unconverged` and cite no entry: `VPRKGauss(7)` on Hénon–Heiles at
   `h = 5`, where one of two steps ends at the iteration cap, and `VISE` with the single-sine
   ansatz on the oscillator from 0.9 times its usual start.
+- **A script runs the autodiff pair of the ODE benchmark on 4 and 8 nodes.**
+  `scripts/ode_benchmark_autodiff.jl <directory> [problem …]` makes the core run of
+  `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` with ReLU³ and `S = 4` on 4 and 8
+  Gauss–Legendre nodes, with a `regularization_factor` of 0 and of 1e-5, which gives 8 rows per
+  problem. Its default problems are the ten of the core study. It writes its records and the table
+  `summary_autodiff.md`, with the return code, the failed steps, the largest residual and the
+  largest error of each row, into the directory.
 - **The ODE benchmark and the convergence study record and show the outcome of the step solves.**
   - Each record of `run_ode_case` and `run_control_case` holds `retcode`, the failed solves
     `n_failed` of the planned `n_solves`, the largest absolute residual norm `max_residual` and
