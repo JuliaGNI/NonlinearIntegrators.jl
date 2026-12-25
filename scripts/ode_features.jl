@@ -733,8 +733,9 @@ result: the last number is at most `LARGEST_QUADRATURE_SHARE` of `dual_relative`
 The rule has 8 panels, cut at the kinks of `:relu3`, with max(8, ⌈n/2⌉) nodes on each. Here n is the
 number of unknowns per degree of freedom, and 3 + 3S for `S` moving or fitted features. With the
 default `nodes` it has more nodes than the rule of the step, except where n ≤ 16 and the kinks
-include the seven edges between the panels: there both rules are the same. For n ≤ 16, no
-kink, and 64 or more given `nodes` it is another rule and not a larger one.
+include the seven edges between the panels: there both rules are the same. With 64 or more given
+`nodes` it can be another rule and not a larger one, such as 64 nodes against 80 for n ≤ 16 and no
+kink.
 """
 function step_diagnostics(step, data::StepData{T}, problem) where {T}
     isempty(step.x) && return (; dual_residual = T(NaN), dual_relative = T(NaN),
