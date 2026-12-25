@@ -217,8 +217,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   polynomial of degree 3 with features whose slopes and biases the step solves for, on a
   `LODEProblem`, with one solver and one tolerance. A fourth form fits the features before each
   step and then holds them fixed; it is not symplectic and serves as a control. The record of a
-  step holds its relative residual on 64 nodes, with 8 more for each kink of a feature, which says
-  whether the quadrature rule of the step decides its result.
+  step holds its relative residual on a second rule, with 64 nodes or more, which says whether the
+  quadrature rule of the step decides its result.
   `scripts/ode_benchmark_diagnostics.jl` gains the dual residual of the curve of a step, the error
   of each coordinate over its amplitude, and a count of the evaluations of the force.
   `scripts/ode_benchmark_problems.jl` gains the stiff spring pendulum (`K = 1000`), the perturbed
