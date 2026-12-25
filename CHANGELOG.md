@@ -433,6 +433,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"0.7.4, 0.8"`. The one breaking change of 0.8 is that `TimeSeries` loses the type parameter `N`,
   its number of steps. No code of this package names a parameter of `TimeSeries`, so nothing else
   changes.
+- **The tests, the benchmark and the scripts allow `GeometricIntegrators` 0.22**: `"0.21"` becomes
+  `"0.21, 0.22"` in `test/Project.toml`, `benchmark/Project.toml` and `scripts/Project.toml`. The
+  breaking changes of 0.22 are in `VPRKpSecondary`, `VPRKpInternal`, `VPRKpLegendre` and the solver
+  options of the projected methods. None of the three uses them, so no code changes.
 
 ### Fixed
 
