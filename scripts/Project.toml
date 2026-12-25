@@ -52,7 +52,7 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 [compat]
 # 0.21 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.8, which
 # `NonlinearIntegrators` requires.
-GeometricIntegrators = "0.21"
+GeometricIntegrators = "0.21, 0.22"
 
 [sources]
 NonlinearIntegrators = {path = ".."}
