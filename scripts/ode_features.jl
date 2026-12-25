@@ -261,6 +261,16 @@ function orthonormal_transform(dA, W)
     return T
 end
 
+# The kinks of `:relu3` features in τ, at which a composite rule is cut. A slope of zero gives a
+# number that is not finite, which `composite_rule` skips.
+function feature_kinks(act, w, b)
+    act.name === :relu3 ? vec((1 .- b ./ w) ./ 2) : Float64[]
+end
+
+# The nodes of the Gauss rule of the transform, on each interval between the kinks: the fewest that
+# are exact for φ′ψ′ of each polynomial degree N < 80 that a step takes.
+const TRANSFORM_NODES = 79
+
 function TrialSpace(m::FeatureGalerkin, D::Integer, w = m.w, b = m.b)
     if m.kind === :frozen && isempty(w) && m.neurons > 0
         w, b = draw_features(m.neurons, D, m.seed)
@@ -269,10 +279,12 @@ function TrialSpace(m::FeatureGalerkin, D::Integer, w = m.w, b = m.b)
     (moving > 0 || m.neurons == 0) && ((w, b) = (zeros(0, D), zeros(0, D)))
     size(w, 2) == D || throw(ArgumentError("the features have $(size(w, 2)) columns for " *
                         "$D degrees of freedom"))
-    fine = fine_rule(Float64)      # the transform needs independence, not exact products
-    transform = [orthonormal_transform(
-                     raw_functions(m.degree, m.activation, w[:, k], b[:, k], fine.τ)[2],
-                     big.(fine.w)) for k in 1:D]
+    transform = map(1:D) do k
+        wₖ, bₖ = w[:, k], b[:, k]
+        rule = composite_rule(feature_kinks(m.activation, wₖ, bₖ), 1, TRANSFORM_NODES)
+        dA = raw_functions(m.degree, m.activation, wₖ, bₖ, rule.τ)[2]
+        orthonormal_transform(dA, big.(rule.w))
+    end
     return TrialSpace(m.degree, m.activation, w, b, moving, transform)
 end
 
@@ -410,21 +422,24 @@ function solve_equations(
     iterations = 0
     chunk = ForwardDiff.Chunk(min(length(x), 4))
     config = ForwardDiff.JacobianConfig(y -> equations(y).F, x, chunk)
-    status(code) = (; x, e, start_p, iterations, status = code)
+    # the state is an argument: a closure over a variable that the loop assigns does not infer
+    result(status, x, e, iterations) = (; x, e, start_p, iterations, status)
     while true
         all(isfinite, e.F) && all(isfinite, e.p) && isfinite(e.momentum) &&
-        isfinite(e.length) || return status(:nonfinite)
+        isfinite(e.length) || return result(:nonfinite, x, e, iterations)
         s, l = equation_scales(e)
         # the equations of the slopes are products of a momentum and a length, which need their digits
         any(inner) && !(floatmin(T) / eps(T) < s * l < floatmax(T) * eps(T)) &&
-            return status(:nonfinite)
-        relative_residual(inner, e) <= tolerance && return status(:converged)
-        iterations == max_iterations && return status(:maxiters)
-        J = ForwardDiff.jacobian(y -> equations(y).F, x, config, Val(false))
+            return result(:nonfinite, x, e, iterations)
+        relative_residual(inner, e) <= tolerance &&
+            return result(:converged, x, e, iterations)
+        iterations == max_iterations && return result(:maxiters, x, e, iterations)
+        # the chunk size is a value, so the type of the result does not infer
+        J = ForwardDiff.jacobian(y -> equations(y).F, x, config, Val(false))::Matrix{T}
         columns = [inner[i] ? one(T) : l for i in eachindex(x)]
         G = reduce(hcat, [relative_equations(view(J, :, i), inner, s, l) .* columns[i]
                           for i in eachindex(x)])
-        all(isfinite, G) || return status(:nonfinite)
+        all(isfinite, G) || return result(:nonfinite, x, e, iterations)
         r = relative_equations(e.F, inner, s, l)
         U = svd(G)
         rank = count(>(eps(T)^T(7 // 10) * U.S[1]), U.S)
@@ -441,7 +456,7 @@ function solve_equations(
             end
             α /= 2
         end
-        accepted || return status(:stalled)
+        accepted || return result(:stalled, x, e, iterations)
     end
 end
 
@@ -539,13 +554,19 @@ struct FeatureStepper{T, M <: FeatureGalerkin, SP <: TrialSpace, NP}
     start::NP                    # the stepper of the polynomial start, or nothing
 end
 
+# The nodes per panel of the diagnostics and of the fit. They grow with the unknowns, for a moving or
+# fitted dictionary with those of its polynomial start, so that the three share one rule.
+function diagnostic_order(m::FeatureGalerkin)
+    max(8, cld(m.degree + (m.kind === :frozen ? 1 : 3) * m.neurons, 2))
+end
+
 function FeatureStepper{T}(m::FeatureGalerkin, D::Integer, w = m.w, b = m.b) where {T}
     # a fitted dictionary gets its space in each step, and holds that of the polynomial until then
     space = m.kind === :fitted && isempty(w) ?
             TrialSpace(polynomial_galerkin(m.degree), D) : TrialSpace(m, D, w, b)
     # a kink lies on an edge between two Gauss rules
-    kinks = m.activation.name === :relu3 ? vec((1 .- space.b ./ space.w) ./ 2) : Float64[]
-    fine = fine_rule(Float64; breaks = kinks)
+    kinks = feature_kinks(m.activation, space.w, space.b)
+    fine = fine_rule(Float64; breaks = kinks, order = diagnostic_order(m))
     pieces = length(composite_rule(kinks, 1, 1).lengths)
     rule = composite_rule(kinks, 1, pieces == 1 ? m.nodes : max(8, cld(m.nodes, pieces)))
     N = m.degree + 3 * m.neurons
@@ -585,7 +606,7 @@ end
 # features to its velocity. Returns the stepper of the step, its start and the L² error of the fit.
 function fitted_start(s::FeatureStepper{T}, polynomial, x) where {T}
     m, D = s.method, dimension(s.space)
-    fine = fine_rule(Float64)
+    fine = fine_rule(Float64; order = diagnostic_order(m))
     δ = displacement(polynomial, x)
     # the velocity dq/dτ of the polynomial step minus δ, for each degree of freedom
     targets = map(1:D) do k
@@ -600,8 +621,11 @@ function fitted_start(s::FeatureStepper{T}, polynomial, x) where {T}
     end
     w, b = reduce(hcat, [fit.w for fit in fits]), reduce(hcat, [fit.b for fit in fits])
     fitted = FeatureStepper{T}(m, D, w, b)
+    # least squares, because the φⱼ′ are not orthonormal on the nodes of `fine`
+    sw = sqrt.(fine.w)
     x₀ = reduce(vcat,
-        [vcat(δ[k], T.(Float64.(fitted.fine.dΦ[k])' * (fine.w .* targets[k]))) for k in 1:D])
+        [vcat(δ[k], T.((sw .* Float64.(fitted.fine.dΦ[k])) \ (sw .* targets[k])))
+         for k in 1:D])
     return fitted, x₀, error
 end
 
@@ -700,11 +724,17 @@ const LARGEST_QUADRATURE_SHARE = 0.1
     step_diagnostics(step, data, problem) ->
         (; dual_residual, dual_relative, refined_residual, resolved)
 
-The residuals of a step on the nodes of [`fine_rule`](@ref): the two numbers of
+The residuals of a step on the nodes of a [`fine_rule`](@ref): the two numbers of
 [`dual_residual`](@ref), and the relative residual of the equations of the step with that rule in
 the place of its own. `resolved` says that the quadrature rule of the step does not decide its
 result: the last number is at most `LARGEST_QUADRATURE_SHARE` of `dual_relative`, or at most
 100 eps.
+
+The rule has 8 panels, cut at the kinks of `:relu3`, with max(8, ⌈n/2⌉) nodes on each. Here n is the
+number of unknowns per degree of freedom, and 3 + 3S for `S` moving or fitted features. With the
+default `nodes` it has more nodes than the rule of the step, except where n ≤ 16 and the kinks
+include the seven edges between the panels: there both rules are the same. For n ≤ 16, no
+kink, and 64 or more given `nodes` it is another rule and not a larger one.
 """
 function step_diagnostics(step, data::StepData{T}, problem) where {T}
     isempty(step.x) && return (; dual_residual = T(NaN), dual_relative = T(NaN),
@@ -806,6 +836,12 @@ over all degrees of freedom together; and the features of the best curve. A cons
 the error 0. `velocity` is a D × M matrix of dq/dτ at the nodes of `fine_rule(Float64)`. For the
 moving and fitted dictionaries the error is that of the best of `method.starts` fits, an upper
 bound.
+
+The norm and the best curve are those of the 64 nodes of `fine_rule(Float64)`, so for a polynomial of
+high degree the error lies below the L² error. For the velocity P₁ + … + P_N in the Legendre
+polynomials of z and the degree N it is lower by 1e-8 of the L² error at N = 12, 6e-5 at N = 16,
+1 % at N = 20, 14 % at N = 24 and 90 % at N = 36, and by more for a velocity that holds more of the
+degrees above N.
 """
 function best_approximation(m::FeatureGalerkin, velocity::AbstractMatrix{<:Real})
     fine = fine_rule(Float64)
@@ -831,8 +867,9 @@ function best_approximation(m::FeatureGalerkin, velocity::AbstractMatrix{<:Real}
             w[:, k], b[:, k] = fit.w, fit.b
             left += fit.error^2
         else
-            rest = v - tab.dΦ[k] * (tab.dΦ[k]' * (fine.w .* v))
-            left += sum(fine.w .* rest .^ 2)
+            # least squares, because the φⱼ′ are not orthonormal on the nodes of `fine`
+            A, y = sqrt.(fine.w) .* tab.dΦ[k], sqrt.(fine.w) .* v
+            left += sum(abs2, y - A * (A \ y))
         end
     end
     # the entries are at most 1, so a smaller norm is the round-off of the mean

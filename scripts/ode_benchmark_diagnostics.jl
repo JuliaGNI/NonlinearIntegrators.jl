@@ -830,31 +830,33 @@ and the points `breaks`, at which the integrand may have a kink. A break that is
 """
 function composite_rule(breaks, panels::Int, order::Int)
     rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
+    # read here, because a comprehension over `rule`, whose inferred type is abstract, does not infer
+    c, b = QuadratureRules.nodes(rule), QuadratureRules.weights(rule)
     edges = [0.0]
     for x in sort!(vcat(collect(1:(panels - 1)) ./ panels, Float64.(collect(breaks))))
         edges[end] + 1e-9 < x < 1 - 1e-9 && push!(edges, x)
     end
     lengths = diff(push!(edges, 1.0))
-    τ = reduce(vcat, [edges[k] .+ lengths[k] .* QuadratureRules.nodes(rule)
-                      for k in eachindex(lengths)])
-    w = reduce(vcat, [l .* QuadratureRules.weights(rule) for l in lengths])
+    τ = reduce(vcat, [edges[k] .+ lengths[k] .* c for k in eachindex(lengths)])
+    w = reduce(vcat, [l .* b for l in lengths])
     return (; τ, w, lengths)
 end
 
 """
     fine_rule(T = Float64; breaks = (), panels = 8, order = 8) -> (; τ, w, primitive)
 
-The [`composite_rule`](@ref) of the diagnostics of a step. `primitive * f.(τ)` holds the integrals
-of `f` from 0 to each node.
+The [`composite_rule`](@ref) with `order` nodes on each interval, 64 nodes with the defaults.
+`primitive * f.(τ)` holds the integrals of `f` from 0 to each node.
 """
 function fine_rule(::Type{T} = Float64; breaks = (), panels::Int = 8,
         order::Int = 8) where {T <: AbstractFloat}
-    rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
-    c, b = QuadratureRules.nodes(rule), QuadratureRules.weights(rule)
     (; τ, w, lengths) = composite_rule(breaks, panels, order)
-    # the integrals of the Lagrange polynomials of the nodes c from 0 to each node
-    inner = [c[i]^j / j for i in 1:order, j in 1:order] /
-            [c[i]^(j - 1) for i in 1:order, j in 1:order]
+    unit = composite_rule((), 1, order)
+    c, b = big.(unit.τ), unit.w
+    # the integrals of the Lagrange polynomials of the nodes c from 0 to each node, in `BigFloat`,
+    # because the matrix of the powers is too ill-conditioned for `Float64` at a high order
+    inner = Matrix{Float64}([c[i]^j / j for i in 1:order, j in 1:order] /
+                            [c[i]^(j - 1) for i in 1:order, j in 1:order])
     primitive = zeros(length(τ), length(τ))
     for k in eachindex(lengths)
         at = ((k - 1) * order + 1):(k * order)
