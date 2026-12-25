@@ -151,7 +151,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step of both long runs, K59). The performance row of `ShallowNetAutodiffReversible` on the Toda
   lattice of 4 particles ends `InternalLineSearchFailed`, with 2 of 10 steps failed, so its time and
   bytes per step include steps that do not converge (K68). The `VISE` single-cosine ansatz for the
-  pendulum fixes its centre at π; and the `ShallowNet` ReLU³ S=6 convergence rows and the ReLU³
+  pendulum fixes its centre at π, and the `ShallowNet` ReLU³ S=6 convergence rows and the ReLU³
   seed-ablation rows run without the `regularization_factor` shift.
   Two more rows are expected `:unconverged` and cite no entry: `VPRKGauss(7)` on Hénon–Heiles at
   `h = 5`, where one of two steps ends at the iteration cap, and `VISE` with the single-sine
