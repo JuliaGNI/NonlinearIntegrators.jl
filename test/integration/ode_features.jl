@@ -151,12 +151,32 @@ end
     @test step.fit_error≈errors[4] rtol=1e-6
     @test all(s -> maximum(abs, vcat(step_features(s)...)) <= 100, fits)
     # the momentum of the start is that of its curve, which is the chord of a linear dictionary
-    chord, data, _ = one_step(PENDULUM, 0.5, polynomial_galerkin(3))
+    pendulum = with_initial_state(PENDULUM, [0.5], [0.3])
+    chord, _, _ = one_step(pendulum, 0.5, polynomial_galerkin(3))
     @test chord.start_status === :chord && isnan(chord.fit_error)
-    @test chord.start_q ≈ data.q .+ 0.5 .* data.p
-    @test chord.start_p≈data.p .+ 0.25 * sin(data.q[1]) atol=1e-14
+    @test chord.start_q ≈ [0.65]
+    # p₁ = p₀ + h ∫ τ sin(0.5 + 0.15 τ) dτ
+    ∫ = -cos(0.65) / 0.15 + (sin(0.65) - sin(0.5)) / 0.15^2
+    @test chord.start_p≈[0.3 + 0.5 * ∫] atol=1e-13
+    # the fit of a curve at rest keeps its first start: the draw of the seed 1000 × 3 + 1, times 2
+    kept = best_approximation(fitted_galerkin(:tanh, 2; seed = 3), zeros(1, 64))
+    @test (kept.w, kept.b) == 2 .* draw_features(2, 1, 3001)
+    # a jump of the velocity asks for a slope above 100
+    fine = fine_rule(Float64)
+    B = zeros(64, 0)
+    target = feature_velocities(FEATURE_ACTIVATIONS.tanh, [400.0], [40.0], fine.τ)[1][:, 1]
+    steep = fit_features(
+        FEATURE_ACTIVATIONS.tanh, B, ones(64), fine.τ, target, [90.0], [9.0])
+    @test 90 < only(steep.w) <= 100
+    # the polynomial step before the fit, with its nodes, tolerance and iterations
+    first_step(m) = FeatureStepper{Float64}(m, 1).start
+    s = first_step(moving_galerkin(:tanh, 1; nodes = 7, tolerance = 50, max_iterations = 9))
+    @test (unknowns(s.method), length(s.step.τ)) == (6, 14)
+    @test (s.method.tolerance, s.method.max_iterations) == (50, 9)
+    s = first_step(fitted_galerkin(:tanh, 24))
+    @test (unknowns(s.method), length(s.step.τ)) == (75, 80)
     # a given start at the solution needs no iteration
-    given, _, _ = one_step(PENDULUM, 0.5, polynomial_galerkin(3); start = chord.x)
+    given, _, _ = one_step(pendulum, 0.5, polynomial_galerkin(3); start = chord.x)
     @test given.start_status === :given && given.iterations == 0 && given.q == chord.q
     @test_throws r"^DimensionMismatch: the start has 2 unknowns" one_step(
         PENDULUM, 0.5, polynomial_galerkin(3); start = [0.0, 0.0])
@@ -199,8 +219,9 @@ end
         polynomial_galerkin(24), polynomial_galerkin(25), polynomial_galerkin(30),
         polynomial_galerkin(6; nodes = 7), polynomial_galerkin(6; nodes = 80))) ==
           (32, 33, 38, 7, 80)
-    # the kinks of relu3: 0.25, once more 1e-10 after it, one on the edge 0 and none for the slope 0
-    w, b = [1.0; 1.0; 1.0; 0.0;;], [0.5; 0.5 - 2e-10; 1.0; 0.3;;]
+    # the kinks of relu3: 0.25, once more 1e-10 after it, one on the edge 0, one 1e-10 before the
+    # edge 1, and none for the slope 0
+    w, b = [1.0; 1.0; 1.0; 1.0; 0.0;;], [0.5; 0.5 - 2e-10; 1.0; -1 + 2e-10; 0.3;;]
     @test nodes_of(frozen_galerkin(:relu3, w, b)) == 2 * 16
     @test nodes_of(frozen_galerkin(:relu3, w, b; nodes = 12)) == 2 * 8
     @test nodes_of(frozen_galerkin(:relu3, -ones(1, 2), [0.0 0.5]), 2) == 3 * 11
@@ -302,17 +323,45 @@ end
     end
 end
 
+# The spring pendulum without its spring: a free fall, whose curve is a polynomial of degree 2
+const FALL = ODEProblemSpec(
+    :fall, "", :stress, 2, 1.0, 0.5, [0.5], 0.01, [1.05, 0.0], [0.3, 0.2],
+    (q0, p0; timespan, timestep) -> build_spring_pendulum_lode(
+        q0, p0; timespan, timestep, parameters = (m = 1.0, l = 1.0, g = 1.0, K = 0.0)),
+    SPRING.hamiltonian, nothing, "")
+
+@testset "solver" begin
+    # equations in the unknowns alone, with the momentum 1 and the length l
+    function solve(F, x; max_iterations = 1, inner = falses(length(x)), l = 1.0)
+        equations(x) = (;
+            F = F(x), p = zero(x), momentum = one(eltype(x)), length = convert(eltype(x), l))
+        r = solve_equations(equations, inner, x; tolerance = eps(), max_iterations)
+        return r.status, r.x
+    end
+    # an unknown of the size l and a slope of the size 1: the scaled Jacobian is the identity
+    status, x = solve(x -> [x[1] / 1e-14 - 1, 1e-14 * (x[2] - 1)], [0.0, 0.0];
+        inner = [false, true], l = 1e-14)
+    @test status === :converged && x ≈ [1e-14, 1]
+    # singular values are cut below eps^(7/10) = 1.1e-11 of the largest
+    status, x = solve(x -> [x[1], 3e-11 * (x[2] - 1)], [1.0, 0.0])
+    @test status === :converged && x ≈ [0, 1]
+    status, x = solve(x -> [x[1], 3e-12 * (x[2] - 1)], [1.0, 0.0])
+    @test status === :maxiters && x ≈ [0, 0]
+    # 12 trials, each with half the step: the last has α = 2⁻¹¹
+    wall(α) = x -> abs(x[1] - 1) <= α ? copy(x) : fill(convert(eltype(x), NaN), 1)
+    @test solve(wall(2.0^-11), [1.0]) == (:maxiters, [1 - 2.0^-11])
+    @test solve(wall(2.0^-12), [1.0]) == (:stalled, [1.0])
+    # a trial is taken when the norm falls by more than α / 10⁴
+    slow(κ) = x -> x[1] >= 1 ? copy(x) : [1 - κ * (1 - x[1])]
+    @test solve(slow(2e-4), [1.0]) == (:maxiters, [0.0])
+    @test solve(slow(5e-5), [1.0]) == (:stalled, [1.0])
+end
+
 @testset "singular directions" begin
-    # a free fall is a polynomial of degree 2, so every output weight is zero
-    fall(q0, p0; timespan, timestep) = build_spring_pendulum_lode(
-        q0, p0; timespan, timestep,
-        parameters = (m = 1.0, l = 1.0, g = 1.0, K = 0.0))
-    spec = ODEProblemSpec(
-        :fall, "", :stress, 2, 1.0, 0.5, [0.5], 0.01, [1.05, 0.0], [0.3, 0.2],
-        fall, SPRING.hamiltonian, nothing, "")
+    # the curve is in the space of the polynomial, so every output weight is zero
     for T in (Float64, Float32), S in 1:2
 
-        step, _, _ = one_step(spec, 0.5, moving_galerkin(:tanh, S), T)
+        step, _, _ = one_step(FALL, 0.5, moving_galerkin(:tanh, S), T)
         @test step.converged
         @test largest(step.q, [1.2, -0.025]) < 64 * eps(T)
     end
@@ -341,6 +390,17 @@ end
     sol, steps = run_steps(KEPLER, 0.1, 4, polynomial_galerkin(6; tolerance = 1e-3))
     @test all(s -> s.status === :stalled && s.residual < 32 * eps(), steps)
     @test solver_outcome(sol).retcode == "Stalled"
+    # the first of two failures gives the code of the run
+    record(status, iterations, residual) = (;
+        status, converged = status === :converged, iterations, residual, momentum = 2.0)
+    write_outcome!(sol,
+        [
+            record(:converged, 1, 1e-16), record(:stalled, 2, 3e-13), record(:maxiters, 4, 2e-13)],
+        false)
+    @test solver_outcome(sol) == (; retcode = "Stalled", n_failed = 2, max_residual = 6e-13)
+    @test (
+        sol.stats.naccept, sol.stats.nnonliniter, sol.stats.nmaxiters, sol.stats.nstalled,
+        sol.stats.nnonfinite) == (3, 7, 1, 1, 0)
     good, steps = run_steps(PENDULUM, 0.5, 4, polynomial_galerkin(3))
     @test all(s -> s.converged && s.residual <= 32 * eps(), steps)
     @test solver_outcome(good).retcode == "Success" && solver_outcome(good).n_failed == 0
@@ -357,6 +417,15 @@ end
         @test isfinite(sol.q[2][1]) &&
               all(n -> isnan(sol.q[n][1]) && isnan(sol.p[n][1]), 3:6)
     end
+    # a force that is NaN at the last of the 14 nodes of the polynomial start, 0.993, and finite at
+    # the 7 nodes of the moving step: the step ends with its start
+    late(F, t, q, v, params) = (F[1] = t > 0.98 ? eltype(F)(NaN) : sin(q[1]); nothing)
+    pr = LODEProblem(
+        _pendulum_ϑ!, late, _pendulum_ω!, _pendulum_l, (0.0, 1.0), 1.0, [1.0], [0.3];
+        v̄ = _pendulum_v̄!, f̄ = late, parameters = (m = 1.0, l = 1.0, g = 1.0))
+    step = only(integrate(pr, moving_galerkin(:tanh, 1; nodes = 7))[2])
+    @test step.status === step.start_status === :nonfinite
+    @test only(integrate(pr, polynomial_galerkin(6; nodes = 7))[2]).converged
     # finite equations, and an end momentum above floatmax
     big_ = floatmax(Float64)
     push_(F, t, q, v, params) = (F[1] = 0.4 * big_; nothing)
@@ -423,6 +492,9 @@ end
     end
     broken = dual_residual(pr, 0.0, h, fill(NaN, 1, 64), fill(NaN, 1, 64))
     @test isnan(broken.dual) && isnan(broken.relative)
+    broken = dual_residual(
+        pr, 0.0, h, zeros(1, 64), [j == 9 ? Inf : 1.0 for _ in 1:1, j in 1:64])
+    @test isnan(broken.dual) && isnan(broken.relative)
     @test_throws r"^DimensionMismatch: Q and V need 64" dual_residual(
         pr, 0.0, h, zeros(1, 5), zeros(1, 5))
     @test_throws r"^DimensionMismatch: Q and V need 64" dual_residual(
@@ -441,16 +513,19 @@ end
     kinks = step_diagnostics(one_step(PENDULUM, 0.5, frozen_galerkin(:relu3, 3))...)
     @test kinks.resolved && kinks.refined_residual < 1e-12
     @test step_diagnostics(one_step(PENDULUM, 0.125, frozen_galerkin(:tanh, 6))...).resolved
-    few = step_diagnostics(
-        one_step(PENDULUM, 0.125, frozen_galerkin(:tanh, 6; nodes = 14))...)
-    @test !few.resolved && few.refined_residual > 0.1 * few.dual_relative
+    # a share of 0.78, 0.35 and 0.06 of the dual residual, against the bound 0.1
+    for (nodes, resolved) in ((14, false), (22, false), (24, true))
+        s = step_diagnostics(one_step(PENDULUM, 0.125, frozen_galerkin(:tanh, 6; nodes))...)
+        @test s.resolved == resolved == (s.refined_residual <= 0.1 * s.dual_relative)
+    end
     k = sqrt(1000.0) * 0.6 / 2
     fast = frozen_galerkin(:sin, fill(k, 2, 2), repeat([0.0, π / 2], 1, 2); degree = 4)
     @test step_diagnostics(one_step(SPRING, 0.6, fast)...).resolved
     # a step at the round-off of both residuals is resolved, whatever their ratio
-    exact = step_diagnostics(one_step(with_initial_state(PHASE, [0.0], [0.0]), 0.5,
-        polynomial_galerkin(3))...)
-    @test exact.resolved && exact.dual_relative == 0
+    exact = [step_diagnostics(one_step(FALL, h, polynomial_galerkin(3))...)
+             for h in 0.1:0.1:1.0]
+    @test all(s -> s.resolved && s.dual_relative < 8 * eps(), exact)
+    @test any(s -> s.refined_residual > 0.1 * s.dual_relative, exact)
 end
 
 @testset "coordinate errors" begin
@@ -459,6 +534,8 @@ end
     e = coordinate_errors(num, ref)
     @test e[1:2]≈[0.1, 0.1] rtol=1e-3
     @test isnan(e[3])
+    # no amplitude, with an error
+    @test isnan(only(coordinate_errors([[1.5], [1.5]], [[1.0], [1.0]])))
     @test coordinate_errors(num, ref, [2.0, 1.0, 1.0])≈[0.05, 0.001, 0.0] atol=1e-10
     num[3][2] = NaN
     @test coordinate_errors(num, ref)[2] == Inf

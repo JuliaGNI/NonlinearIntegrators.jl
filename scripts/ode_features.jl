@@ -154,7 +154,7 @@ end
 The polynomial of degree 3 and `S` features whose slopes and biases the step solves for, with the
 activation `σ`: `:tanh` or `:sin`. The solve starts at the best of `starts` fits of the features to
 the step of the polynomial of degree 3 + 3S, which has the same number of unknowns. That first
-step has at least 3 + 3S + 8 nodes, also where `nodes` is smaller.
+step has at least min(80, 3 + 3S + 8) nodes, also where `nodes` is smaller.
 """
 function moving_galerkin(
         σ::Symbol, S::Integer; seed::Integer = 1, starts::Integer = 4, kwargs...)
@@ -434,8 +434,8 @@ function solve_equations(
         for _ in 1:12
             y = x .+ α .* dx
             trial = equations(y)
-            if all(isfinite, trial.F) &&
-               norm(relative_equations(trial.F, inner, s, l)) < (1 - α / 10000) * norm(r)
+            # `false` for a trial that is not finite
+            if norm(relative_equations(trial.F, inner, s, l)) < (1 - α / 10000) * norm(r)
                 x, e, accepted = y, trial, true
                 break
             end
@@ -494,7 +494,7 @@ function fit_features(act, B, sw, τs, target, w, b; iterations = 60)
         progress = false
         for _ in 1:12
             y = z - vcat(J, Diagonal(sqrt.(μ .* damping))) \ vcat(fit.residual, zeros(2S))
-            if all(isfinite, y) && maximum(abs, y) <= LARGEST_SLOPE
+            if maximum(abs, y) <= LARGEST_SLOPE      # `false` for a NaN
                 trial = project(y)
                 if norm(trial.residual) < norm(fit.residual)
                     progress = norm(trial.residual) < (1 - 1e-6) * norm(fit.residual)
@@ -697,7 +697,8 @@ end
 const LARGEST_QUADRATURE_SHARE = 0.1
 
 """
-    step_diagnostics(step, data, problem) -> (; dual_residual, dual_relative, refined_residual, resolved)
+    step_diagnostics(step, data, problem) ->
+        (; dual_residual, dual_relative, refined_residual, resolved)
 
 The residuals of a step on the nodes of [`fine_rule`](@ref): the two numbers of
 [`dual_residual`](@ref), and the relative residual of the equations of the step with that rule in
