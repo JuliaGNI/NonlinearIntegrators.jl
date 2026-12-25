@@ -1,7 +1,7 @@
 # Scripts
 
-Exploratory drivers and studies. Unlike `benchmark/`, nothing here is run by the docs build or by
-CI — these are for investigating one question at a time.
+Exploratory drivers and studies, for investigating one question at a time. Unlike `benchmark/`, the
+docs build runs nothing here. CI runs no study; it runs the tests of the files that `test/` includes.
 
 **Code here, data in `runs/`, figures in `results/`.** Both output directories are at the
 repository root and git-ignored; the rule is in `Packages/CLAUDE.md` and the reasoning in
@@ -56,6 +56,7 @@ missing figure stays distinguishable from a failed run.
 | `figures.jl` | globs `runs/`, renders, writes `results/`. **The only place `save` is called.** |
 | `compare_runs.jl` | compares two directories of archives numerically; the check for any change that is supposed to be a refactoring |
 | `ode_benchmark_autodiff.jl` | the core run of the ODE benchmark for `ShallowNetAutodiff` and `ShallowNetAutodiffReversible` with 4 and 8 nodes, with and without the shift. Not part of the registry: it takes its output directory as the first argument, then the problems, and writes its records and `summary_autodiff.md` there |
+| `ode_features.jl` | one Galerkin variational step for a `LODEProblem` with three dictionaries of trial functions: `polynomial_galerkin`, `frozen_galerkin` and `moving_galerkin`, and the control `fitted_galerkin`. `integrate` returns the solution and one record per step: its status, residuals, start and evaluations; `step_features` gives the features of a step. `best_approximation` gives the error of the best trial curve for a given curve. Include `ode_benchmark_problems.jl` and `ode_benchmark_diagnostics.jl` first; it runs nothing |
 
 ### No figure code lives here
 
