@@ -708,13 +708,12 @@ Surfaced while updating to `SymbolicNeuralNetworks` 0.4 and writing
   steps of the last of these three rows fail, at a residual of up to 3.2e-13, measured by
   `scripts/ode_benchmark_autodiff.jl` with Julia 1.13.5, GeometricIntegratorsBase 0.8.4 and
   GeometricSolvers 0.1.10; the number of failed steps of the other two is not determined. The row
-  `core-double_pendulum-snad-relu3-s4` (8 nodes, `symbolic = false`)
-  ends `Stalled` in 99 of 100 steps on a Mac and in 98 on the DGX Spark, at a residual of up to
-  2.8e-12 against the default `f_abstol` of 1.2e-14, with a largest absolute error of 3.9e-9. From
-  100 starts perturbed by a relative 1e-15 on the DGX Spark, every run ends `Stalled`, with 96 to
-  100 failed steps. This row is measured with Julia 1.13.5 and GeometricIntegratorsBase 0.8.4. The
-  cause is not determined. The benchmark marks the four rows `expected_status = :unconverged` with
-  this ID.
+  `core-double_pendulum-snad-relu3-s4` (8 nodes, `symbolic = false`) ends `Stalled` in 99 of 100
+  steps on a Mac and in 98 on the DGX Spark, at a residual of up to 2.8e-12 against the default
+  `f_abstol` of 1.2e-14, with a largest absolute error of 3.9e-9. From 100 starts perturbed by a
+  relative 1e-15 on the DGX Spark, every run ends `Stalled`, with 96 to 100 failed steps. This row
+  is measured with Julia 1.13.5 and GeometricIntegratorsBase 0.8.4. The cause is not determined.
+  The benchmark marks the four rows `expected_status = :unconverged` with this ID.
 - kind: defect
 - found: #163, sweep of the harness
 
