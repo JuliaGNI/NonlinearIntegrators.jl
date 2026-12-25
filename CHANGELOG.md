@@ -414,6 +414,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   One seed gives the same network at every precision, up to that rounding, so a `DenseNet` with the
   seed `LSGD()` gives other numbers at an element type other than `Float64`. The `Float64` numbers
   do not change. This fixes K88.
+- **The package allows GeometricSolutions 0.8**: `GeometricSolutions = "0.7.4"` becomes
+  `"0.7.4, 0.8"`. The one breaking change of 0.8 is that `TimeSeries` loses the type parameter `N`,
+  its number of steps. No code of this package names a parameter of `TimeSeries`, so nothing else
+  changes.
 
 ### Fixed
 
