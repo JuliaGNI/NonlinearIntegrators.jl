@@ -1030,9 +1030,10 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
   A step that does not converge leaves the discrete action not stationary to the tolerance, and it
   is not symplectic to round-off. The defect of `symplecticity_defect` for one step with `:tanh` is
   3.3e-2 on `:spring_pendulum` with the step 0.3 and S = 1, where none of the 8 solves converges, and
-  2.1e-10 on `:pendulum` with the step 0.5 and S = 2, where all 4 converge. The record of each step holds the status, and the return code of the
-  run is not `Success`. A study that uses this dictionary gives the share of converged steps beside
-  each error and each defect. Measured with Julia 1.13.5 on Linux aarch64, GeometricProblems 0.11.0.
+  2.1e-10 on `:pendulum` with the step 0.5 and S = 2, where all 4 converge. The record of each
+  step holds the status, and the return code of the run is not `Success`. A study that uses this
+  dictionary gives the share of converged steps beside each error and each defect. Measured with
+  Julia 1.13.5 on Linux aarch64, GeometricProblems 0.11.0.
 - kind: defect
 - found: #182, review; the plan of the change keeps one solver and one tolerance for every dictionary
 

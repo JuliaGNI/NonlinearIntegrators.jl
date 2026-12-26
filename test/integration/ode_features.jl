@@ -565,7 +565,7 @@ end
     @test outcome.retcode == "MaxIters" && outcome.n_failed == 4
     @test outcome.max_residual ≈ maximum(s -> s.residual * s.momentum, steps)
     # moving steps that stop far above the default tolerance: with the initial data and the start of
-    # the solve moved by up to 64 ulp, 21 of 21 stop at a residual above 4e4 eps
+    # the solve moved by up to 64 ulp, 21 of 21 stop at a residual above 3e4 eps
     for (spec, h, S, T) in ((SPRING, 0.3, 1, Float64), (SPRING, 0.3, 1, Float32),
         (KEPLER, 0.4, 2, Float64))
         sol, steps = run_steps(spec, h, 1, moving_galerkin(:tanh, S), T)
