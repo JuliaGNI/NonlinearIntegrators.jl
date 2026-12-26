@@ -66,7 +66,7 @@ ExplicitImports = "1.15"
 # 0.21 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.8, which
 # `NonlinearIntegrators` requires.
 GeometricIntegrators = "0.21, 0.22"
-GeometricProblems = "0.10.1"
+GeometricProblems = "0.10.1, 0.11"
 InteractiveUtils = "1"
 # On Julia 1.12, JLD2 0.4.28 (the oldest release the resolve admits), 0.4.46 to 0.4.53 and 0.5.0
 # to 0.5.7 fail to precompile, and 0.4.54 and 0.5.8 to 0.5.11 deadlock in `load`. 0.4.55 and
