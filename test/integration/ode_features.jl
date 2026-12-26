@@ -645,7 +645,7 @@ end
     kinks = step_diagnostics(one_step(PENDULUM, 0.5, frozen_galerkin(:relu3, 3))...)
     @test kinks.resolved && kinks.refined_residual < 1e-12
     @test step_diagnostics(one_step(PENDULUM, 0.125, frozen_galerkin(:tanh, 6))...).resolved
-    # a share of 0.78, 0.35 and 0.06 of the dual residual, against the bound 0.1
+    # a share of 0.73, 0.35 and 0.06 of the dual residual, against the bound 0.1
     for (nodes, resolved) in ((14, false), (22, false), (24, true))
         s = step_diagnostics(one_step(PENDULUM, 0.125, frozen_galerkin(:tanh, 6; nodes))...)
         @test s.resolved == resolved == (s.refined_residual <= 0.1 * s.dual_relative)
