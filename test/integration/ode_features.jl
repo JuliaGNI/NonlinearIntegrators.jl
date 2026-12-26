@@ -112,6 +112,18 @@ end
     @test (@inferred composite_rule((), 2, 3)) isa NamedTuple
     @test (@inferred fine_rule(Float32)) isa NamedTuple
     @test (@inferred dual_residual(pr, 0.0, 0.5, zeros(1, 64), zeros(1, 64))) isa NamedTuple
+    # a whole step: the type of a method does not hold its kind, so a step with a fit infers as the
+    # union of the records of a fitted and of a moving dictionary, which `@inferred` refuses
+    concrete(R) = R isa Union ? concrete(R.a) && concrete(R.b) : isconcretetype(R)
+    for T in (Float64, Float32), (spec, h) in ((PENDULUM, 0.5), (KEPLER, 0.1)),
+        m in (polynomial_galerkin(3), frozen_galerkin(:tanh, 1), fitted_galerkin(:tanh, 1),
+            fitted_galerkin(:sin, 2), moving_galerkin(:tanh, 1), moving_galerkin(:sin, 2))
+        step, data, pr = one_step(spec, h, m, T)
+        arguments = (FeatureStepper{T}(m, spec.D), data, initialguess(pr).v)
+        R = only(Base.return_types(feature_step, typeof.(arguments)))
+        @test concrete(R)
+        @test step isa R
+    end
 end
 
 @testset "discrete action" begin
@@ -531,6 +543,8 @@ end
         sol, steps = integrate(pr, m)
         @test length(steps) == 3 && last(steps).status === :nonfinite
         @test !last(steps).converged && !last(steps).resolved
+        # its record holds no unknowns and no state, and not the last iterate
+        @test isempty(last(steps).x) && all(isnan, vcat(last(steps).q, last(steps).p))
         @test solver_outcome(sol).retcode == "Unstable" && sol.stats.naccept == 2
         @test isfinite(sol.q[2][1]) &&
               all(n -> isnan(sol.q[n][1]) && isnan(sol.p[n][1]), 3:6)

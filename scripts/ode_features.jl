@@ -609,7 +609,8 @@ end
 
 # The start from the polynomial step with the unknowns `x`: its end point, and the fit of the
 # features to its velocity. Returns the stepper of the step, its start and the L² error of the fit.
-function fitted_start(s::FeatureStepper{T}, polynomial, x) where {T}
+function fitted_start(s::FeatureStepper{T, FeatureGalerkin{A}}, polynomial,
+        x) where {T, A <: Activation}
     m, D = s.method, dimension(s.space)
     fine = fine_rule(Float64; order = diagnostic_order(m))
     δ = displacement(polynomial, x)
@@ -625,7 +626,9 @@ function fitted_start(s::FeatureStepper{T}, polynomial, x) where {T}
         return s, x₀, error
     end
     w, b = reduce(hcat, [fit.w for fit in fits]), reduce(hcat, [fit.b for fit in fits])
-    fitted = FeatureStepper{T}(m, D, w, b)
+    # the constructor chooses its type from the kind, which the compiler does not see
+    fitted = FeatureStepper{T}(m, D, w, b)::FeatureStepper{
+        T, FeatureGalerkin{A}, TrialSpace{A}, Nothing}
     # least squares, because the φⱼ′ are not orthonormal on the nodes of `fine`
     sw = sqrt.(fine.w)
     x₀ = reduce(vcat,
@@ -651,20 +654,26 @@ diagnostics:
   the fit, `NaN` where there is none.
 """
 function feature_step(s::FeatureStepper{T}, data::StepData{T}, v̄; start = nothing) where {T}
-    fit_error, start_status, x₀ = T(NaN), :given, start
-    if start === nothing && s.start === nothing
-        x₀, start_status = chord_start(s, data, v̄), :chord
-    elseif start === nothing
-        first_solve = solve_step(s.start, data, chord_start(s.start, data, v̄))
-        start_status = first_solve.status
-        start_status === :nonfinite && return failed_step(s, data, start_status)
-        s, x₀, fit_error = fitted_start(s, s.start, first_solve.x)
-    elseif s.method.kind === :fitted
-        throw(ArgumentError("a fitted dictionary takes no start: its features come from a fit"))
+    if start !== nothing
+        s.method.kind === :fitted && throw(ArgumentError(
+            "a fitted dictionary takes no start: its features come from a fit"))
+        return solve_from(s, data, start, :given, T(NaN))
     end
-    length(x₀) == total(s.space) || throw(DimensionMismatch(
-        "the start has $(length(x₀)) unknowns, and the step has $(total(s.space))"))
-    x₀ = Vector{T}(x₀)
+    s.start === nothing &&
+        return solve_from(s, data, chord_start(s, data, v̄), :chord, T(NaN))
+    first_solve = solve_step(s.start, data, chord_start(s.start, data, v̄))
+    first_solve.status === :nonfinite && return failed_step(s, data, first_solve.status)
+    fitted, x₀, fit_error = fitted_start(s, s.start, first_solve.x)
+    return solve_from(fitted, data, x₀, first_solve.status, fit_error)
+end
+
+# The step of `s` from the unknowns `start`, and its record. A function of its own, because the
+# stepper of a fitted dictionary has another type than the one that `feature_step` gets.
+function solve_from(s::FeatureStepper{T}, data::StepData{T}, start, start_status,
+        fit_error) where {T}
+    length(start) == total(s.space) || throw(DimensionMismatch(
+        "the start has $(length(start)) unknowns, and the step has $(total(s.space))"))
+    x₀ = Vector{T}(start)
     r = solve_step(s, data, x₀)
     r.status === :nonfinite && return failed_step(s, data, start_status)
     return (;
