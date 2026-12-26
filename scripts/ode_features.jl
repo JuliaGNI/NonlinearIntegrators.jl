@@ -641,9 +641,9 @@ end
     feature_step(stepper, data, v̄; start = nothing)
 
 One step. `start` replaces the start of the solve, a vector of unknowns in the layout of the head
-of this file; a fitted dictionary takes none. A `start` whose curve overflows can throw the
-`DomainError` of `sin(Inf)`, where the problem or the activation calls `sin`. Returns the record of
-the step without its diagnostics:
+of this file; a fitted dictionary takes none. A curve that overflows, from `start` or from `data`,
+can throw the `DomainError` of `sin(Inf)`, where the problem or the activation calls `sin`. Returns
+the record of the step without its diagnostics:
 
 - `stepper` that solved it, and its unknowns `x`;
 - `q` and `p` at the end of the step;
@@ -793,8 +793,9 @@ Run the method. `steps` holds one record per step: its number `n`, its `data`, t
 calls are not counted.
 
 A step that does not converge stays in the run with its last iterate; a step that is not finite
-ends the run, and the solution is `NaN` from that step on. `solution.retcode` is that of the first
-step that did not converge, or `Unstable` for a run that ended early.
+ends the run, and the solution is `NaN` from that step on. A step that throws, as
+[`feature_step`](@ref) can for a curve that overflows, gives no solution. `solution.retcode` is that
+of the first step that did not converge, or `Unstable` for a run that ended early.
 """
 function GeometricIntegratorsBase.integrate(problem::LODEProblem, m::FeatureGalerkin;
         diagnostics::Bool = true)
