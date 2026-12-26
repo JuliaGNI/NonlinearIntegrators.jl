@@ -9,7 +9,7 @@
 # where every φⱼ vanishes at both ends. The φⱼ span the polynomials up to a degree and, for frozen
 # features, also the functions τ(1 - τ) σ(wₙ z + bₙ) with given wₙ and bₙ. Only the moving
 # dictionary has the last sum. The unknowns of a degree of freedom are [δ; y; c; w; b], and
-# 1 + length(y) + 3S is their number. The step makes the discrete action
+# 1 + length(y) + 3S is their number. A converged step makes the discrete action
 # h Σⱼ bⱼ L(t + cⱼh, q(cⱼ), q̇(cⱼ)) stationary, with the momentum p₀ = -∂S/∂q₀ at the start, and
 # returns p₁ = ∂S/∂q₁.
 #
@@ -157,6 +157,11 @@ The polynomial of degree 3 and `S` features whose slopes and biases the step sol
 activation `σ`: `:tanh` or `:sin`. The solve starts at the best of `starts` fits of the features to
 the step of the polynomial of degree 3 + 3S, which has the same number of unknowns. That first
 step has at least min(80, 3 + 3S + 8) nodes, also where `nodes` is smaller.
+
+The solve can end `:stalled` or `:maxiters` with a residual far above round-off, on some problems of
+the catalogue in most steps. Only a step whose record has `converged = true` makes the discrete
+action stationary to the tolerance. Any other step need not be symplectic. A run keeps the other
+steps, so give the share of converged steps beside each error of a run.
 """
 function moving_galerkin(
         σ::Symbol, S::Integer; seed::Integer = 1, starts::Integer = 4, kwargs...)
@@ -653,6 +658,10 @@ the record of the step without its diagnostics:
 - `start_status`, that of the polynomial step before the fit, `:chord` for a linear dictionary or
   `:given`; the end `start_q`, `start_p` of the start; and `fit_error`, the L² error of dq/dτ of
   the fit, `NaN` where there is none.
+
+A step from an equilibrium away from zero, such as a pendulum that hangs at rest on its stretched
+spring, can end `:stalled` although its end point is exact to round-off. The residual is relative to
+the momentum and to h ∂L/∂q, which vanish there up to round-off.
 """
 function feature_step(s::FeatureStepper{T}, data::StepData{T}, v̄; start = nothing) where {T}
     if start !== nothing
