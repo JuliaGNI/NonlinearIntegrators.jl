@@ -94,13 +94,16 @@ end
     for T in (Float32, Float64, BigFloat), bits in (256, 128)
 
         at(bits) do
+            gauss_rule(40)
             stored = fine_rule(T; order = 40)
             forget_rules!()
             @test fine_rule(T; order = 40) == stored
         end
     end
     # a composite rule holds arrays of its own
-    composite_rule((), 1, 8).w .= 0
+    unit = composite_rule((), 1, 8)
+    unit.τ .= 0
+    unit.w .= 0
     @test gauss_rule(8) == computed(8)
     # tasks that ask at the same time, each with its own precision
     forget_rules!()
