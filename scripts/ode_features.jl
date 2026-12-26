@@ -641,8 +641,9 @@ end
     feature_step(stepper, data, v̄; start = nothing)
 
 One step. `start` replaces the start of the solve, a vector of unknowns in the layout of the head
-of this file; a fitted dictionary takes none. Returns the record of the step without its
-diagnostics:
+of this file; a fitted dictionary takes none. A `start` whose curve overflows can throw the
+`DomainError` of `sin(Inf)`, where the problem or the activation calls `sin`. Returns the record of
+the step without its diagnostics:
 
 - `stepper` that solved it, and its unknowns `x`;
 - `q` and `p` at the end of the step;
