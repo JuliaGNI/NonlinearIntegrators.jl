@@ -160,8 +160,8 @@ step has at least min(80, 3 + 3S + 8) nodes, also where `nodes` is smaller.
 
 The solve can end `:stalled` or `:maxiters` with a residual far above round-off, on some problems of
 the catalogue in most steps. Only a step whose record has `converged = true` makes the discrete
-action stationary to the tolerance, and only such a step is symplectic. A run keeps the other steps,
-so give the share of converged steps beside each error of a run.
+action stationary to the tolerance. Any other step need not be symplectic. A run keeps the other
+steps, so give the share of converged steps beside each error of a run.
 """
 function moving_galerkin(
         σ::Symbol, S::Integer; seed::Integer = 1, starts::Integer = 4, kwargs...)
