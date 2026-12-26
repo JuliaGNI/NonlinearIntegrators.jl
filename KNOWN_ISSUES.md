@@ -1001,6 +1001,41 @@ exactly `NP`), which is the check now in `test/nvi/dispatch_variants_unit.jl`.
 - kind: missing test
 - found: 2026-12-24; the plan of the change sets the core run of this check on `:kepler_e09`
 
+### K100 · Many steps of `moving_galerkin` end `:stalled` or `:maxiters` with a residual far above the tolerance.
+
+- location: `scripts/ode_features.jl` `accepted || return result(:stalled, x, e, iterations)`
+- evidence: `integrate(problem, moving_galerkin(:tanh, S))` with the defaults, over 40 steps from
+  the initial data of the catalogue in `Float64`. The residual is the relative one of the record,
+  and the tolerance is 32 eps:
+
+  | problem, step | S | converged | stalled | maxiters | largest residual |
+  |:--|--:|--:|--:|--:|--:|
+  | `:pendulum`, 0.5 | 1 | 8 | 29 | 3 | 1.2e8 eps |
+  | `:pendulum`, 0.5 | 2 and 3 | 40 each | 0 | 0 | within the tolerance |
+  | `:perturbed_pendulum_phase`, 0.5 | 1 | 5 | 21 | 14 | 4.4e9 eps |
+  | `:perturbed_pendulum_phase`, 0.5 | 2 | 25 | 11 | 4 | 8.1e5 eps |
+  | `:perturbed_pendulum_phase`, 0.5 | 3 | 31 | 7 | 2 | 4.4e9 eps |
+  | `:spring_pendulum`, 0.0375 | 1 | 0 | 23 | 17 | 3.2e6 eps |
+  | `:spring_pendulum`, 0.15 | 1 | 19 | 12 | 9 | 2.1e13 eps |
+  | `:spring_pendulum`, 0.15 | 2 | 1 | 15 | 24 | 3.4e9 eps |
+  | `:spring_pendulum`, 0.15 | 3 | 9 | 18 | 13 | 3.3e7 eps |
+  | `:kepler_e07`, 0.05 | 1 | 35 | 5 | 0 | 6.9e6 eps |
+  | `:kepler_e07`, 0.05 | 2 | 40 | 0 | 0 | within the tolerance |
+  | `:kepler_e07`, 0.05 | 3 | 31 | 7 | 2 | 1.1e6 eps |
+
+  With `:sin` in the same 13 runs, 0 to 40 of 40 steps converge, and the largest residual is
+  1.1e12 eps. In `Float32`, 29 to 40 of 40 steps converge in each run with either activation, and
+  the largest residual is 7.6e7 eps. Each count is of one run, and round-off can change it.
+
+  A step that does not converge leaves the discrete action not stationary to the tolerance, and it
+  is not symplectic to round-off. The defect of `symplecticity_defect` for one step with `:tanh` is
+  3.3e-2 on `:spring_pendulum` with the step 0.3 and S = 1, where none of the 8 solves converges, and
+  2.1e-10 on `:pendulum` with the step 0.5 and S = 2, where all 4 converge. The record of each step holds the status, and the return code of the
+  run is not `Success`. A study that uses this dictionary gives the share of converged steps beside
+  each error and each defect. Measured with Julia 1.13.5 on Linux aarch64, GeometricProblems 0.11.0.
+- kind: defect
+- found: #182, review; the plan of the change keeps one solver and one tolerance for every dictionary
+
 ## Entries about the form of this file
 
 ### K31 · Several moved entries refer to text that is not in this file.

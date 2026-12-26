@@ -821,6 +821,18 @@ end
 
 # ---- 8. Residuals of the curve of one step, coordinate errors and evaluations ----
 
+# The nodes and weights of the Gauss rule on [0, 1] with `order` nodes. Each rule is computed once and
+# stored, because 79 nodes take about 0.1 s. QuadratureRules computes in `BigFloat`, so the weights
+# depend on its precision. The caller must not change the arrays.
+const GAUSS_RULES = Base.Lockable(Dict{NTuple{2, Int}, NTuple{2, Vector{Float64}}}())
+
+function gauss_rule(order::Int)
+    @lock GAUSS_RULES get!(GAUSS_RULES[], (order, precision(BigFloat))) do
+        rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
+        (QuadratureRules.nodes(rule), QuadratureRules.weights(rule))
+    end
+end
+
 """
     composite_rule(breaks, panels, order) -> (; τ, w, lengths)
 
@@ -832,9 +844,7 @@ because above it the Gauss weights of QuadratureRules lose their accuracy.
 function composite_rule(breaks, panels::Int, order::Int)
     panels >= 1 && 1 <= order <= 90 || throw(ArgumentError(
         "a composite rule needs at least 1 panel and 1 to 90 nodes, got $panels and $order"))
-    rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
-    # read here, because a comprehension over `rule`, whose inferred type is abstract, does not infer
-    c, b = QuadratureRules.nodes(rule), QuadratureRules.weights(rule)
+    c, b = gauss_rule(order)
     edges = [0.0]
     for x in sort!(vcat(collect(1:(panels - 1)) ./ panels, Float64.(collect(breaks))))
         edges[end] + 1e-9 < x < 1 - 1e-9 && push!(edges, x)

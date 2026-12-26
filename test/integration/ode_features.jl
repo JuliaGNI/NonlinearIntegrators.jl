@@ -11,6 +11,7 @@ for file in ("ode_benchmark_problems.jl", "solver_outcome.jl", "ode_benchmark_di
     "ode_features.jl")
     include(joinpath(@__DIR__, "..", "..", "scripts", file))
 end
+include(joinpath(@__DIR__, "..", "helpers", "allocations.jl"))
 
 const CATALOG = build_ode_problem_catalog()[1]
 const PENDULUM, KEPLER = CATALOG[:pendulum], CATALOG[:kepler_e07]
@@ -69,6 +70,51 @@ function gradient_of_action(step, data, l, σ)
     return (;
         start = -g[1:D], stop = g[(D + 1):(2D)], linear = g[(2D + 1):(2D + length(θ))],
         inner = g[(2D + length(θ) + 1):end])
+end
+
+@testset "Gauss rules" begin
+    function computed(order)
+        rule = QuadratureRules.GaussLegendreQuadrature(Float64, order)
+        return QuadratureRules.nodes(rule), QuadratureRules.weights(rule)
+    end
+    at(f, bits) = setprecision(f, BigFloat, bits)
+    forget_rules!() = @lock GAUSS_RULES empty!(GAUSS_RULES[])
+    # the precision of `BigFloat` changes the weights, so a rule of another precision is another rule
+    @test at(() -> computed(79), 128) != at(() -> computed(79), 256)
+    for bits in (256, 128, 256), order in (8, 79)
+
+        at(bits) do
+            @test gauss_rule(order) == computed(order)
+            # the second request gives the arrays of the first
+            @test gauss_rule(order) === gauss_rule(order)
+            @test composite_rule((), 1, order).w == computed(order)[2]
+        end
+    end
+    # a stored rule gives the numbers of a new one, in each element type
+    for T in (Float32, Float64, BigFloat), bits in (256, 128)
+
+        at(bits) do
+            stored = fine_rule(T; order = 40)
+            forget_rules!()
+            @test fine_rule(T; order = 40) == stored
+        end
+    end
+    # a composite rule holds arrays of its own
+    composite_rule((), 1, 8).w .= 0
+    @test gauss_rule(8) == computed(8)
+    # tasks that ask at the same time, each with its own precision
+    forget_rules!()
+    requests = [(order, bits) for _ in 1:8 for order in (5, 6, 7, 79)
+                for bits in (128, 256)]
+    tasks = [Threads.@spawn(at(() -> gauss_rule(order), bits))
+             for (order, bits) in requests]
+    @test all(zip(requests, tasks)) do ((order, bits), task)
+        fetch(task) == at(() -> computed(order), bits)
+    end
+    @test @lock(GAUSS_RULES, length(GAUSS_RULES[])) == 8
+    # a stored rule is not computed again
+    @test min_allocated(computed, 79) > 1_000_000
+    @test min_allocated(composite_rule, (), 1, 79) < 100_000
 end
 
 @testset "trial functions" begin
@@ -484,8 +530,10 @@ end
     for T in (Float64, Float32), S in 1:2
 
         step, _, _ = one_step(FALL, 0.5, moving_galerkin(:tanh, S), T)
-        # round-off decides whether two features converge in Float64
-        @test step.converged || (T === Float64 && S == 2 && step.status === :stalled)
+        # round-off decides whether a step from fitted features converges, except for one in Float32
+        allowed = T === Float32 && S == 1 ? (:converged,) :
+                  (:converged, :stalled, :maxiters)
+        @test (T, S, step.status) in [(T, S, status) for status in allowed]
         @test largest(step.q, [1.2, -0.025]) <=
               (step.converged ? 64 * eps(T) : step.residual)
         # from output weights of zero, the columns of the slopes and biases are zero
@@ -516,6 +564,17 @@ end
     outcome = solver_outcome(sol)
     @test outcome.retcode == "MaxIters" && outcome.n_failed == 4
     @test outcome.max_residual ≈ maximum(s -> s.residual * s.momentum, steps)
+    # moving steps that stop far above the default tolerance: with the initial data and the start of
+    # the solve moved by up to 64 ulp, 21 of 21 stop at a residual above 4e4 eps
+    for (spec, h, S, T) in ((SPRING, 0.3, 1, Float64), (SPRING, 0.3, 1, Float32),
+        (KEPLER, 0.4, 2, Float64))
+        sol, steps = run_steps(spec, h, 1, moving_galerkin(:tanh, S), T)
+        step = only(steps)
+        @test step.status in (:stalled, :maxiters) && !step.converged
+        @test step.residual > 32 * eps(T)
+        outcome = solver_outcome(sol)
+        @test outcome.retcode in ("Stalled", "MaxIters") && outcome.n_failed == 1
+    end
     # a tolerance below the floor of the residual
     sol, steps = run_steps(KEPLER, 0.1, 4, polynomial_galerkin(6; tolerance = 1e-3))
     @test all(s -> s.status === :stalled && s.residual < 32 * eps(), steps)
