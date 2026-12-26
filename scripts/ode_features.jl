@@ -9,7 +9,7 @@
 # where every φⱼ vanishes at both ends. The φⱼ span the polynomials up to a degree and, for frozen
 # features, also the functions τ(1 - τ) σ(wₙ z + bₙ) with given wₙ and bₙ. Only the moving
 # dictionary has the last sum. The unknowns of a degree of freedom are [δ; y; c; w; b], and
-# 1 + length(y) + 3S is their number. The step makes the discrete action
+# 1 + length(y) + 3S is their number. A converged step makes the discrete action
 # h Σⱼ bⱼ L(t + cⱼh, q(cⱼ), q̇(cⱼ)) stationary, with the momentum p₀ = -∂S/∂q₀ at the start, and
 # returns p₁ = ∂S/∂q₁.
 #
