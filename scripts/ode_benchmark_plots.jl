@@ -820,7 +820,8 @@ const _FEATURE_ROWS = (
 The work-precision figure of one problem from the records of `ode_benchmark_features.jl`, on the
 state of the catalogue: the error of each row against the calls of the force with their partial
 derivatives per step, and against the time per step. A row with a step that did not converge has a
-hollow marker. A row without a finite error or without the number of an axis is not drawn there.
+hollow marker. A row without a finite error or without the number of an axis is not drawn there. The
+legend names the kinds that are drawn.
 """
 function feature_study_figure(records, problem::Symbol)
     colors = Dict(zip(_FEATURE_ROWS, Makie.to_colormap(:tab10)))
@@ -831,6 +832,7 @@ function feature_study_figure(records, problem::Symbol)
     shown = filter(r -> r.problem === problem && r.state === :catalogue, records)
     hs = sort(unique(r.h for r in shown))
     fig = Figure(size = (420 * length(hs), 760))
+    drawn = Set{Symbol}()
     for (j, h) in enumerate(hs), (i, (label, x)) in enumerate(work)
 
         ax = Axis(fig[i, j]; xscale = log10, yscale = log10, xlabel = label,
@@ -840,13 +842,15 @@ function feature_study_figure(records, problem::Symbol)
                 r.h == h && r.kind === kind && isfinite(r.error) && isfinite(x(r))
             end
             isempty(rows) && continue
+            push!(drawn, kind)
             _scatter_ok!(ax, x.(rows), _safe_pos.(getfield.(rows, :error)),
                 [r.converged == r.steps for r in rows], colors[kind]; markersize = 9)
         end
     end
+    kinds = [k for k in _FEATURE_ROWS if k in drawn]
     Legend(fig[1:2, length(hs) + 1],
-        [MarkerElement(; marker = :circle, color = colors[k]) for k in _FEATURE_ROWS],
-        collect(string.(_FEATURE_ROWS)))
+        [MarkerElement(; marker = :circle, color = colors[k]) for k in kinds],
+        string.(kinds))
     return fig
 end
 

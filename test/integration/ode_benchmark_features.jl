@@ -1,10 +1,11 @@
 # The comparison of moving and frozen features of `scripts/ode_benchmark_features.jl`: its settings,
 # its rule, its measurements and its files. The rule runs on synthetic records with a known answer,
-# and the measurements on problems outside the study, so no test holds a result of the study.
+# and the measurements on problems or with steps outside the study, so no test holds a result of it.
 module ODEBenchmarkFeaturesTests
 
 using Test
 using CairoMakie
+using InteractiveUtils: Markdown
 
 const SCRIPTS = joinpath(@__DIR__, "..", "..", "scripts")
 include(joinpath(SCRIPTS, "ode_benchmark_features.jl"))
@@ -117,6 +118,12 @@ end
         r -> is_case(r) ? (; error = NaN) : (;))
     @test_throws r"^ArgumentError: .*not finite" holds(
         r -> (; converged = 0, approximation = NaN))
+    # the run of a rival with the error NaN, where without the refusal the approximation decides
+    broken(r) = is_rival(r) && r.kind === :polynomial
+    @test_throws r"^ArgumentError: .*rival with N = 9 has the error NaN" holds(
+        r -> broken(r) ? (; error = NaN) : is_rival(r) ? (; error = Inf) : (;))
+    @test_throws r"^ArgumentError: .*rival with N = 9 has the error NaN" holds(
+        r -> broken(r) ? (; error = NaN) : is_case(r) ? (; converged = 9) : (;))
     # only the spring pendulum has the row at √K
     pendulum = [synthetic(:pendulum, :catalogue, 1.0, r)
                 for r in study_rows(CATALOG[:pendulum], :catalogue, 1.0)]
@@ -215,12 +222,33 @@ end
         @test reference.velocities[k] ≈ h .* reduce(hcat, p[2:end]) rtol = 1e-10
     end
     @test 0 < reference.error < 1e-11 && 0 < reference.velocity_error < 1e-11
+    qs, ps = exact_kepler_perihelion((0:n) .* h, 0.7)
+    @test reference.qs ≈ qs && reference.ps ≈ ps
     # a coarse reference says so
     coarse = study_reference(with_reference_step(spec, 0.05 / 5), 0.1, n)
     @test coarse.velocity_error > 100 * reference.velocity_error
-    # the closed form of the best approximation: the degree 3 leaves the last term of the velocity
-    curve = (; velocities = [4 .* τ' .^ 3, 8 .* τ' .^ 3], amplitude = [0.5])
+    # both errors against the reference with half its step, whose amplitudes differ
+    half = study_reference(with_reference_step(spec, 0.05 / 10), 0.1, n)
     w = fine_rule(Float64).w
+    @test coarse.amplitude[1] < 0.7 * coarse.amplitude[2] < 0.7
+    @test coarse.velocity_error ≈
+          maximum(sqrt(sum(abs2.(v .- u) * w))
+    for (v, u) in zip(coarse.velocities, half.velocities)) / coarse.amplitude[2]
+    @test coarse.error ≈
+          maximum(maximum(abs.(a .- b) ./ coarse.amplitude)
+    for (a, b) in zip(coarse.qs, half.qs))
+    # one period in three steps, whose ends leave out the aphelion and the ends of the minor axis;
+    # the amplitudes are the half axes of the ellipse, up to the square of the reference step
+    @test study_reference(spec, 2π / 3, 3).amplitude ≈ [1.0, sqrt(1 - 0.7^2)] rtol = 1e-5
+    # with explicit time the velocity belongs to the time of its node: its integral is the
+    # displacement of each step
+    phase = study_reference(CATALOG[:perturbed_pendulum_phase], 0.25, 4)
+    for k in 1:4
+        @test phase.velocities[k] * w ≈ phase.qs[k + 1] .- phase.qs[k] atol = 1e-12
+    end
+    # the closed form of the best approximation: the degree 3 leaves the last term of the velocity
+    curve = (;
+        velocities = [c .* [1, 0] .* τ' .^ 3 for c in (4, 8)], amplitude = [0.25, 0.5])
     P₃ = @. 20τ^3 - 30τ^2 + 12τ - 1
     @test approximation_error(polynomial_galerkin(3), curve) ≈
           8 / 20 * sqrt(sum(w .* P₃ .^ 2)) / 0.5
@@ -415,6 +443,103 @@ end
     @test r.seed_difference ≈ 0.25 / reference.amplitude[1]
 end
 
+@testset "terms of a record" begin
+    # a problem with explicit time, at a step outside the study, and one with two coordinates
+    gauss = :gauss => VPRKGauss(2)
+    for (id, h, package_rows) in (
+        (:perturbed_pendulum_phase, 0.25, [gauss, :reversible => reversible_network(tanh)]),
+        (:kepler_e07, 0.1, [gauss]))
+        spec, n = CATALOG[id], 3
+        reference = study_reference(spec, h, n)
+        measure(kind, method) = with_logger(NullLogger()) do
+            first(study_record(spec, :catalogue, h, n,
+                (; kind, σ = :none, features = 0, seed = 0, N = 4, method), reference))
+        end
+        problem = spec.build_lode(spec.q0, spec.p0; timespan = (0.0, n * h), timestep = h)
+        for (kind, method) in package_rows
+            r = measure(kind, method)
+            data = Any[]
+            counted, counter = counted_problem(problem)
+            s = with_logger(NullLogger()) do
+                _unpack_sol(integrate(counted, method; solver_options(method)...,
+                    callback = (run, k, status) -> push!(data, curve_data(method, run.integrator))))
+            end
+            # step k goes from (k - 1)h to kh
+            q(k) = collect(Float64, s.q[k])
+            p(k) = collect(Float64, s.p[k])
+            function from_state(k, substeps, m)
+                short = spec.build_lode(q(k - 1), p(k - 1);
+                    timespan = ((k - 1) * h, k * h), timestep = h / substeps)
+                return collect(Float64, integrate(short, m).q[end])
+            end
+            exact = [from_state(k, 100, VPRKGauss(4)) for k in 1:n]
+            step = [abs.(q(k) .- exact[k]) for k in 1:n]
+            @test r.step_error ≈ maximum(maximum(e ./ reference.amplitude) for e in step) rtol = 1e-4
+            if kind === :reversible
+                start = [abs.(from_state(k, 10, VPRKGauss(1)) .- exact[k]) for k in 1:n]
+                @test r.start_error ≈
+                      maximum(maximum(e ./ reference.amplitude) for e in start) rtol = 1e-4
+            else
+                @test isnan(r.start_error)
+            end
+            duals = map(1:n) do k
+                rule, Q, V = package_curve(method, data[k], q(k - 1), h)
+                dual_residual(problem, (k - 1) * h, h, Q, V; rule).relative
+            end
+            @test r.dual ≈ maximum(duals) rtol = 1e-6
+            @test r.evaluations == counter.values && r.partials == counter.partials
+            @test 0 < r.partials != r.evaluations > n
+        end
+        # a row of `ode_features.jl` has the largest or the summed numbers of its steps
+        r = measure(:polynomial, polynomial_galerkin(4))
+        _, steps = integrate(problem, polynomial_galerkin(4))
+        @test r.dual == maximum(s.dual_relative for s in steps)
+        @test r.refined == maximum(s.refined_residual for s in steps) != r.dual
+        @test r.evaluations == sum(s.evaluations for s in steps) > n
+        @test r.partials == sum(s.partials for s in steps) != r.evaluations
+        # the two errors of the reference are apart
+        @test r.reference_error == reference.error != reference.velocity_error
+        @test r.approximation_reference_error == reference.velocity_error
+    end
+end
+
+@testset "exact steps without convergence and the time per step" begin
+    # an error of the force that changes with each call keeps solves from their tolerance, and the runs
+    # of the exact step and of the midpoint start take all their steps
+    spec, h, q₀, p₀, calls = CATALOG[:harmonic_oscillator], 0.5, [1.0], [0.0], Ref(0)
+    noisy = with_build(spec,
+        (q, p; kwargs...) -> disturb_force(
+            spec.build_lode(q, p; kwargs...), t -> 1e-3 * sin(calls[] += 1)))
+    for (method, substeps) in ((VPRKGauss(8), ceil(Int, h / spec.h_ref)), (
+        VPRKGauss(1), 10))
+        s = with_logger(NullLogger()) do
+            integrate(
+                noisy.build_lode(q₀, p₀; timespan = (0.0, h), timestep = h / substeps), method)
+        end
+        @test s.stats.naccept == substeps && s.stats.nnonlinconvfail > 0
+    end
+    with_logger(NullLogger()) do
+        # an exact step without convergence is no exact value
+        @test all(isnan, exact_step(noisy, 0.0, q₀, p₀, h))
+        errors = step_errors(noisy, h, [q₀, q₀], [p₀, p₀], [q₀], [1.0])
+        @test isnan(errors.ends) && isnan(errors.begins)
+        # a start without convergence is still a start
+        @test all(isfinite, package_start(reversible_network(tanh), noisy, 0.0, q₀, p₀, h))
+        # and one whose run ends early is none
+        broken = with_broken_force(spec, h / 2)
+        @test all(isnan, package_start(reversible_network(tanh), broken, 0.0, q₀, p₀, h))
+    end
+    # the time of the second run over the number of its steps, of which at most ten are timed
+    morse = CATALOG[:morse_oscillator]
+    build(k) = morse.build_lode(morse.q0, morse.p0; timespan = (0.0, 0.5k), timestep = 0.5)
+    for (taken, k) in ((3, 3), (25, 10))
+        ticks = UInt64[2_000_000_000, 7_000_000_000]
+        @test measure_seconds(build, VPRKGauss(2), taken; clock = () -> popfirst!(ticks)) ≈
+              5 / k
+        @test isempty(ticks)
+    end
+end
+
 @testset "one part" begin
     # two step sizes of a problem outside the study, with the rows of the held-out state
     spec = CATALOG[:morse_oscillator]
@@ -450,6 +575,8 @@ end
         short = replace(read(path, String), r"\tNaN\n$" => "\n")
         write(joinpath(dir, "c.tsv"), short)
         @test_throws r"^ArgumentError: .*cells" read_records(joinpath(dir, "c.tsv"))
+        write(joinpath(dir, "d.tsv"), "")
+        @test_throws r"^ArgumentError: .*d\.tsv has other columns" read_records(joinpath(dir, "d.tsv"))
     end
     # the numbers have six digits
     @test print_cell(1.23456789e-7) == "1.23457e-7"
@@ -470,6 +597,7 @@ end
                 part = filter(r -> r.problem === id && r.state === state, records)
                 write_records(joinpath(dir, part_name(id, state) * ".tsv"),
                     (; commit = commit(id), processor = processor(id),
+                        geometric_integrators_base = "0.8.6",
                         load = state === :catalogue ? "2.0" : "3.0"),
                     change(id, part))
             end
@@ -496,6 +624,18 @@ end
         @test count(c -> length(c) == 15, cells) == 2 * (2 + 58)
         @test count(c -> length(c) == 17, cells) == length(cells) - 120 ==
               3 * 2 + 52 + 52 + 55
+        # the names as a reader sees them, where two underscores in a text give italics
+        html = Markdown.html(Markdown.parse(page))
+        @test !occursin("<em>", html)
+        @test !occursin("<em>", Markdown.html(Markdown.parse(join(rows, '\n'))))
+        @test occursin("<code>geometric_integrators_base: 0.8.6</code>", html)
+        for id in keys(FEATURE_STUDY)
+            @test count("<code>$id</code></td>", html) ==
+                  2 * 6 * 3 + (CATALOG[id].D == 1 ? 9 : 0)
+        end
+        for (name, n) in ("catalogue" => 90, "held_out" => 90, "run" => 180)
+            @test count("<code>$name</code></td>", html) == n
+        end
         # without a problem that holds
         none = all_records(c -> false)
         write_pages(dir, (; commit = "abc"), none)
@@ -523,6 +663,15 @@ end
         @test_throws r"^ArgumentError: .*several commits" report_study(dir, docs)
         write_parts(; processor = id -> id === :pendulum ? "x" : "y")
         @test_throws r"^ArgumentError: .*several commits or machines" report_study(dir, docs)
+        # code without a commit, or with changes after it, before a part runs and in a report
+        for commit in ("none", "0123456789ab-dirty")
+            write_parts(; commit = id -> commit)
+            refused = @test_throws r"^ArgumentError: .*clean commit" report_study(dir, docs)
+            # a code that accepts the commit would run a part of the study here
+            refused isa Test.Pass || continue
+            @test_throws r"^ArgumentError: .*clean commit" run_study(
+                joinpath(dir, "runs"), ["pendulum-held_out"]; conditions = () -> (; commit))
+        end
         write_parts()
         rm(joinpath(dir, "pendulum-held_out.tsv"))
         @test_throws SystemError report_study(dir, docs)
@@ -551,6 +700,14 @@ end
     # the axes with the calls have no free knots, those with the time have
     @test sort([points(ax, false) for ax in axes]) == [fill(drawn - 3, 3); fill(drawn, 3)]
     @test all(ax -> points(ax, true) == 12, axes)
+    # the legend has the kinds that are drawn: the pendulum has no row at √K, and the networks have
+    # no finite error
+    labels(fig) = [entry.label[] for x in fig.content if x isa Legend
+                   for (_, entries) in x.entrygroups[] for entry in entries]
+    @test labels(fig) ==
+          ["polynomial", "frozen", "fitted", "moving", "uniform", "freeknot", "gauss"]
+    @test isempty(labels(feature_study_figure(
+        map(r -> merge(r, (; error = Inf)), records), :pendulum)))
     mktempdir() do dir
         paths = plot_feature_study(records; results_dir = dir)
         @test all(isfile, paths) && length(readdir(dir)) == 2

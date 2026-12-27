@@ -9,8 +9,10 @@
 # without a name. The parts are independent, so each can have a process of its own. `report` joins
 # the ten files into `assets/ode_features.tsv` and writes the pages `benchmarks/ode_features.md`,
 # with the rule, and `benchmarks/ode_features_rows.md`, all below `docs/src`. It refuses parts that
-# are incomplete or come from two commits or machines. `figures` draws the errors against the work.
-# All settings are the constants and the rows of section 1.
+# are incomplete or differ in a condition other than the load: the commit, a version, the processor
+# type or the number of BLAS threads. `run` and `report` refuse code without a commit and code with
+# changes after it. `figures` draws the errors against the work. All settings are the constants and
+# the rows of section 1.
 #
 # **The rule.** One case is a problem, an activation σ and a number S of moving features. At one
 # step size, let e be the largest error of the two moving rows (two seeds), r the smallest error of
@@ -168,8 +170,8 @@ function interpolate_grid(values::AbstractMatrix, x::Real)
     return y
 end
 
-# One solution of the problem on the grid of the steps, and its velocities dq/dτ at the nodes of
-# `fine_rule(Float64)` in each step, D × 64.
+# One solution of the problem on the grid of the steps, its states `qs_fine` after each of its own
+# steps, and its velocities dq/dτ at the nodes of `fine_rule(Float64)` in each step, D × 64.
 function reference_solution(spec, h, n)
     substeps = ceil(Int, h / spec.h_ref)
     r = compute_reference(spec, [k * h for k in 0:n]; nplot = substeps + 1)
@@ -183,24 +185,26 @@ function reference_solution(spec, h, n)
     velocities = [reduce(hcat,
                       [h .* interpolate_grid(V, 1 + (k - 1 + t) * substeps) for t in τ])
                   for k in 1:n]
-    return (; r.qs, velocities)
+    return (; r.qs, r.ps, r.qs_fine, velocities)
 end
 
 """
     study_reference(spec, h, n)
 
-The reference of `n` steps: the states `qs`, the `amplitude` of each coordinate, the `velocities` of
-each step, and the difference from a second reference, `VPRKGauss(8)` with half the reference step,
-in the measure of the runs (`error`) and in that of the best approximation (`velocity_error`).
+The reference of `n` steps: the states `qs` and `ps`, the `amplitude` of each coordinate, which is
+half its range on the grid of the reference with all its steps, the `velocities` of each step, and
+the difference from a second reference, `VPRKGauss(8)` with half the reference step, in the measure
+of the runs (`error`) and in that of the best approximation (`velocity_error`).
 """
 function study_reference(spec, h, n)
     a = reference_solution(spec, h, n)
     b = reference_solution(with_reference_step(spec, spec.h_ref / 2), h, n)
-    amplitude = coordinate_amplitudes(a.qs)
+    amplitude = coordinate_amplitudes(a.qs_fine)
     w = fine_rule(Float64).w
     velocity_error = maximum(norm((v .- u) .* sqrt.(w'))
     for (v, u) in zip(a.velocities, b.velocities))
-    return (; a..., amplitude, error = maximum(coordinate_errors(b.qs, a.qs, amplitude)),
+    return (; a.qs, a.ps, a.velocities, amplitude,
+        error = maximum(coordinate_errors(b.qs, a.qs, amplitude)),
         velocity_error = velocity_error / maximum(amplitude))
 end
 
@@ -214,15 +218,18 @@ function approximation_error(method, reference)
 end
 
 # The end of `substeps` steps of a package method from (q, p) at the time t to t + h. A run that ends
-# early leaves zeros in the solution, so it gives `NaN`.
-function short_run(spec, t, q, p, h, substeps, method)
+# early leaves zeros in the solution, so it gives `NaN`. A run with a solve that did not converge
+# gives its last state, and `NaN` where `converged` is asked for.
+function short_run(spec, t, q, p, h, substeps, method; converged = false)
     problem = spec.build_lode(q, p; timespan = (t, t + h), timestep = h / substeps)
     solution = integrate(problem, method)
     solution.stats.naccept == substeps || return fill(NaN, spec.D)
+    converged && solution.stats.nnonlinconvfail > 0 && return fill(NaN, spec.D)
     return collect(Float64, solution.q[end])
 end
 function exact_step(spec, t, q, p, h)
-    short_run(spec, t, q, p, h, ceil(Int, h / spec.h_ref), VPRKGauss(8))
+    short_run(
+        spec, t, q, p, h, ceil(Int, h / spec.h_ref), VPRKGauss(8); converged = true)
 end
 
 # ---- 3. One run ------------------------------------------------------------------
@@ -323,7 +330,8 @@ function run_method(problem, method, spec, h)
 end
 
 # The largest error of one step from the states of the run, over the amplitudes, for its end and for
-# its start. `NaN` for no start, for no step and where an exact step ends early.
+# its start. `NaN` for no start, for no step, and where an exact step ends early or has a solve that
+# did not converge.
 function step_errors(spec, h, qs, ps, starts, amplitude)
     isempty(starts) && return (; ends = NaN, begins = NaN)
     ends, begins = 0.0, 0.0
@@ -336,13 +344,15 @@ function step_errors(spec, h, qs, ps, starts, amplitude)
 end
 
 # The time per step of a warm run of the first steps, with its setup and without the diagnostics.
-# `build(k)` gives the problem of k steps.
-function measure_seconds(build, method, taken)
+# `build(k)` gives the problem of k steps, and `clock()` the time in nanoseconds.
+function measure_seconds(build, method, taken; clock = time_ns)
     k = min(taken, TIMED_STEPS)
     k == 0 && return NaN
     options = method isa FeatureGalerkin ? (; diagnostics = false) : solver_options(method)
     integrate(build(k), method; options...)
-    return (@elapsed integrate(build(k), method; options...)) / k
+    start = clock()
+    integrate(build(k), method; options...)
+    return (clock() - start) / 1e9 / k
 end
 
 """
@@ -453,7 +463,8 @@ function read_records(path)
         (Symbol(k) => String(v)
     for (k, v) in (split(l[3:end], ": "; limit = 2) for l in head))...)
     body = lines[(length(head) + 1):end]
-    split(first(body), '\t') == collect(string.(keys(RECORD_TYPES))) ||
+    # an empty file has no line of columns
+    split(join(first(body, 1)), '\t') == collect(string.(keys(RECORD_TYPES))) ||
         throw(ArgumentError("$path has other columns than $(join(keys(RECORD_TYPES), ", "))"))
     records = map(body[2:end]) do line
         cells = split(line, '\t')
@@ -474,6 +485,12 @@ function study_conditions()
         geometric_solvers = string(pkgversion(GeometricSolvers)),
         processor = Sys.CPU_NAME, architecture = string(Sys.ARCH),
         blas_threads = BLAS.get_num_threads(), load = round(Sys.loadavg()[1]; digits = 1))
+end
+
+# The records name the code that made them, so it needs a commit and no change after it.
+function check_commit(commit)
+    commit == "none" || endswith(commit, "-dirty") || return nothing
+    throw(ArgumentError("the study needs the code of one clean commit, not of \"$commit\""))
 end
 
 row_key(r) = (r.problem, r.state, r.kind, r.σ, r.features, r.seed, r.N, r.h)
@@ -503,8 +520,8 @@ all_converged(r) = r.converged == r.steps
     step_verdict(records, σ, S) -> (; source, moving, rival, δ, rivals_converged, holds)
 
 The rule of the head of this file at one step size, for the records of one problem, state and step
-size. `source` is `:run` or `:approximation`. A row of the rule that is missing or there twice, and
-a number that is `NaN` where the rule reads it, are errors.
+size. `source` is `:run` or `:approximation`. A row of the rule that is missing or there twice, a
+number that is `NaN` where the rule reads it, and a rival whose run has the error `NaN` are errors.
 """
 function step_verdict(records, σ::Symbol, S::Int)
     N = 3 + 3S
@@ -517,6 +534,9 @@ function step_verdict(records, σ::Symbol, S::Int)
     first(records).problem === :spring_pendulum && push!(wanted, (:root_k, :sin, 0))
     found == sort(wanted) || throw(ArgumentError(
         "a rival with N = $N is missing or there twice: $found"))
+    # before the choice of the source, which would pass over such an error
+    any(r -> isnan(r.error), rivals) && throw(ArgumentError(
+        "the run of a rival with N = $N has the error NaN"))
     by_run = all(all_converged, moving) && any(r -> isfinite(r.error), rivals)
     source = by_run ? :run : :approximation
     value(r) = by_run ? r.error : r.approximation
@@ -595,10 +615,12 @@ pendulum. There the best approximation of one step with moving `sin` features ha
 of the error of the frozen features and the polynomial on the spring pendulum with `h = 0.6` for
 `N = 9` and `12`, and on Kepler's problem with `h = 0.1` for `N = 12`. It had more than a third on
 Kepler's problem with `h = 0.1`, on Hénon–Heiles with `h = 2` and on the pendulum with `h = 2`, each
-for `N = 9`. `root_k` was not among those rows. In runs of Kepler's problem one case reached the
-factor three, with 22 to 24 of 63 steps that did not converge. Many moving steps were known not to
-converge. The settings of this page were fixed before its first run. Of the held-out initial states
-only the references and running times were known.
+for `N = 9`. None of these comparisons of single steps had `root_k` among its rows. In runs of
+Kepler's problem one case reached the factor three, with 22 to 24 of 63 steps that did not converge.
+Two more kinds of runs were known: the spring pendulum with `h = 0.3` for `N = 6` and `9`, with a
+row at √K, and methods of the packages on the pendulum with `h = 1` and `2`. Many moving steps were
+known not to converge. The settings of this page were fixed before its first run. Of the held-out
+initial states only the references and running times were known.
 
 **What the comparison does not say.** The unknowns are equal and the cost is not. The order of a
 polynomial grows with `N`, so equal unknowns are not equal order. Two seeds and two initial states
@@ -616,11 +638,12 @@ when `3(e + δ) ≤ r - δ` and `r > δ`. The source is `run` where every step o
 converged and the run of at least one rival reached the final time, and else `approximation`: the
 best approximation of the exact curve, for moving features the best of $APPROXIMATION_STARTS fits in
 each step. The error of a run is the largest one of `q` over the steps and coordinates, each over
-its amplitude, half its range. That of an approximation is the largest L² error of `dq/dτ` over the
-steps, over the largest amplitude. A rival keeps the error of its run where some of its steps did
-not converge, and has the error ∞ where its run ended early; `rivals converged` says for how many of
-them every step did. A case holds when it does so at two neighbouring step sizes. The state
-`catalogue` decides; `held_out` is a second look.
+its amplitude. The amplitude of a coordinate is half its range on the grid of the reference, with
+all steps of the reference and not only those of size `h`. The error of an approximation is the
+largest L² error of `dq/dτ` over the steps, over the largest amplitude. A rival keeps the error of
+its run where some of its steps did not converge, and has the error ∞ where its run ended early;
+`rivals converged` says for how many of them every step did. A case holds when it does so at two
+neighbouring step sizes. The state `catalogue` decides; `held_out` is a second look.
 """
 
 const PAGE_KNOTS = """
@@ -637,16 +660,18 @@ const ROWS_HEAD = """
 These are the rows of the [comparison at equal numbers of unknowns](ode_features.md), which states
 what each row is, and the conditions. The [records](../assets/ode_features.tsv) hold the other step
 sizes, the held-out state and further columns. An error is the largest over the run and over the
-coordinates `q`, each over its amplitude, half its range. It is ∞ for a run that ended early or
-threw. `q₁` and `q₂` are the errors of the coordinates. `step` is the largest error of one step from
-the state of the run, and `start` that of the start of its solve: the polynomial step for `moving`
-and `fitted`, the chord for the other rows of `scripts/ode_features.jl`, ten midpoint steps for
-`reversible`. `dual` is the largest relative residual of the equation of motion along the curve; it
-is no error bound. `unresolved` counts the steps whose quadrature rule decides their result. `calls`
-are those of the force, `partials` the directional derivatives in them, per run. `ms per step` is the
-time of one run of at most $TIMED_STEPS steps with its setup, over their number. `seeds` is the
-largest difference between the runs of the two seeds of a `moving` row, which solve the same
-equations from other starts. A dash means that there is no such number.
+coordinates `q`, each over its amplitude, half its range on the grid of the reference with all steps
+of the reference. It is ∞ for a run that ended early or threw. `q₁` and `q₂` are the errors of the
+coordinates. `step` is the largest error of one step from the state of the run, and `start` that of
+the start of its solve: the polynomial step for `moving` and `fitted`, the chord for the other rows
+of `scripts/ode_features.jl`, ten midpoint steps for `reversible`. Both have no number where the
+exact step that they are measured against did not converge. `dual` is the largest relative residual
+of the equation of motion along the curve; it is no error bound. `unresolved` counts the steps whose
+quadrature rule decides their result. `calls` are those of the force, `partials` the directional
+derivatives in them, per run. `ms per step` is the time of one run of at most $TIMED_STEPS steps
+with its setup, over their number. `seeds` is the largest difference between the runs of the two
+seeds of a `moving` row, which solve the same equations from other starts. A dash means that there
+is no such number.
 """
 
 # The pages `ode_features.md`, with the rule, and `ode_features_rows.md` in the directory `dir`. They
@@ -661,7 +686,9 @@ end
 function print_rule_page(io, conditions, records)
     cases = study_verdict(records)
     println(io, PAGE_HEAD)
-    println(io, "**Conditions.** ", join(("$k: $v" for (k, v) in pairs(conditions)), "; "),
+    # names in code marks, because Markdown reads two underscores in a text as emphasis
+    println(
+        io, "**Conditions.** ", join(("`$k: $v`" for (k, v) in pairs(conditions)), "; "),
         ". `Float64`.\n")
     println(io, PAGE_RULE)
     for state in STATES
@@ -673,7 +700,7 @@ function print_rule_page(io, conditions, records)
     print_table(io,
         ("problem", "state", "σ", "S", "h", "source", "rivals converged", "e", "r", "δ",
             "holds at h", "case holds"),
-        [(c.problem, c.state, c.σ, c.S, s.h, s.source,
+        [("`$(c.problem)`", "`$(c.state)`", c.σ, c.S, s.h, "`$(s.source)`",
              s.rivals_converged, number(s.moving),
              number(s.rival), number(s.δ), yes_no(s.holds), yes_no(c.holds))
          for c in cases for s in c.steps])
@@ -684,8 +711,8 @@ function print_rule_page(io, conditions, records)
             u = only(filter(
                 r -> r.kind === :uniform && r.problem === f.problem && r.h == f.h &&
                      r.N == f.N, records))
-            (f.problem, f.h, f.N, number(f.error), converged_steps(f), number(u.error),
-                converged_steps(u))
+            ("`$(f.problem)`", f.h, f.N, number(f.error), converged_steps(f),
+                number(u.error), converged_steps(u))
         end)
 end
 
@@ -716,7 +743,8 @@ end
 
 # ---- 7. The commands ------------------------------------------------------------------
 
-function run_study(dir, names = [part_name(p...) for p in PARTS])
+# `conditions()` gives the head of the file of a part, read before the part runs.
+function run_study(dir, names = [part_name(p...) for p in PARTS]; conditions = study_conditions)
     parts = Dict(part_name(p...) => p for p in PARTS)
     unknown = setdiff(names, keys(parts))
     isempty(unknown) ||
@@ -724,10 +752,11 @@ function run_study(dir, names = [part_name(p...) for p in PARTS])
                             join((part_name(p...) for p in PARTS), ", ")))
     mkpath(dir)
     return map(names) do name
-        conditions = study_conditions()
+        head = conditions()
+        check_commit(head.commit)
         id, state = parts[name]
         records = run_part(study_problem(id, state), state, FEATURE_STUDY[id])
-        write_records(joinpath(dir, name * ".tsv"), conditions, records)
+        write_records(joinpath(dir, name * ".tsv"), head, records)
     end
 end
 
@@ -737,6 +766,7 @@ function report_study(dir, docs = joinpath(@__DIR__, "..", "docs", "src"))
     allequal(shared(first(f)) for f in files) || throw(ArgumentError(
         "the parts come from several commits or machines: " *
         join(unique(shared(first(f)) for f in files), ", ")))
+    check_commit(first(first(files)).commit)
     records = reduce(vcat, last.(files))
     check_complete(records)
     loads = [parse(Float64, first(f).load) for f in files]
