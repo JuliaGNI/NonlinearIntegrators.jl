@@ -60,7 +60,7 @@ const SIGMAS = (:tanh, :sin)
 const APPROXIMATION_STARTS = 16             # fits of each best approximation
 const TIMED_STEPS = 10
 const RIVALS = (:polynomial, :frozen, :root_k)
-const LARGEST_SHARE = 3                     # the rivals' error over that of the moving rows
+const SMALLEST_RATIO = 3                    # the rivals' error over that of the moving rows
 
 part_name(id, state) = "$id-$state"
 const PARTS = [(id, state) for id in keys(FEATURE_STUDY) for state in STATES]
@@ -256,8 +256,9 @@ function package_curve(m::VPRKMethod, V, q, h)
     c = GeometricIntegratorsBase.tableau(m).q.c
     rule = fine_rule(Float64)
     basis(τ, j) = prod((τ - c[i]) / (c[j] - c[i]) for i in eachindex(c) if i != j; init = 1.0)
-    dq = [sum(basis(τ, j) * V[j][k] for j in eachindex(c))
-          for k in eachindex(q), τ in rule.τ]
+    # the type of the tableau does not infer
+    dq = Float64[sum(basis(τ, j) * V[j][k] for j in eachindex(c))
+                 for k in eachindex(q), τ in rule.τ]
     return rule, q .+ h .* dq * rule.primitive', dq
 end
 
@@ -511,9 +512,7 @@ function step_verdict(records, σ::Symbol, S::Int)
     rivals = filter(r -> r.kind in RIVALS && r.N == N, records)
     sort([r.seed for r in moving]) == collect(SEEDS) || throw(ArgumentError(
         "the moving rows with $σ and S = $S have the seeds $([r.seed for r in moving])"))
-    found = sort([(r.kind, r.σ, r.seed)
-                  for r in records
-                  if r.kind in (:polynomial, :frozen, :root_k) && r.N == N])
+    found = sort([(r.kind, r.σ, r.seed) for r in rivals])
     wanted = [(:polynomial, :none, 0); [(:frozen, s, k) for s in SIGMAS for k in SEEDS]]
     first(records).problem === :spring_pendulum && push!(wanted, (:root_k, :sin, 0))
     found == sort(wanted) || throw(ArgumentError(
@@ -528,7 +527,7 @@ function step_verdict(records, σ::Symbol, S::Int)
         "the $source errors of $σ, S = $S are not finite: $e, $r and $δ"))
     return (; source, moving = e, rival = r, δ,
         rivals_converged = "$(count(all_converged, rivals)) of $(length(rivals))",
-        holds = r > δ && LARGEST_SHARE * (e + δ) <= r - δ)
+        holds = r > δ && SMALLEST_RATIO * (e + δ) <= r - δ)
 end
 
 """
@@ -614,13 +613,14 @@ At one step size, `e` is the largest error of the two moving rows, `r` the small
 rivals with the same `N`, and `δ` the difference of two references. The rivals are the polynomial,
 the frozen features of both activations and seeds, and `root_k`. The case holds at the step size
 when `3(e + δ) ≤ r - δ` and `r > δ`. The source is `run` where every step of both moving rows
-converged, and else `approximation`: the best approximation of the exact curve, for moving features
-the best of $APPROXIMATION_STARTS fits in each step. The error of a run is the largest one of `q`
-over the steps and coordinates, each over its amplitude, half its range. That of an approximation is
-the largest L² error of `dq/dτ` over the steps, over the largest amplitude. A rival keeps the error
-of its run where some of its steps did not converge; `rivals converged` says for how many of them
-every step did. A case holds when it does so at two neighbouring step sizes. The state `catalogue`
-decides; `held_out` is a second look.
+converged and the run of at least one rival reached the final time, and else `approximation`: the
+best approximation of the exact curve, for moving features the best of $APPROXIMATION_STARTS fits in
+each step. The error of a run is the largest one of `q` over the steps and coordinates, each over
+its amplitude, half its range. That of an approximation is the largest L² error of `dq/dτ` over the
+steps, over the largest amplitude. A rival keeps the error of its run where some of its steps did
+not converge, and has the error ∞ where its run ended early; `rivals converged` says for how many of
+them every step did. A case holds when it does so at two neighbouring step sizes. The state
+`catalogue` decides; `held_out` is a second look.
 """
 
 const PAGE_KNOTS = """
