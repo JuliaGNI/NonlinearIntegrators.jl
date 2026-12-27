@@ -124,6 +124,10 @@ makedocs(
         "Variational Integrator with Symbolic Expression" => "vise/vise.md",
         "Free-Knot Spline Integrator" => "free_knot/free_knot_spline.md",
         "Benchmarks" => "benchmarks/benchmarks.md",
+        "Moving Features" => [
+            "Comparison" => "benchmarks/ode_features.md",
+            "Rows" => "benchmarks/ode_features_rows.md"
+        ],
         "API reference" => [
             "Network integrators" => "api/network_integrators.md",
             "Other integrators" => "api/other_integrators.md",
