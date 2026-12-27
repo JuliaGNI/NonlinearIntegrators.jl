@@ -1210,11 +1210,11 @@ function run_ode_diagnostics_selfchecks()
         round_off(rows) = [r.stem for r in rows if r.expected_status == :ok_or_unconverged]
         mktempdir() do dir
             rows = run_study_core(; runs_dir = dir, results_dir = dir,
-                problems_subset = [:kepler_e09, :henon_heiles_chaotic])
+                problems_subset = [:kepler_e09, :kepler_e07, :henon_heiles_chaotic])
             @test round_off(rows) ==
                   ["core-kepler_e09-snad-relu3-s4", "core-kepler_e09-snadrev-relu3-s4"]
             @test [r.expected_reason for r in rows if occursin(r"snad(rev)?-relu3", r.stem)] ==
-                  ["K66", "K66", "", ""]
+                  ["K66", "K66", "", "", "", ""]
         end
         mktempdir() do dir
             rows = run_study_convergence(; runs_dir = dir, results_dir = dir,

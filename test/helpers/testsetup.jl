@@ -215,7 +215,7 @@ const NETWORK_INTEGRATORS = [
             cached_shallownet_basis(T; S = 4, symbolic = false), gauss(T, 8);
             shallow_kw(T)..., kw...),
         seeds = [(OGA1d(), "OGA1d")],
-        tol = (Float64 = 1e-4, Float32 = 1e-3)),
+        tol = (Float64 = 1e-8, Float32 = 1e-3)),
     (name = "DenseNet",
         make = (T; kw...) -> DenseNet(cached_densenet_basis(T; S₁ = 3, S = 3), gauss(T, 8);
             show_status = false, training_epochs = 3, kw...),

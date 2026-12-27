@@ -39,9 +39,20 @@ include(joinpath(@__DIR__, "..", "helpers", "allocations.jl"))
 end
 
 @testset "TrainingMethod ShallowNet ($T)" for T in TEST_TYPES
+    basis = build_shallownet_basis(T; S = 4)
+    network_inputs = reshape(collect(range(zero(T), one(T); length = 11)), 1, 11)
+    labels = cos.(3 .* network_inputs)
+    Random.seed!(42)
+    params, _, _ = NI.shallownet_training_fit(basis.NN, network_inputs, labels, 3, 1)
+    @test eltype(params[1].W) === T
+    @test eltype(params[1].b) === T
+    @test eltype(params[2].W) === T
+    @test all(isfinite, params[1].W) && all(isfinite, params[1].b) &&
+          all(isfinite, params[2].W)
+
     prob = ho_problem(T; timespan = (T(0.0), T(0.2)), timestep = T(0.1))
     method = ShallowNet(
-        build_shallownet_basis(T; S = 4), gauss(T, 8);
+        basis, gauss(T, 8);
         initial_guess_method = TrainingMethod(),
         show_status = false,
         training_epochs = 3)
@@ -158,32 +169,34 @@ end
     Random.seed!(1234)
     shallow = build_shallownet_basis(T; S = 4)
     dense = build_densenet_basis(T)
+    nodes = QuadratureRules.nodes(gauss(T, 8))
 
     @testset "$label" for (label, basis, np) in ((
         "ShallowNetBasis", shallow, 3 * shallow.S), ("DenseNetBasis", dense, dense.NP))
         NN = basis.NN
         ps = AbstractNeuralNetworks.params(AbstractNeuralNetworks.NeuralNetwork(NN, T))
         θ, _ = NeuralNetworkParameters.flatten(ps)
-        t = T(0.37)
 
-        # The position and the velocity at `t`, both as functions of the flat parameter
+        # The position and the velocity at `s`, both as functions of the flat parameter
         # vector. `v` differentiates `q` in time under whatever number type it is handed, so
-        # `ForwardDiff.gradient(v, ·)` nests one dual inside the other.
+        # `ForwardDiff.gradient(w -> v(w, t), ·)` nests one dual inside the other.
         q(w, s) = NN([s], rebuild_params(w, ps))[1]
-        v(w) = ForwardDiff.derivative(s -> q(w, s), t)
+        v(w, s) = ForwardDiff.derivative(r -> q(w, r), s)
 
         @test length(θ) == np
         @test eltype(θ) == T
 
-        dqdθ, _ = NeuralNetworkParameters.flatten(basis.dqdθ([t], ps))
-        @test length(dqdθ) == np
-        @test dqdθ ≈ ForwardDiff.gradient(w -> q(w, t), θ) rtol = 1024 * eps(T)
+        for t in nodes
+            dqdθ, _ = NeuralNetworkParameters.flatten(basis.dqdθ([t], ps))
+            @test length(dqdθ) == np
+            @test dqdθ ≈ ForwardDiff.gradient(w -> q(w, t), θ) rtol = 1024 * eps(T)
 
-        dvdθ, _ = NeuralNetworkParameters.flatten(basis.dvdθ([t], ps))
-        @test length(dvdθ) == np
-        @test dvdθ ≈ ForwardDiff.gradient(v, θ) rtol = 1024 * eps(T)
+            dvdθ, _ = NeuralNetworkParameters.flatten(basis.dvdθ([t], ps))
+            @test length(dvdθ) == np
+            @test dvdθ ≈ ForwardDiff.gradient(w -> v(w, t), θ) rtol = 1024 * eps(T)
 
-        @test basis.V_func([t], ps)[1] ≈ v(θ) rtol = 1024 * eps(T)
+            @test basis.V_func([t], ps)[1] ≈ v(θ, t) rtol = 1024 * eps(T)
+        end
     end
 end
 

@@ -22,8 +22,9 @@ via `SymbolicNeuralNetworks.jl`, unless `symbolic = false`.
 `symbolic = false` exists for [`ShallowNetAutodiff`](@ref) and
 [`ShallowNetAutodiffReversible`](@ref): those two differentiate their ansatz with
 `ForwardDiff` at run time and never read the compiled derivatives, so building them is
-pure overhead — 15 ms against 29 ns for `tanh` at `S = 8`, Float64, once the code generation
-itself has been compiled; the basis is then just a `Chain`. The integrators that
+pure overhead — about 15 ms for `tanh` at `S = 8`, Float64, once the code generation
+itself has been compiled, whereas skipping them allocates nothing and builds only the
+`Chain`. The integrators that
 *do* read them ([`ShallowNet`](@ref), [`ShallowNetReversible`](@ref), [`DenseNet`](@ref))
 reject such a basis in their constructor; see [`has_symbolic_derivatives`](@ref).
 

@@ -111,56 +111,59 @@ function initial_params!(int::GeometricIntegrator{<:ShallowNet}, initialParams::
         @debug "For dimension" k network_labels[:, k]
         labels = reshape(network_labels[:, k], 1, extrapolation_substep + 1)
 
-        PNN = AbstractNeuralNetworks.NeuralNetwork(NN)
-        # `Optimizer` converts `Adam` and the line search to the parameter element type, so
-        # neither has to name one and one construction serves every precision. `Adam` supplies
-        # only a direction, so the learning rate is the line search, decaying from 1e-3 to 5e-5
-        # over the epoch budget.
-        #
-        # The optimizer is given the *flat vector*, which is what it works in anyway: handed a
-        # `NamedTuple`, `GeometricOptimizers` flattens it itself inside the `Gradient` it builds
-        # (`GradientAutodiff(F, ::NamedTuple)`), so the `L1_W`-style flat `NamedTuple` this used to
-        # pass cost a second, nested unflattening on every function and gradient evaluation. The
-        # `ParameterLayout` that `flatten` returns is a value and is captured by the loss closure
-        # once; `unflatten` keeps the element type of the vector it is given, which is what makes
-        # the same closure work on `ForwardDiff.Dual`s. Nothing aliases any more, so the trained
-        # weights have to be written back explicitly after the solve.
-        local PT = eltype(PNN.params[1].W)
-        ps_flat, layout = NeuralNetworkParameters.flatten(PNN.params)
-        loss(p) = mae_loss(network_inputs, labels, NN, NeuralNetworkParameters.unflatten(layout, p))
-        algorithm = GeometricOptimizers.Adam()
-        # `max_iterations` is the epoch budget: `solve!` runs its own loop and stops on
-        # `meets_stopping_criteria`, so the budget has to be an option rather than a `for` range.
-        # `warn_iterations = 0` because reaching that budget is the normal outcome here, not a
-        # diagnosis — at the default of 1000 against 50 000 epochs, `solve!` would print its
-        # warning once per dimension per time step.
-        opt = GeometricOptimizers.Optimizer(ps_flat, loss; algorithm = algorithm,
-            linesearch = GeometricOptimizers.DecayingStatic(; η₁ = PT(1e-3), η₂ = PT(5e-5), n = nepochs),
-            max_iterations = nepochs, warn_iterations = 0)
-        state = GeometricOptimizers.OptimizerState(algorithm, ps_flat)
-        # `solve!` rather than the hand-rolled epoch loop this used to run: it makes the same
-        # `solver_step!` calls in the same order, but it also assesses the solve and hands back an
-        # `OptimizerResult` carrying the outcome. The two DenseNet loops cannot be written this way
-        # — one breaks early on the loss, the other re-solves a layer by least squares inside every
-        # epoch — so they stay hand-rolled; see the CHANGELOG.
-        result = GeometricOptimizers.solve!(ps_flat, state, opt)
-        optstatus = GeometricOptimizers.status(result)
-        # What the aliasing used to do implicitly. Everything below this line — the loss in the
-        # `@debug`, and the three reads that fill `x` — goes through `PNN.params`.
-        NeuralNetworkParameters.unflatten!(PNN.params, layout, ps_flat)
-        # The training is a *seed* for the Newton solve that follows, so a budget spent without
-        # converging is the expected case and not an error: it is reported at debug level, like the
-        # loss beside it, rather than warned about. The epoch count comes from the state because
-        # `solve!` may stop before the budget, which the old message assumed it never did.
-        @debug "dimension" k "final loss:" mae_loss(network_inputs, labels, NN, PNN.params) "in" GeometricOptimizers.iteration_number(state) "of" nepochs "epochs; converged:" GeometricOptimizers.isconverged(optstatus)
+        trained, _, _ = shallownet_training_fit(NN, network_inputs, labels, nepochs, k)
 
         for i in 1:S
-            x[D * (i - 1) + k] = PNN.params[2].W[i]
-            x[D * (S + 1) + D * (i - 1) + k] = PNN.params[1].W[i]
-            x[D * (S + 1 + S) + D * (i - 1) + k] = PNN.params[1].b[i]
+            x[D * (i - 1) + k] = trained[2].W[i]
+            x[D * (S + 1) + D * (i - 1) + k] = trained[1].W[i]
+            x[D * (S + 1 + S) + D * (i - 1) + k] = trained[1].b[i]
         end
     end
     @debug "Initial guess from network training" x
+end
+
+"""
+    shallownet_training_fit(NN, network_inputs, labels, nepochs, k) -> (params, state, optstatus)
+
+Fit a new network of the architecture `NN`, at the element type of `network_inputs`, to `labels`
+at `network_inputs` with `Adam` via `GeometricOptimizers.solve!` for at most `nepochs` epochs.
+`k` is the dimension, for the debug message. Returns the trained parameters, the optimizer state
+and the optimizer status.
+"""
+function shallownet_training_fit(NN, network_inputs, labels, nepochs::Int, k::Int)
+    PNN = AbstractNeuralNetworks.NeuralNetwork(NN, eltype(network_inputs))
+    # `Optimizer` converts `Adam` and the line search to the parameter element type, so
+    # neither has to name one and one construction serves every precision. `Adam` supplies
+    # only a direction, so the learning rate is the line search, decaying from 1e-3 to 5e-5
+    # over the epoch budget.
+    #
+    # The optimizer works on the flat parameter vector directly rather than a nested
+    # `NamedTuple`, avoiding an extra unflattening on every function and gradient evaluation.
+    # The `ParameterLayout` that `flatten` returns is a value captured by the loss closure
+    # once; `unflatten` preserves the element type of the vector it is given, so the same
+    # closure works on `ForwardDiff.Dual`s. Nothing aliases, so `PNN.params` is updated
+    # explicitly after the solve.
+    local PT = eltype(PNN.params[1].W)
+    ps_flat, layout = NeuralNetworkParameters.flatten(PNN.params)
+    loss(p) = mae_loss(network_inputs, labels, NN,
+        NeuralNetworkParameters.unflatten(layout, p))
+    algorithm = GeometricOptimizers.Adam()
+    # `max_iterations` is the epoch budget: `solve!` runs its own loop and stops on
+    # `meets_stopping_criteria`. `warn_iterations = 0` suppresses the default 1000-iteration
+    # warning because reaching the epoch budget is the normal outcome here.
+    opt = GeometricOptimizers.Optimizer(ps_flat, loss; algorithm = algorithm,
+        linesearch = GeometricOptimizers.DecayingStatic(;
+            η₁ = PT(1e-3), η₂ = PT(5e-5), n = nepochs),
+        max_iterations = nepochs, warn_iterations = 0)
+    state = GeometricOptimizers.OptimizerState(algorithm, ps_flat)
+    result = GeometricOptimizers.solve!(ps_flat, state, opt)
+    optstatus = GeometricOptimizers.status(result)
+    NeuralNetworkParameters.unflatten!(PNN.params, layout, ps_flat)
+    # The training is a seed for the Newton solve that follows, so a budget spent without
+    # converging is reported at debug level rather than warned about.
+    @debug "dimension" k "final loss:" mae_loss(network_inputs, labels, NN, PNN.params) "in" GeometricOptimizers.iteration_number(state) "of" nepochs "epochs; converged:" GeometricOptimizers.isconverged(optstatus)
+
+    return PNN.params, state, optstatus
 end
 
 function GeometricIntegratorsBase.components!(x::AbstractVector{ST}, sol, params,

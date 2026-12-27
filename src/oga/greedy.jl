@@ -51,11 +51,12 @@ struct MirrorPairs <: OGASymmetry end
 """
     SharedMirrorPairs()
 
-One atom → two mirrored neurons → *one* design column, their sum, so the pair shares a
-single output weight.
+One atom → two mirrored neurons → *one* design column, their sum, so the OGA seed assigns
+the pair a single shared output weight.
 
-Sharing the weight is what actually enforces time-reversal symmetry of the ansatz (with
-independent weights the pair can drift apart). Used by `ShallowNetAutodiffReversible`.
+Used by `ShallowNetAutodiffReversible` to produce a symmetric initial guess. During the
+Newton step solve itself, `ShallowNetAutodiffReversible` treats all `S` output weights as
+independent unknowns and mirrors only the hidden weights and biases.
 
 As for [`MirrorPairs`](@ref), the requested neuron count must be even.
 """

@@ -73,23 +73,13 @@ function lsgd_loss(network_inputs, labels, NN, ps)
 end
 
 """
-    mae_loss(x, y, NN, ps; λ = 0)
+    mae_loss(x, y, NN, ps)
 
-Mean **absolute** error of `NN(x, ps)` against target `y`, with optional boundary penalty
-`λ * |NN(x[1], ps) - y[1]|²`. Used as the training objective for `TrainingMethod`.
-
-Named `mse_loss` until the audit: the name said squared error, the docstring said absolute
-error, and the body computed absolute error. The body is authoritative — renaming leaves the
-numerics of every `TrainingMethod` seed exactly as they were, where switching to a squared
-error would have changed them silently. A dead `μ = 0.00001` keyword was also dropped.
-
-`λ` defaults to an untyped `0`, not `0.0`: a `Float64` literal here promoted the whole loss
-to `Float64` for a `Float32` or `Float16` network.
+Mean absolute error of `NN(x, ps)` against target `y`. Used as the training objective for
+`TrainingMethod`.
 """
-function mae_loss(x, y::AbstractArray{T}, NN, ps; λ = 0) where {T}
-    y_pred = NN(x, ps)
-    loss = mean(abs, y_pred - y) + λ * abs2(y_pred[1] - y[1])
-    return loss
+function mae_loss(x, y::AbstractArray{T}, NN, ps) where {T}
+    return mean(abs, NN(x, ps) - y)
 end
 
 # Least-specific fallback: `NetworkIntegratorCore.jl` covers the three supported

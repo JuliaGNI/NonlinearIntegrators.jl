@@ -147,7 +147,7 @@ end
 # omits the mirrored chain-rule terms, the same fixtures end `MaxIters`; the defect alone does not
 # separate the two residuals, because the unconverged solves inflate e as well. Their solves use
 # the SVD cut `√eps`: with the default cut `eps^(2/3)` the `tanh` fixture ends
-# `InternalLineSearchFailed` at a residual norm of 3e-12 (`KNOWN_ISSUES.md` K63).
+# `InternalLineSearchFailed` at a residual norm of 3e-12 (issue #205).
 #
 # `determinant_defect` returns the defect and its bound for one step of `meth`, and whether every
 # solve ended `Success`. `factor` multiplies the momentum of the map, and `kwargs` go to

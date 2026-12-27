@@ -1,6 +1,6 @@
 # Float16 activation comparison for the shallow-net integrator: elu vs gelu vs
 # tanh across all four benchmark problems, using the "quick" preset scalar axes
-# (10 steps; DogLeg; midpoint initial guess; λ = 16·√eps; dt ∈ {0.1, 1, 10}).
+# (10 steps; Newton/Backtracking; midpoint initial guess; λ = 16·√eps; dt ∈ {0.1, 1, 10}).
 #
 #   julia --project=benchmark benchmark/compare_float16_activations.jl
 #
@@ -66,7 +66,7 @@ const PROBLEMS = [
 const ACTS = [("elu", elu), ("gelu", gelu), ("tanh", tanh)]
 const DTS = [0.1, 1.0, 10.0]
 const T = Float16
-const STRAT = SOLVERS_QUICK[1]         # DogLeg
+const STRAT = SOLVERS_QUICK[1]         # Newton/Backtracking
 const IG = IGS_QUICK[1]             # midpoint
 const LAM = LAMBDAS_QUICK[1]         # 16·sqrt(eps)
 const MAXIT = 100
@@ -134,7 +134,7 @@ open(md, "w") do io
     println(io, "*Generated $(Dates.format(now(), "yyyy-mm-dd HH:MM")).*\n")
     println(io,
         "- Total cases: **$(ntot)**  •  converged (`ok`): **$(nok)** ($(fmt_pct(ntot == 0 ? 0.0 : nok/ntot)))")
-    println(io, "- Axes: precision **Float16**; `dt ∈ {0.1, 1, 10}`; 10 steps; **DogLeg** solver;")
+    println(io, "- Axes: precision **Float16**; `dt ∈ {0.1, 1, 10}`; 10 steps; **Newton/Backtracking** solver;")
     println(io, "  **midpoint** initial guess; `λ = 16·√eps`. R/S follow the quick preset (8/4,")
     println(io, "  and 16/8 for toda_lattice and double_pendulum).")
     println(io, "- ReLU-family activations are **excluded** — they diverge at Float16.")

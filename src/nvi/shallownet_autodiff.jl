@@ -433,7 +433,7 @@ function update_solution!(sol, params, int::GeometricIntegrator{<:ShallowNetAuto
     sol.q .= cache(int, DT).q̃
 
     for k in 1:D
-        z = zero(eltype(sol.p))
+        z = zero(DT)
         for j in eachindex(P, F)
             # dQ/dq_{n+1} = τ, dV/dq_{n+1} = 1/h
             z += timestep(int) * method(int).b[j] * F[j][k] * (quad_nodes[j])

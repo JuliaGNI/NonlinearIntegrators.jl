@@ -13,9 +13,9 @@
 #     after the linear part is subtracted, and every dictionary atom carries the `t(1-t)`
 #     factor. The two symbolic-derivative integrators (`ShallowNet` and `ShallowNetReversible`) fit the labels directly.
 #   * the *symmetry*. The two time-reversible integrators add neurons in mirrored pairs,
-#     sharing one output weight (`ShallowNetAutodiffReversible`) or keeping two
-#     (`ShallowNetReversible`), and store only the independent half of the hidden
-#     parameters in `x`.
+#     seeding one shared output weight per pair (`ShallowNetAutodiffReversible`) or two
+#     independent ones (`ShallowNetReversible`). Both store all `S` output weights and only
+#     the independent half of the hidden parameters in `x`.
 #
 # This file is included *after* the integrator definitions, since the methods below
 # dispatch on them.
