@@ -276,12 +276,17 @@ function disturb_force(problem, error)
         e.periodicity)
 end
 
+# The problem `spec` whose `LODEProblem` comes from `build`.
+function with_build(spec, build)
+    ODEProblemSpec((f === :build_lode ? build : getfield(spec, f)
+    for f in fieldnames(ODEProblemSpec))...)
+end
+
 # The problem `spec` with a force that is `NaN` after the time `t_end`.
 function with_broken_force(spec, t_end)
-    build(q, p; kwargs...) = disturb_force(
-        spec.build_lode(q, p; kwargs...), t -> t > t_end ? NaN : 0.0)
-    return ODEProblemSpec((f === :build_lode ? build : getfield(spec, f)
-    for f in fieldnames(ODEProblemSpec))...)
+    with_build(spec,
+        (q, p; kwargs...) -> disturb_force(
+            spec.build_lode(q, p; kwargs...), t -> t > t_end ? NaN : 0.0))
 end
 
 @testset "one record" begin
@@ -329,6 +334,10 @@ end
     r, states = measure(row(:gauss, :none, 0, 2, nothing))
     @test r.converged == 0 && r.error == Inf && r.outcome == "MethodError"
     @test keys(r) == keys(RECORD_TYPES) && isnothing(states)
+    # an interrupt ends the study and is no record
+    interrupted = with_build(spec, (q, p; kwargs...) -> throw(InterruptException()))
+    @test_throws InterruptException measure(
+        row(:gauss, :none, 0, 2, VPRKGauss(2)), interrupted)
     # two coordinates, each with its own error
     kepler = CATALOG[:kepler_e07]
     orbit = study_reference(kepler, 0.1, 2)
@@ -389,6 +398,10 @@ end
     calls_of_a_run, counter.values = counter.values, 0
     measure_seconds(k -> counted, polynomial_galerkin(2), 3)
     @test counter.values == 2 * calls_of_a_run
+    # and at most ten steps
+    timed = Int[]
+    measure_seconds(k -> (push!(timed, k); whole), VPRKGauss(2), 25)
+    @test timed == [10, 10]
     # an exact step that ends early is no state
     exact_end = with_logger(() -> exact_step(broken, 4h, [1.0], [0.0], h), NullLogger())
     @test all(isnan, exact_end)
@@ -456,7 +469,8 @@ end
             for (id, state) in PARTS
                 part = filter(r -> r.problem === id && r.state === state, records)
                 write_records(joinpath(dir, part_name(id, state) * ".tsv"),
-                    (; commit = commit(id), processor = processor(id), load = "2.0"),
+                    (; commit = commit(id), processor = processor(id),
+                        load = state === :catalogue ? "2.0" : "3.0"),
                     change(id, part))
             end
         end
@@ -468,7 +482,8 @@ end
                 "`spring_pendulum`.",
                 page)
         end
-        @test occursin("commit: abc", page) && occursin("load: 2.0 to 2.0", page)
+        # the load is the one condition that may differ between the parts
+        @test occursin("commit: abc", page) && occursin("load: 2.0 to 3.0", page)
         @test isequal(last(read_records(joinpath(docs, "assets", "ode_features.tsv"))), records)
         cells = [split(l, '|') for l in split(page, '\n') if startswith(l, "|")]
         @test all(c -> length(c) in (14, 9), cells)
@@ -486,6 +501,16 @@ end
         write_pages(dir, (; commit = "abc"), none)
         @test occursin("holds for none of the 5 problems.",
             read(joinpath(dir, "ode_features.md"), String))
+        # a number that is missing is a dash, and the error of a run that ended early ∞
+        is_spline(r) = r.problem === :pendulum && r.h == 1.0 && r.kind === :freeknot &&
+                       r.N == 5
+        gaps = (; error = Inf, unresolved = -1, evaluations = -1, partials = -1,
+            seconds_per_step = NaN)
+        write_pages(dir, (; commit = "abc"),
+            map(r -> is_spline(r) ? merge(r, gaps) : r, none))
+        @test occursin(
+            "| freeknot relu3 | 1 | 0 | 5 | 10/10 | ∞ | 1.0e+00 | – | 1.0e+00 | – | – | – | – |",
+            read(joinpath(dir, "ode_features_rows.md"), String))
         # what the report refuses
         on_pendulum(change) = (id, part) -> id === :pendulum ? change(part) : part
         write_parts(on_pendulum(part -> part[2:end]))
