@@ -323,7 +323,7 @@ function run_method(problem, method, spec, h)
     # a spline evaluates its action from the Lagrangian, whose calls the counter does not see
     unknown = method isa FreeKnotSpline
     return (;
-        solution, taken, converged = count(success[1:taken]), starts, start_failed = 0,
+        solution, taken, converged = count(success[1:taken]), starts, start_failed = -1,
         dual = isempty(duals) ? NaN : maximum(duals), refined = NaN, unresolved = -1,
         evaluations = unknown ? -1 : counter.values,
         partials = unknown ? -1 : counter.partials)
@@ -361,7 +361,7 @@ end
 Run one row for `n` steps and measure it. `first_run` holds the states of the run with the first
 seed; the record gives the largest difference from them. A run that ends early gets the error
 `Inf`, and its other numbers are those of the steps before the end. A run that throws gets the error
-`Inf`, no converged step and the name of the exception as its outcome. `states` is `nothing` for
+`Inf`, `converged = -1` and the name of the exception as its outcome. `states` is `nothing` for
 both.
 """
 function study_record(spec, state, h, n, row, reference; first_run = nothing)
@@ -377,7 +377,7 @@ function study_record(spec, state, h, n, row, reference; first_run = nothing)
     end
     record = (;
         problem = spec.id, state, row.kind, row.σ, row.features, row.seed, row.N, h,
-        steps = n, converged = 0, outcome = "", error = Inf, error_q1 = Inf,
+        steps = n, converged = -1, outcome = "", error = Inf, error_q1 = Inf,
         error_q2 = spec.D == 1 ? NaN : Inf, reference_error = reference.error, approximation,
         approximation_reference_error = reference.velocity_error, step_error = NaN,
         start_error = NaN, start_failed = -1, dual = NaN, refined = NaN, unresolved = -1,
@@ -437,7 +437,6 @@ const RECORD_TYPES = (;
     start_failed = Int, dual = Float64, refined = Float64, unresolved = Int, evaluations = Int,
     partials = Int, seconds_per_step = Float64, seed_difference = Float64)
 
-print_cell(x::Float64) = string(round(x; sigdigits = 6))
 print_cell(x) = string(x)
 parse_cell(::Type{Symbol}, s) = Symbol(s)
 parse_cell(::Type{String}, s) = String(s)
@@ -578,7 +577,7 @@ end
 number(x) = isnan(x) ? "–" : isinf(x) ? "∞" : @sprintf("%.1e", x)
 integer(x) = x < 0 ? "–" : string(x)
 yes_no(x) = x ? "yes" : "no"
-converged_steps(r) = "$(r.converged)/$(r.steps)"
+converged_steps(r) = r.converged < 0 ? "–" : "$(r.converged)/$(r.steps)"
 
 function print_table(io, names, rows)
     println(io, "| ", join(names, " | "), " |")
@@ -651,7 +650,7 @@ const PAGE_KNOTS = """
 
 Both rows have `N` unknowns: `S` free knots, or `2S` uniform ones. A feature of `uniform` has the
 factor `τ(1 - τ)`, so its curve has pieces of degree 5 and that of `freeknot` pieces of degree 3.
-The solvers differ. These rows do not enter the rule.
+The solvers differ. These rows do not enter the rule. A dash means that there is no such number.
 """
 
 const ROWS_HEAD = """
@@ -760,9 +759,11 @@ function run_study(dir, names = [part_name(p...) for p in PARTS]; conditions = s
     end
 end
 
-function report_study(dir, docs = joinpath(@__DIR__, "..", "docs", "src"))
+function report_study(dir, docs = joinpath(@__DIR__, "..", "docs", "src");
+        conditions = study_conditions)
+    check_commit(conditions().commit)
     files = [read_records(joinpath(dir, part_name(p...) * ".tsv")) for p in PARTS]
-    shared(c) = Base.structdiff(c, NamedTuple{(:load,)})
+    shared(c) = NamedTuple(k => v for (k, v) in pairs(c) if k !== :load)
     allequal(shared(first(f)) for f in files) || throw(ArgumentError(
         "the parts come from several commits or machines: " *
         join(unique(shared(first(f)) for f in files), ", ")))

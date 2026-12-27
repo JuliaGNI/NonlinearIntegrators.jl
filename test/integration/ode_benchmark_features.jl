@@ -76,7 +76,9 @@ end
     @test step_verdict(one_step_size(runs), :sin, 2).source === :run
     @test holds(runs) && !holds(curves)
     # one step of one moving row did not converge, or its run threw
-    for change in ((; converged = 9), (; converged = 0, error = Inf)), seed in SEEDS
+    for change in ((; converged = 9), (; converged = 0, error = Inf),
+            (; converged = -1, error = Inf)),
+        seed in SEEDS
 
         with(f) = r -> is_case(r) && r.seed == seed ? merge(f(r), change) : f(r)
         verdict = step_verdict(one_step_size(with(curves)), :sin, 2)
@@ -341,6 +343,7 @@ end
         @test r.error ≈ run / reference.amplitude[1] rtol=1e-3 atol=1e-12
         @test r.error_q1 == r.error && isnan(r.error_q2)
         @test r.converged == n - s.stats.nnonlinconvfail
+        @test r.start_failed == (kind === :polynomial ? 0 : -1)
         @test r.evaluations > 0 && r.seconds_per_step > 0 && isfinite(r.dual)
         @test keys(r) == keys(RECORD_TYPES)
     end
@@ -360,7 +363,7 @@ end
     @test record(row(:frozen, :sin, 1, 4, coarse)).unresolved == n
     # a run that throws
     r, states = measure(row(:gauss, :none, 0, 2, nothing))
-    @test r.converged == 0 && r.error == Inf && r.outcome == "MethodError"
+    @test r.converged == -1 && r.error == Inf && r.outcome == "MethodError"
     @test keys(r) == keys(RECORD_TYPES) && isnothing(states)
     # an interrupt ends the study and is no record
     interrupted = with_build(spec, (q, p; kwargs...) -> throw(InterruptException()))
@@ -578,8 +581,16 @@ end
         write(joinpath(dir, "d.tsv"), "")
         @test_throws r"^ArgumentError: .*d\.tsv has other columns" read_records(joinpath(dir, "d.tsv"))
     end
-    # the numbers have six digits
-    @test print_cell(1.23456789e-7) == "1.23457e-7"
+    # full round-trip precision in stored records so serialisation does not flip a verdict
+    @test parse(Float64, print_cell(1.2345678901234567e-7)) === 1.2345678901234567e-7
+    mktempdir() do dir
+        boundary = one_step_size(r -> is_case(r) ?
+                                      (; error = 0.2500004, reference_error = 1e-14) :
+                                      (; error = 0.7500008, reference_error = 1e-14))
+        @test !step_verdict(boundary, :sin, 2).holds
+        path = write_records(joinpath(dir, "boundary.tsv"), conditions, boundary)
+        @test !step_verdict(last(read_records(path)), :sin, 2).holds
+    end
     @test check_complete(records) === nothing
     @test_throws r"^ArgumentError: .*missing" check_complete(records[2:end])
     @test_throws r"^ArgumentError: .*twice" check_complete(vcat(records, records[1:1]))
@@ -602,8 +613,9 @@ end
                     change(id, part))
             end
         end
+        clean = () -> (; commit = "abc")
         write_parts()
-        page = read(report_study(dir, docs), String)
+        page = read(report_study(dir, docs; conditions = clean), String)
         for state in STATES
             @test occursin(
                 "On the state `$state` the condition of the rule holds for " *
@@ -644,37 +656,47 @@ end
         # a number that is missing is a dash, and the error of a run that ended early ∞
         is_spline(r) = r.problem === :pendulum && r.h == 1.0 && r.kind === :freeknot &&
                        r.N == 5
-        gaps = (; error = Inf, unresolved = -1, evaluations = -1, partials = -1,
-            seconds_per_step = NaN)
+        gaps = (; converged = -1, error = Inf, unresolved = -1, evaluations = -1,
+            partials = -1, seconds_per_step = NaN)
         write_pages(dir, (; commit = "abc"),
             map(r -> is_spline(r) ? merge(r, gaps) : r, none))
         @test occursin(
-            "| freeknot relu3 | 1 | 0 | 5 | 10/10 | ∞ | 1.0e+00 | – | 1.0e+00 | – | – | – | – |",
+            "| `pendulum` | 1.0 | 5 | ∞ | – | 1.0e+00 | 10/10 |",
+            read(joinpath(dir, "ode_features.md"), String))
+        @test occursin(
+            "| freeknot relu3 | 1 | 0 | 5 | – | ∞ | 1.0e+00 | – | 1.0e+00 | – | – | – | – |",
             read(joinpath(dir, "ode_features_rows.md"), String))
         # what the report refuses
         on_pendulum(change) = (id, part) -> id === :pendulum ? change(part) : part
         write_parts(on_pendulum(part -> part[2:end]))
-        @test_throws r"^ArgumentError: .*missing" report_study(dir, docs)
+        @test_throws r"^ArgumentError: .*missing" report_study(dir, docs; conditions = clean)
         write_parts(on_pendulum(part -> vcat(part, part[1:1])))
-        @test_throws r"^ArgumentError: .*twice" report_study(dir, docs)
+        @test_throws r"^ArgumentError: .*twice" report_study(dir, docs; conditions = clean)
         write_parts(on_pendulum(part -> vcat(part, merge(part[1], (; seed = 3)))))
-        @test_throws r"^ArgumentError: .*no row" report_study(dir, docs)
+        @test_throws r"^ArgumentError: .*no row" report_study(dir, docs; conditions = clean)
         write_parts(; commit = id -> id === :pendulum ? "abc" : "abd")
-        @test_throws r"^ArgumentError: .*several commits" report_study(dir, docs)
+        @test_throws r"^ArgumentError: .*several commits" report_study(
+            dir, docs; conditions = clean)
         write_parts(; processor = id -> id === :pendulum ? "x" : "y")
-        @test_throws r"^ArgumentError: .*several commits or machines" report_study(dir, docs)
+        @test_throws r"^ArgumentError: .*several commits or machines" report_study(
+            dir, docs; conditions = clean)
         # code without a commit, or with changes after it, before a part runs and in a report
         for commit in ("none", "0123456789ab-dirty")
             write_parts(; commit = id -> commit)
-            refused = @test_throws r"^ArgumentError: .*clean commit" report_study(dir, docs)
+            refused = @test_throws r"^ArgumentError: .*clean commit" report_study(
+                dir, docs; conditions = clean)
             # a code that accepts the commit would run a part of the study here
             refused isa Test.Pass || continue
+            write_parts()
+            @test_throws r"^ArgumentError: .*clean commit" report_study(
+                dir, docs; conditions = () -> (; commit))
             @test_throws r"^ArgumentError: .*clean commit" run_study(
                 joinpath(dir, "runs"), ["pendulum-held_out"]; conditions = () -> (; commit))
         end
         write_parts()
         rm(joinpath(dir, "pendulum-held_out.tsv"))
-        @test_throws SystemError report_study(dir, docs)
+        @test_throws r"^SystemError: opening file .*pendulum-held_out\.tsv" report_study(
+            dir, docs; conditions = clean)
         @test_throws r"^ArgumentError: no part" run_study(dir, ["pendulum"])
     end
 end
@@ -708,6 +730,8 @@ end
           ["polynomial", "frozen", "fitted", "moving", "uniform", "freeknot", "gauss"]
     @test isempty(labels(feature_study_figure(
         map(r -> merge(r, (; error = Inf)), records), :pendulum)))
+    @test_throws r"^ArgumentError: no catalogue records" feature_study_figure(
+        records, :nonexistent_problem)
     mktempdir() do dir
         paths = plot_feature_study(records; results_dir = dir)
         @test all(isfile, paths) && length(readdir(dir)) == 2

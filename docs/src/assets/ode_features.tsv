@@ -1165,7 +1165,7 @@ perturbed_pendulum_phase	catalogue	freeknot	relu3	1	0	5	2.0	50	50	Success	0.0724
 perturbed_pendulum_phase	catalogue	uniform	relu3	4	0	7	2.0	50	50	Success	0.0294941	0.0294941	NaN	3.80305e-14	NaN	3.49589e-14	0.00262728	1.25363	0	0.0982522	3.18867e-14	0	20000	48000	0.00130079	NaN
 perturbed_pendulum_phase	catalogue	freeknot	relu3	2	0	7	2.0	50	46	Stalled	0.0053755	0.0053755	NaN	3.80305e-14	NaN	3.49589e-14	0.00114756	NaN	0	0.086692	NaN	-1	-1	-1	0.00464079	NaN
 perturbed_pendulum_phase	catalogue	uniform	relu3	6	0	9	2.0	50	50	Success	0.00591248	0.00591248	NaN	3.80305e-14	NaN	3.49589e-14	0.000684408	1.25837	0	0.0510888	2.62104e-15	0	36400	100800	0.00154947	NaN
-perturbed_pendulum_phase	catalogue	freeknot	relu3	3	0	9	2.0	50	0	ErrorException	Inf	Inf	NaN	3.80305e-14	NaN	3.49589e-14	NaN	NaN	-1	NaN	NaN	-1	-1	-1	NaN	NaN
+perturbed_pendulum_phase	catalogue	freeknot	relu3	3	0	9	2.0	50	-1	ErrorException	Inf	Inf	NaN	3.80305e-14	NaN	3.49589e-14	NaN	NaN	-1	NaN	NaN	-1	-1	-1	NaN	NaN
 perturbed_pendulum_phase	held_out	polynomial	none	0	0	6	0.5	200	200	Success	3.25165e-9	3.25165e-9	NaN	1.13443e-13	5.53193e-6	3.2523e-14	3.79773e-11	0.181884	0	0.000154906	2.50269e-14	0	49312	114432	0.000212905	NaN
 perturbed_pendulum_phase	held_out	polynomial	none	0	0	9	0.5	200	200	Success	1.0307e-13	1.0307e-13	NaN	1.13443e-13	8.0183e-9	3.2523e-14	3.54509e-15	0.181884	0	2.09385e-7	2.49307e-14	0	63616	171648	0.000357539	NaN
 perturbed_pendulum_phase	held_out	polynomial	none	0	0	12	0.5	200	200	Success	1.11145e-13	1.11145e-13	NaN	1.13443e-13	7.90413e-12	3.2523e-14	3.28249e-15	0.181884	0	1.99129e-10	2.51903e-14	0	63616	171648	0.000564284	NaN

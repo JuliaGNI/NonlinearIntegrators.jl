@@ -246,7 +246,7 @@ On the state `held_out` the condition of the rule holds for none of the 5 proble
 
 Both rows have `N` unknowns: `S` free knots, or `2S` uniform ones. A feature of `uniform` has the
 factor `τ(1 - τ)`, so its curve has pieces of degree 5 and that of `freeknot` pieces of degree 3.
-The solvers differ. These rows do not enter the rule.
+The solvers differ. These rows do not enter the rule. A dash means that there is no such number.
 
 | problem | h | N | error, free | converged | error, uniform | converged |
 |:--|:--|:--|:--|:--|:--|:--|
@@ -267,5 +267,5 @@ The solvers differ. These rows do not enter the rule.
 | `perturbed_pendulum_phase` | 1.0 | 9 | 1.8e-05 | 100/100 | 2.2e-04 | 100/100 |
 | `perturbed_pendulum_phase` | 2.0 | 5 | 7.2e-02 | 50/50 | 2.2e-01 | 50/50 |
 | `perturbed_pendulum_phase` | 2.0 | 7 | 5.4e-03 | 46/50 | 2.9e-02 | 50/50 |
-| `perturbed_pendulum_phase` | 2.0 | 9 | ∞ | 0/50 | 5.9e-03 | 50/50 |
+| `perturbed_pendulum_phase` | 2.0 | 9 | ∞ | – | 5.9e-03 | 50/50 |
 
