@@ -581,14 +581,14 @@ step (`scripts/ode_features.jl`) with one solver, one tolerance (a relative resi
 at least 32 nodes; only the trial functions differ. `N` is the number of unknowns of the curve per
 degree of freedom. A feature is `τ(1 - τ)σ(wz + b)` with the local time `τ` of the step and
 `z = 2τ - 1`, so it vanishes at both ends. `polynomial` has the degree `N` and no feature. Beside
-its features another row holds the polynomials up to the degree 3. Only `root_k` differs: one sine and one cosine at the known frequency √K, with the
-same factor `τ(1 - τ)`, join the polynomials up to the degree `N - 2`. `moving` with `S` features
-has `N = 3 + 3S`, `frozen` and `fitted` have three plus the number of their features. The slopes
-and biases of `frozen` are drawn once from a seed, those of `fitted` are fitted before each step
-and then held. `gauss`, `reversible` and `freeknot` are methods of the packages with solvers and
-tolerances of their own, so a difference between them and the other rows has more than one cause.
-For `gauss`, `N` is the number of stages. `reversible` has 8 nodes, 4 mirrored neurons and a shift
-of 1e-5 of the Newton matrix.
+its features another row holds the polynomials up to the degree 3. Only `root_k` differs: one sine
+and one cosine at the known frequency √K, with the same factor `τ(1 - τ)`, join the polynomials up
+to the degree `N - 2`. `moving` with `S` features has `N = 3 + 3S`, `frozen` and `fitted` have three
+plus the number of their features. The slopes and biases of `frozen` are drawn once from a seed,
+those of `fitted` are fitted before each step and then held. `gauss`, `reversible` and `freeknot`
+are methods of the packages with solvers and tolerances of their own, so a difference between them
+and the other rows has more than one cause. For `gauss`, `N` is the number of stages. `reversible`
+has 8 nodes, 4 mirrored neurons and a shift of 1e-5 of the Newton matrix.
 
 **What was known before.** The factor three, the problems and the rule were fixed after measurements
 of single steps and short runs on the pendulum, Hénon–Heiles, Kepler's problem and the spring
@@ -638,9 +638,9 @@ These are the rows of the [comparison at equal numbers of unknowns](ode_features
 what each row is, and the conditions. The [records](../assets/ode_features.tsv) hold the other step
 sizes, the held-out state and further columns. An error is the largest over the run and over the
 coordinates `q`, each over its amplitude, half its range. It is ∞ for a run that ended early or
-threw. `q₁` and `q₂` are the errors of the coordinates. `step` is the largest error of one step from the
-state of the run, and `start` that of the start of its solve: the polynomial step for `moving` and
-`fitted`, the chord for the other rows of `scripts/ode_features.jl`, ten midpoint steps for
+threw. `q₁` and `q₂` are the errors of the coordinates. `step` is the largest error of one step from
+the state of the run, and `start` that of the start of its solve: the polynomial step for `moving`
+and `fitted`, the chord for the other rows of `scripts/ode_features.jl`, ten midpoint steps for
 `reversible`. `dual` is the largest relative residual of the equation of motion along the curve; it
 is no error bound. `unresolved` counts the steps whose quadrature rule decides their result. `calls`
 are those of the force, `partials` the directional derivatives in them, per run. `ms per step` is the
