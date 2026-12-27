@@ -78,7 +78,7 @@ end
 Mean absolute error of `NN(x, ps)` against target `y`. Used as the training objective for
 `TrainingMethod`.
 """
-function mae_loss(x, y::AbstractArray{T}, NN, ps) where {T}
+function mae_loss(x, y::AbstractArray, NN, ps)
     return mean(abs, NN(x, ps) - y)
 end
 

@@ -43,12 +43,17 @@ end
     network_inputs = reshape(collect(range(zero(T), one(T); length = 11)), 1, 11)
     labels = cos.(3 .* network_inputs)
     Random.seed!(42)
-    params, _, _ = NI.shallownet_training_fit(basis.NN, network_inputs, labels, 3, 1)
+    p0 = AbstractNeuralNetworks.NeuralNetwork(basis.NN, T).params
+    Random.seed!(42)
+    params, state, _ = NI.shallownet_training_fit(basis.NN, network_inputs, labels, 3, 1)
+    @test NI.GeometricOptimizers.iteration_number(state) == 3
     @test eltype(params[1].W) === T
     @test eltype(params[1].b) === T
     @test eltype(params[2].W) === T
     @test all(isfinite, params[1].W) && all(isfinite, params[1].b) &&
           all(isfinite, params[2].W)
+    @test NeuralNetworkParameters.flatten(params)[1] !=
+          NeuralNetworkParameters.flatten(p0)[1]
 
     prob = ho_problem(T; timespan = (T(0.0), T(0.2)), timestep = T(0.1))
     method = ShallowNet(
