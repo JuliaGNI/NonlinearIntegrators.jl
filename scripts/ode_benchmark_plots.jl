@@ -4,6 +4,8 @@
 # Reads archived `.jld2` records from `runs/ode-benchmark/` and writes:
 # - Multi-panel overview figures (PNG + PDF) to `results/ode-benchmark/`
 # - Per-family diagnostic figures (PNG) to `results/ode-benchmark/figures/`
+#
+# `plot_feature_study` draws the records of `ode_benchmark_features.jl`, which that script passes.
 
 using CairoMakie
 using JLD2
@@ -804,6 +806,54 @@ function plot_chapter_figures(;
         q_comp = 2)
 
     return readdir(figures_dir)
+end
+
+# ---- 7. Moving features at equal numbers of unknowns -------------------------
+
+const _FEATURE_ROWS = (
+    :polynomial, :frozen, :root_k, :fitted, :moving, :uniform, :freeknot,
+    :gauss, :reversible)
+
+"""
+    feature_study_figure(records, problem) -> Figure
+
+The work-precision figure of one problem from the records of `ode_benchmark_features.jl`, on the
+state of the catalogue: the error of each row against the calls of the force with their partial
+derivatives per step, and against the time per step. A row with a step that did not converge has a
+hollow marker. A row without a finite error or without the number of an axis is not drawn there.
+"""
+function feature_study_figure(records, problem::Symbol)
+    colors = Dict(zip(_FEATURE_ROWS, Makie.to_colormap(:tab10)))
+    work = (
+        ("calls and partial derivatives per step",
+            r -> r.evaluations < 0 ? NaN : (r.evaluations + r.partials) / r.steps),
+        ("time per step (ms)", r -> 1000 * r.seconds_per_step))
+    shown = filter(r -> r.problem === problem && r.state === :catalogue, records)
+    hs = sort(unique(r.h for r in shown))
+    fig = Figure(size = (420 * length(hs), 760))
+    for (j, h) in enumerate(hs), (i, (label, x)) in enumerate(work)
+
+        ax = Axis(fig[i, j]; xscale = log10, yscale = log10, xlabel = label,
+            ylabel = "largest error over the amplitude", title = "$problem, h = $h")
+        for kind in _FEATURE_ROWS
+            rows = filter(shown) do r
+                r.h == h && r.kind === kind && isfinite(r.error) && isfinite(x(r))
+            end
+            isempty(rows) && continue
+            _scatter_ok!(ax, x.(rows), _safe_pos.(getfield.(rows, :error)),
+                [r.converged == r.steps for r in rows], colors[kind]; markersize = 9)
+        end
+    end
+    Legend(fig[1:2, length(hs) + 1],
+        [MarkerElement(; marker = :circle, color = colors[k]) for k in _FEATURE_ROWS],
+        collect(string.(_FEATURE_ROWS)))
+    return fig
+end
+
+"""One [`feature_study_figure`](@ref) per problem of the records, saved as PNG and PDF."""
+function plot_feature_study(records; results_dir::String = ODE_RESULTS_DIR)
+    return [_save_both(feature_study_figure(records, problem), "features_$problem";
+                dir = results_dir) for problem in unique(r.problem for r in records)]
 end
 
 function generate_all_ode_figures(;
