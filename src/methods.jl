@@ -57,9 +57,12 @@ abstract type InitialParametersMethod end
 
 Initialise network parameters by gradient descent (`GeometricOptimizers.Adam` with a
 `DecayingStatic` line search) against a mean-absolute-error target built from the extrapolated
-trajectory. Applies to both
-`ShallowNet` and `DenseNet`; controlled by the
-`training_epochs` constructor kwarg.
+trajectory. Applies to both `ShallowNet` and `DenseNet`; controlled by the `training_epochs`
+constructor keyword.
+
+`ShallowNet` delegates the run to `GeometricOptimizers.solve!` with `max_iterations =
+training_epochs` and has no early exit on the loss value. `DenseNet` runs an explicit epoch loop
+of at most `training_epochs` passes and stops early once the loss drops below `5e-8`.
 """
 struct TrainingMethod <: InitialParametersMethod end
 

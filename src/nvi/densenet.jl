@@ -63,7 +63,7 @@ struct DenseNet{T, NNODES, basisType <: Basis{T},
     end
 end
 
-# The only integrator that does not take the shared `IntegratorExtrapolation` default.
+# The only network integrator that overrides the shared `NoInitialGuess` default of `default_iguess`.
 default_iguess(::DenseNet) = MidpointExtrapolation()
 
 # The type of the `ParameterLayout` of one dimension's parameters, wrapped in a `NetworkParameters`.
@@ -308,14 +308,14 @@ state and the number of passes run.
 """
 function densenet_training_fit(NN, network_inputs, labels, nepochs::Int, k::Int)
     PNN = AbstractNeuralNetworks.NeuralNetwork(NN, eltype(network_inputs))
-    # The optimizer works in the flat vector; see the same construction in `ShallowNet`'s
-    # `initial_params!` for why it is given one directly rather than a flat `NamedTuple`.
+    # The optimizer works in the flat vector; see `shallownet_training_fit` for why it is
+    # given one directly rather than a flat `NamedTuple`.
     # `Optimizer` converts `Adam` and the line search to the parameter element type. They
     # supply direction and learning rate — the rate decaying from 1e-3 to 5e-5 over the epoch
     # budget. Nothing aliases, so `PNN.params` is refreshed from `ps_flat` inside the loop.
     local PT = eltype(PNN.params[1].W)
     ps_flat, layout = NeuralNetworkParameters.flatten(PNN.params)
-    loss(p) = mae_loss(network_inputs, labels, PNN,
+    loss(p) = mae_loss(network_inputs, labels, NN,
         NeuralNetworkParameters.unflatten(layout, p))
     algorithm = GeometricOptimizers.Adam()
     opt = GeometricOptimizers.Optimizer(ps_flat, loss; algorithm = algorithm,
@@ -328,7 +328,7 @@ function densenet_training_fit(NN, network_inputs, labels, nepochs::Int, k::Int)
         GeometricOptimizers.solver_step!(ps_flat, state, opt)
         GeometricOptimizers.update!(state, opt, ps_flat)
         NeuralNetworkParameters.unflatten!(PNN.params, layout, ps_flat)
-        err = mae_loss(network_inputs, labels, PNN, PNN.params)
+        err = mae_loss(network_inputs, labels, NN, PNN.params)
 
         if err < 5e-8
             @debug "dimension $k,final loss: $err by $ep epochs"

@@ -431,7 +431,7 @@ end
     end
 
     # Morse, h = 2, lies outside the method's range: the action with fixed endpoints is unbounded
-    # below, stage 2 finds no minimum in z within reach of its start (KNOWN_ISSUES.md K62), and the
+    # below, stage 2 finds no minimum in z within reach of its start (issue #204), and the
     # step raises its error rather than return a point that is not a step.
     @testset "a step outside the range raises an error: Morse, h = 2" begin
         prob = MorseOscillator.lodeproblem([-0.65], [0.0]; timespan = (0.0, 2.0),

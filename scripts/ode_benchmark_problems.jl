@@ -542,7 +542,7 @@ function build_ode_problem_catalog()
         "Stress test; extreme eccentricity e=0.9 (perihelion r=0.1, v=√19), sharp curvature spike."
     )
 
-    # 9. Double Pendulum (stress test, non-separable M(q), K48 probe)
+    # 9. Double Pendulum (stress test, non-separable M(q), #191 probe)
     dp_params = GeometricProblems.DoublePendulum.default_parameters()
     q0_dp = collect(Float64, GeometricProblems.DoublePendulum.θ₀)
     p0_dp = collect(Float64, GeometricProblems.DoublePendulum.p₀)
@@ -563,7 +563,7 @@ function build_ode_problem_catalog()
         ),
         (t, q, p) -> GeometricProblems.DoublePendulum.hamiltonian(t, q, p, dp_params),
         nothing,
-        "Stress test; configuration-dependent mass matrix M(q), strong chaos, probes K48."
+        "Stress test; configuration-dependent mass matrix M(q), strong chaos, probes #191."
     )
 
     # 10. Strongly Anharmonic Morse Oscillator (stress test)

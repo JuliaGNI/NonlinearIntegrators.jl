@@ -127,7 +127,7 @@ end
 # on the oscillator over 2 and 10 steps and on the coupled oscillator over 3 steps
 # (`scripts/default_tolerance_floor.jl`). The measurement uses the default seed `OGA1d()`, the ReLU³
 # activation with S = 4 neurons, R = 8 Gauss nodes and the step 0.1; other seeds, activations,
-# widths and numbers of nodes can have a floor above the value (K53 for `ShallowNetAutodiff`). The
+# widths and numbers of nodes can have a floor above the value (#158 for `ShallowNetAutodiff`). The
 # default bounds the 2-norm of the residual, the stopping norm of GeometricSolvers' `Options`.
 default_f_abstol(::NetworkIntegratorMethod, ::Type) = nothing
 

@@ -214,7 +214,8 @@ end
     labels = zeros(T, N + 1, 1)
     q_end, p_end = zeros(T, 1), zeros(T, 1)
     # `test/helpers/testsetup.jl` disables warnings for the rest of the process, so a file run
-    # before this one hides the warning. Enable it here, and restore that setting after.
+    # before this one hides the warning. Enable warnings for this check, then disable warnings
+    # again afterwards (whether or not an earlier file had already disabled them).
     Logging.disable_logging(Logging.BelowMinLevel)
     try
         @test_logs (:warn, r"^Sub-step predictor stopped at sub-step 1 of 4") NI.run_substep_predictor!(
