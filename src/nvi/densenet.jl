@@ -308,8 +308,8 @@ state and the number of passes run.
 """
 function densenet_training_fit(NN, network_inputs, labels, nepochs::Int, k::Int)
     PNN = AbstractNeuralNetworks.NeuralNetwork(NN, eltype(network_inputs))
-    # The optimizer works in the flat vector; see the same construction in `ShallowNet`'s
-    # `initial_params!` for why it is given one directly rather than a flat `NamedTuple`.
+    # The optimizer works in the flat vector; see `shallownet_training_fit` for why it is
+    # given one directly rather than a flat `NamedTuple`.
     # `Optimizer` converts `Adam` and the line search to the parameter element type. They
     # supply direction and learning rate — the rate decaying from 1e-3 to 5e-5 over the epoch
     # budget. Nothing aliases, so `PNN.params` is refreshed from `ps_flat` inside the loop.
