@@ -893,6 +893,20 @@ end
 
 # ---- Study 1: Core Cross-Method Suite across all 10 problems -----------------
 
+# The problems of the core study with their final times.
+const CORE_FINAL_TIMES = [
+    :harmonic_oscillator => 25.0,
+    :pendulum => 25.0,
+    :perturbed_pendulum => 25.0,
+    :henon_heiles_qp => 20.0,
+    :toda_lattice_4 => 20.0,
+    :henon_heiles_chaotic => 20.0,
+    :kepler_e07 => 12.0,
+    :kepler_e09 => 6.0,
+    :double_pendulum => 5.0,
+    :morse_oscillator => 20.0
+]
+
 function run_study_core(;
         runs_dir::String = DEFAULT_ODE_RUNS,
         results_dir::String = DEFAULT_ODE_RESULTS,
@@ -905,34 +919,16 @@ function run_study_core(;
     mkpath(results_dir)
     catalog, _ = build_ode_problem_catalog()
     recs = append_recs
-    problems_core = something(problems_subset,
-        [
-            :harmonic_oscillator, :pendulum, :perturbed_pendulum,
-            :henon_heiles_qp, :toda_lattice_4,
-            :henon_heiles_chaotic, :kepler_e07, :kepler_e09,
-            :double_pendulum, :morse_oscillator
-        ])
+    final_times = Dict(CORE_FINAL_TIMES)
+    problems_core = something(problems_subset, first.(CORE_FINAL_TIMES))
     reg = (regularization_factor = 1e-5, max_iterations = 120)
     reg_ad_hd = (regularization_factor = 1e-5, max_iterations = 40)
 
     for pid in problems_core
         sp = catalog[pid]
         h = sp.default_h
-        T_nl = if pid in (:harmonic_oscillator, :pendulum, :perturbed_pendulum)
-            25.0
-        elseif pid in (:henon_heiles_qp, :henon_heiles_chaotic)
-            20.0
-        elseif pid == :toda_lattice_4
-            20.0
-        elseif pid == :kepler_e07
-            12.0
-        elseif pid == :kepler_e09
-            6.0
-        elseif pid == :double_pendulum
-            5.0
-        else
-            20.0
-        end
+        # a problem outside the core study runs to 20
+        T_nl = get(final_times, pid, 20.0)
 
         # Reference GLRK family + Predictor + RK4 controls
         push!(recs,

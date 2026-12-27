@@ -31,4 +31,5 @@ if "slow" in GROUPS
     @safetestset "FreeKnotSpline" include("free_knot/free_knot_spline_unit.jl")
     @safetestset "Step outcome" include("integration/step_outcome.jl")
     @safetestset "ODE features" include("integration/ode_features.jl")
+    @safetestset "ODE benchmark features" include("integration/ode_benchmark_features.jl")
 end
