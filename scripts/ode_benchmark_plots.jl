@@ -213,7 +213,7 @@ function plot_overview_longtime_and_rank(;
     end
     axislegend(ax2; position = :rb, nbanks = 2, labelsize = 9)
 
-    # Panel (c): Jacobian Rank vs Total Unknowns on PerturbedPendulum (K35 audit)
+    # Panel (c): Jacobian Rank vs Total Unknowns on PerturbedPendulum (#195 audit)
     rk_rows = filter(r -> r.problem == :perturbed_pendulum && r.n_unknowns > 0, rows)
     xl = collect(1:length(rk_rows))
     ax3 = Axis(fig[2, 1];
@@ -779,13 +779,13 @@ function plot_chapter_figures(;
         ];
         legend_pos = :cc)
 
-    # Double Pendulum stress test: the solves of the three network rows end unconverged (K69)
+    # Double Pendulum stress test: the solves of the three network rows end unconverged (#211)
     _two_panel_1d("ch5_autodiff_double_pendulum",
         "Double Pendulum (h = 0.05)",
         [
             ("core-double_pendulum-vprk3", "VPRKGauss(3)", :solid),
             ("core-double_pendulum-sn-relu3-s4", "ShallowNet ReLU³", :dash),
-            ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³ (K69)", :dot),
+            ("core-double_pendulum-snad-relu3-s4", "ShallowNetAD ReLU³ (#211)", :dot),
             ("core-double_pendulum-snadrev-relu3-s4", "ShallowNetADRev ReLU³", :dashdot),
             ("core-double_pendulum-rk4", "RK4", :solid)
         ];

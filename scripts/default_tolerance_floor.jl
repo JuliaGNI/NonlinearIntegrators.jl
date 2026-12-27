@@ -26,7 +26,7 @@
 # The default `f_abstol` of a ShallowNet family at a precision lies above the largest floor that the
 # `floor` mode prints for it at that precision, over the three problems and both shifts; `confirm`
 # at those values ends every step `SUCCESS`. The families run with their default seed, `OGA1d()`;
-# for `ShallowNetAutodiff` with the seed `OGA1dNormalized()`, see `KNOWN_ISSUES.md` K53.
+# for `ShallowNetAutodiff` with the seed `OGA1dNormalized()`, see issue #158.
 
 using Logging
 using Printf
@@ -63,7 +63,7 @@ end
 function vise_basis(::Type{T}) where {T}
     @variables tvar
     @variables Wv[1:3]
-    VISEBasis{T}([Wv[1] * cos(Wv[2] * tvar + Wv[3])], [Wv], tvar, 1)
+    NestedSymbolicBasis{T}([Wv[1] * cos(Wv[2] * tvar + Wv[3])], [Wv], tvar, 1)
 end
 
 function make(family, ::Type{T}; kw...) where {T}
@@ -83,9 +83,9 @@ function make(family, ::Type{T}; kw...) where {T}
             show_status = false, training_epochs = 3, kw...)
     elseif family == "VISE"
         # the ansatz spans the exact solution of the oscillator
-        VISE(vise_basis(T), gauss(T, 4), [T[0.5, sqrt(T(0.5)), 0]]; kw...)
+        VISE(vise_basis(T), gauss(T, 4), T[0.5, sqrt(T(0.5)), 0]; kw...)
     elseif family == "VISEpert"
-        VISE(vise_basis(T), gauss(T, 4), [T[0.45, 0.6, 0.1]]; kw...)
+        VISE(vise_basis(T), gauss(T, 4), T[0.45, 0.6, 0.1]; kw...)
     else
         throw(ArgumentError("unknown family $(family)"))
     end

@@ -1076,7 +1076,7 @@ function run_ode_diagnostics_selfchecks()
         s_rk4 = symplecticity_defect(step_rk4, pp.q0, pp.p0)
         @test s_rk4.defect > 1e-4
 
-        # 5. Jacobian rank audit detects K35 rank deficiency on ShallowNet(ReLU^3, S=4)
+        # 5. Jacobian rank audit detects #195 rank deficiency on ShallowNet(ReLU^3, S=4)
         relu3(x) = max(zero(x), x)^3
         b_r3 = ShallowNetBasis{Float64}(relu3, 4)
         rk_sn = jacobian_rank_audit(
@@ -1214,17 +1214,17 @@ function run_ode_diagnostics_selfchecks()
         @test vise_label(:morse_oscillator, "VISE") == "VISE"
 
         # 11. The `ShallowNetAD ReLU³ (S=4)` and `ShallowNetADRev ReLU³ (S=4)` rows on Kepler's
-        # problem whose status round-off decides (K66) are marked so; negative control: every other
+        # problem whose status round-off decides (#208) are marked so; negative control: every other
         # row of the three runs keeps one expected status. The studies run on a few problems only,
         # each into an empty directory
         round_off(rows) = [r.stem for r in rows if r.expected_status == :ok_or_unconverged]
         mktempdir() do dir
             rows = run_study_core(; runs_dir = dir, results_dir = dir,
-                problems_subset = [:kepler_e09, :henon_heiles_chaotic])
+                problems_subset = [:kepler_e09, :kepler_e07, :henon_heiles_chaotic])
             @test round_off(rows) ==
                   ["core-kepler_e09-snad-relu3-s4", "core-kepler_e09-snadrev-relu3-s4"]
             @test [r.expected_reason for r in rows if occursin(r"snad(rev)?-relu3", r.stem)] ==
-                  ["K66", "K66", "", ""]
+                  ["#208", "#208", "", "", "", ""]
         end
         mktempdir() do dir
             rows = run_study_convergence(; runs_dir = dir, results_dir = dir,
@@ -1234,7 +1234,7 @@ function run_ode_diagnostics_selfchecks()
             @test [r.h for r in ladder] == [0.025, 0.05, 0.1, 0.2, 0.4]
             @test [r.expected_status for r in ladder] ==
                   [:ok_or_unconverged, :ok, :ok, :unconverged, :unconverged]
-            @test [r.expected_reason for r in ladder] == ["K66", "", "", "K66", "K66"]
+            @test [r.expected_reason for r in ladder] == ["#208", "", "", "#208", "#208"]
         end
         mktempdir() do dir
             rows = run_study_structure(; runs_dir = dir, results_dir = dir,

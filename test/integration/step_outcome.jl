@@ -118,7 +118,7 @@ end
     end
 
     # the default options: the default `f_abstol` of `ShallowNet` lies above the round-off floor
-    # of its residual (K16), so the solve of each step converges
+    # of its residual (#194), so the solve of each step converges
     sol, internal_values = integrate(ho_problem(T), row.make(T);
         regularization_factor = T(1e-5), callback = keep_status)
 

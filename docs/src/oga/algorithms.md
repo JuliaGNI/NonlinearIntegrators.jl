@@ -99,17 +99,18 @@ sequence collapsing towards zero is the fingerprint of the reduced-precision fai
 One atom does not always mean one neuron. [`OGASymmetry`](@ref) declares the mapping,
 which is what lets the two time-reversible integrators share this loop:
 
-| Symmetry | Neurons per atom | Design columns | Output weights | Used by |
+| Symmetry | Neurons per atom | Design columns | Seed output weights | Used by |
 |---|---|---|---|---|
 | [`NoSymmetry`](@ref) | 1 | 1 | independent | `ShallowNet`, `ShallowNetAutodiff` |
 | [`MirrorPairs`](@ref) | 2 | 2 | independent | `ShallowNetReversible` |
-| [`SharedMirrorPairs`](@ref) | 2 | 1 (their sum) | shared | `ShallowNetAutodiffReversible` |
+| [`SharedMirrorPairs`](@ref) | 2 | 1 (their sum) | shared in OGA seed | `ShallowNetAutodiffReversible` |
 
 The mirror map is ``(w, b) \mapsto (-w,\, w + b)``, which sends ``\sigma(wt + b)`` to
 ``\sigma(w(1-t) + b)`` — a reflection about the midpoint of the step. For
-`SharedMirrorPairs` both members carry the *same* output weight, and that sharing is what
-actually enforces time-reversal symmetry of the ansatz; with independent weights the pair
-can drift apart.
+`SharedMirrorPairs` the OGA fit assigns both members of a pair the *same* initial output
+weight through their single combined design column. In the subsequent Newton solve of
+`ShallowNetAutodiffReversible`, all `S` output weights are independent unknowns; only the
+hidden weights and biases stay mirrored.
 
 ### The boundary ansatz
 
