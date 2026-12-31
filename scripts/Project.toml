@@ -53,6 +53,9 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 # 0.21 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.8, which
 # `NonlinearIntegrators` requires.
 GeometricIntegrators = "0.21, 0.22"
+# 0.11.2 is the first release with `SpringPendulum` and `PerturbedPendulumTimeDependent`, which
+# `ode_benchmark_problems.jl` uses.
+GeometricProblems = "0.11.2"
 
 [sources]
 NonlinearIntegrators = {path = ".."}

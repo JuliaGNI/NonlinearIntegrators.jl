@@ -69,7 +69,7 @@ const PARTS = [(id, state) for id in keys(FEATURE_STUDY) for state in STATES]
 
 # Sine and cosine at the frequency √K in time, as features of the local variable z of the step.
 function root_k_galerkin(N, h, D)
-    w = sqrt(SPRING_PENDULUM_PARAMETERS.K) * h / 2
+    w = sqrt(GeometricProblems.SpringPendulum.default_parameters().K) * h / 2
     return frozen_galerkin(:sin, fill(w, 2, D), repeat([0.0, π / 2], 1, D); degree = N - 2)
 end
 
