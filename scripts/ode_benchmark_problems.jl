@@ -25,7 +25,7 @@ struct ODEProblemSpec{FB, FH, FE}
     q0::Vector{Float64}
     p0::Vector{Float64}
     build_lode::FB            # (q0, p0; timespan, timestep) -> LODEProblem
-    hamiltonian::FH           # (t, q, p) -> Float64
+    hamiltonian::FH           # (t, q, p) -> energy, a Float64 for Float64 data
     exact_solution::FE        # nothing or (t_vec, q0, p0) -> (qs, ps)
     notes::String
 end
