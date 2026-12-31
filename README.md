@@ -10,7 +10,7 @@
 [GeometricIntegratorsBase.jl](https://github.com/JuliaGNI/GeometricIntegratorsBase.jl), it provides
 structure-preserving variational integrators that generalise continuous Galerkin methods from
 polynomial bases to nonlinear and adaptive ansatz functions for Lagrangian mechanical systems
-(`AbstractProblemIODE`) and ODEs.
+(`AbstractProblemIODE`).
 
 ## Integrator Families
 
