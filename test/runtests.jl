@@ -24,6 +24,7 @@ if "core" in GROUPS
     @safetestset "Sub-step predictor" include("nvi/network_integrator_core.jl")
     @safetestset "Ensemble members" include("integration/ensemble.jl")
     @safetestset "TemporalELM" include("elm/temporal_elm_unit.jl")
+    @safetestset "RidgeSplitting" include("splitting/ridge_splitting_unit.jl")
 end
 if "slow" in GROUPS
     @safetestset "Network integrators" include("nvi/network_integrators_unit.jl")

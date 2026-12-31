@@ -41,7 +41,8 @@ end
         DenseNet(dnet, quad; training_epochs = 100),
         VISE(build_vise_basis(Float64), gauss(Float64, 8), [-0.5, 0.707, -1.57]),
         FreeKnotSpline(4),
-        TemporalELM(gauss(Float64, 4); features = :chebykan, nfeatures = 3)
+        TemporalELM(gauss(Float64, 4); features = :chebykan, nfeatures = 3),
+        RidgeSplitting([1.0 0.0; 0.0 1.0], (i, u) -> u)
     ]
 
     # A type with a constructor of no argument is checked on that instance too.
