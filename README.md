@@ -62,7 +62,14 @@ To enable the plotting methods in `NonlinearIntegrators.Diagnostics`, load a Mak
 ## Quick Start
 
 The example below solves the harmonic oscillator `LODEProblem` from
-[GeometricProblems.jl](https://github.com/JuliaGNI/GeometricProblems.jl) using `ShallowNet`:
+[GeometricProblems.jl](https://github.com/JuliaGNI/GeometricProblems.jl) using `ShallowNet`.
+Install the example dependencies alongside `NonlinearIntegrators`:
+
+```julia-repl
+pkg> add NonlinearIntegrators GeometricIntegrators QuadratureRules GeometricProblems
+```
+
+Then run:
 
 ```julia
 using NonlinearIntegrators
