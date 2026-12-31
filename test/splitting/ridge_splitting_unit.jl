@@ -4,7 +4,9 @@
 using NonlinearIntegrators
 using GeometricBase: order
 using GeometricEquations: HODEProblem
-using GeometricIntegrators: GeometricIntegrators, Gauss, TripleJump, integrate
+using GeometricIntegrators: Gauss, LieA, LieB, McLachlan4, Strang, StrangA, StrangB,
+                            TripleJump,
+                            integrate
 using GeometricIntegratorsBase: isexplicit, isimplicit, issymplectic, ishodemethod
 using LinearAlgebra: norm
 using Test
@@ -75,11 +77,30 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
         @test_throws ArgumentError RidgeSplitting(ones(3, 2), nso_dridge)
         @test_throws ArgumentError RidgeSplitting(ones(2, 0), nso_dridge)
         @test_throws DimensionMismatch integrate(nso_problem(), RidgeSplitting(ones(4, 2), nso_dridge))
+        # StrangA and StrangB split into two pieces only
+        @test_throws ArgumentError RidgeSplitting(nso_W, nso_dridge, StrangA())
+        @test_throws ArgumentError RidgeSplitting(nso_W, nso_dridge, StrangB())
+        @test RidgeSplitting(nso_W[:, 1:2], nso_dridge, StrangA()) isa RidgeSplitting
     end
 
-    # agreement with an implicit reference: Gauss(6) with Δt = 10⁻³, at T = 10 and Δt = 0.0025
+    # adjacent stages of one ridge are merged and stages of weight zero dropped; each ridge keeps
+    # its total weight 1, so the step is still a consistent composition
+    @testset "Stages" begin
+        for (splitting, nstages) in ((LieA(), 5), (LieB(), 5), (Strang(), 9),
+            (McLachlan4(), 41), (TripleJump(), 25))
+            m = RidgeSplitting(nso_W, nso_dridge, splitting)
+            @test length(m.f) == nstages
+            @test all(!iszero, m.c)
+            @test all(m.f[1:(end - 1)] .≠ m.f[2:end])
+            @test all(sum(m.c[m.f .== i]) ≈ 1 for i in 1:5)
+        end
+    end
+
+    # the reference: Gauss(6) with Δt = 10⁻³ at T = 10
+    zref = final(integrate(nso_problem(; timestep = 1e-3), Gauss(6)))
+
+    # agreement with the implicit reference at Δt = 0.0025
     @testset "Agreement with Gauss(6)" begin
-        zref = final(integrate(nso_problem(; timestep = 1e-3), Gauss(6)))
         prob = nso_problem(; timestep = 0.0025)
         @test norm(final(integrate(prob, strang)) - zref) < 2e-2
         @test norm(final(integrate(prob, triplejump)) - zref) < 4e-5
@@ -87,7 +108,6 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
 
     # the error of the final state at T = 10 falls by 2ᵖ per halving of Δt, p the order
     @testset "Order of convergence" begin
-        zref = final(integrate(nso_problem(; timestep = 1e-3), Gauss(6)))
         timesteps = 10.0 ./ (1000 .* 2 .^ (0:3))
         for (method, p) in ((strang, 2), (triplejump, 4))
             errors = [norm(final(integrate(nso_problem(; timestep = Δt), method)) - zref)
@@ -105,14 +125,18 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
     end
 
     # the energy error stays bounded up to T = 1000, with no growth from the first half of the
-    # run to the second
+    # run to the second, and its maximum falls as Δt², as for a symplectic method of order two;
+    # the last check fails for a wrong flow, whose energy error does not fall with Δt
     @testset "Energy behaviour" begin
-        sol = integrate(nso_problem(; timespan = (0.0, 1000.0), timestep = 0.05), strang)
         H₀ = nso_hamiltonian(0.0, [-3.0], [0.0], nothing)
-        ΔH = [abs(nso_hamiltonian(0.0, sol.q[n], sol.p[n], nothing) - H₀)
-              for n in eachindex(sol.q)]
+        function energy_errors(Δt)
+            sol = integrate(nso_problem(; timespan = (0.0, 1000.0), timestep = Δt), strang)
+            [abs(nso_hamiltonian(0.0, sol.q[n], sol.p[n], nothing) - H₀)
+             for n in eachindex(sol.q)]
+        end
+        ΔH = energy_errors(0.025)
         n½ = length(ΔH) ÷ 2
-        @test maximum(ΔH) < 1.0
         @test maximum(ΔH[(n½ + 1):end]) ≤ 1.01 * maximum(ΔH[1:n½])
+        @test log2(maximum(ΔH) / maximum(energy_errors(0.0125))) ≈ 2 atol = 0.2
     end
 end

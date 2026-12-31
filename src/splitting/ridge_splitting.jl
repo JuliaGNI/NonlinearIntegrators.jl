@@ -45,7 +45,9 @@ where `W` is the ``2d \times N`` matrix whose columns are the directions ``w_{i}
 returns the derivative ``\phi_{i}' (u)`` of the ``i``-th profile, and `splitting` is a splitting
 method of GeometricIntegrators.jl for any number of pieces, such as `LieA()`, `Strang()`,
 `McLachlan4()` or `TripleJump()`; `StrangA()` and `StrangB()` apply to two pieces only, that is,
-to exactly two directions.
+to exactly two directions. Adjacent stages of one ridge are merged, as its flows add up exactly,
+and stages of weight zero are dropped, so a step of `Strang()` costs ``2N - 1`` shears and one of
+`LieA()` ``N``.
 
 Reference:
 
@@ -69,11 +71,27 @@ struct RidgeSplitting{WT <: AbstractMatrix, FT,
         iseven(size(W, 1)) ||
             throw(ArgumentError("the directions are the columns of W and have an even length 2d, got $(size(W, 1))"))
         size(W, 2) ≥ 1 || throw(ArgumentError("W needs at least one direction"))
+        splitting isa Union{GeometricIntegrators.StrangA, GeometricIntegrators.StrangB} &&
+            size(W, 2) ≠ 2 &&
+            throw(ArgumentError("$(nameof(typeof(splitting))) applies to exactly two directions, got $(size(W, 2))"))
         # the stages and weights of the splitting method for size(W, 2) pieces; `coefficients`
         # is internal to GeometricIntegrators (JuliaGNI/GeometricIntegrators.jl#398)
         coefficients = GeometricIntegrators.Integrators.coefficients
         f, c = coefficients(size(W, 2), coefficients(splitting))
-        new{WT, FT, ST, eltype(c)}(W, dϕ, splitting, f, c)
+        # merge adjacent stages of one ridge, as its flows add up exactly, ϕⁱ_s ∘ ϕⁱ_t = ϕⁱ_{s+t},
+        # and drop stages of weight zero, also those that a merge leaves
+        fm, cm = Int[], eltype(c)[]
+        for (i, cᵢ) in zip(f, c)
+            iszero(cᵢ) && continue
+            if !isempty(fm) && last(fm) == i
+                cm[end] += cᵢ
+                iszero(cm[end]) && (pop!(fm); pop!(cm))
+            else
+                push!(fm, i)
+                push!(cm, cᵢ)
+            end
+        end
+        new{WT, FT, ST, eltype(c)}(W, dϕ, splitting, fm, cm)
     end
 end
 
