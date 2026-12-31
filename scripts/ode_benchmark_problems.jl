@@ -159,149 +159,26 @@ function build_kepler_lode(
     )
 end
 
-# ---- Stiff spring pendulum ---------------------------------------------------
-# A mass m on a spring of the stiffness K and the rest length l, in the plane, with gravity along
-# -q₂: L(q, v) = m |v|² / 2 - K (|q| - l)² / 2 - m g q₂. The spring oscillates with the frequency
-# √(K / m), the pendulum with about √(g / l).
+# ---- Problems with the default parameters of GeometricProblems ---------------
+# The parameters have the floating-point type of the initial data, so a `Float32` run stays in
+# `Float32`, and integer data give a run in `Float64`.
 
-function _spring_pendulum_ϑ!(p, t, q, v, params)
-    p[1] = params.m * v[1]
-    p[2] = params.m * v[2]
-    nothing
-end
-
-function _spring_pendulum_f!(f, t, q, v, params)
-    r = hypot(q[1], q[2])
-    pull = params.K * (r - params.l) / r
-    f[1] = -pull * q[1]
-    f[2] = -pull * q[2] - params.m * params.g
-    nothing
-end
-
-function _spring_pendulum_g!(g, t, q, v, λ, params)
-    g[1] = λ[1]
-    g[2] = λ[2]
-    nothing
-end
-
-function _spring_pendulum_ω!(ω, t, q, v, params)
-    fill!(ω, zero(eltype(ω)))
-    nothing
-end
-
-function _spring_pendulum_v̄!(v, t, q, p, params)
-    v[1] = p[1] / params.m
-    v[2] = p[2] / params.m
-    nothing
-end
-
-function _spring_pendulum_potential(q, params)
-    params.K * (hypot(q[1], q[2]) - params.l)^2 / 2 + params.m * params.g * q[2]
-end
-
-function _spring_pendulum_l(t, q, v, params)
-    params.m * (v[1]^2 + v[2]^2) / 2 - _spring_pendulum_potential(q, params)
-end
-
-function _spring_pendulum_h(t, q, p, params)
-    (p[1]^2 + p[2]^2) / (2 * params.m) + _spring_pendulum_potential(q, params)
-end
-
-const SPRING_PENDULUM_PARAMETERS = (m = 1.0, l = 1.0, g = 1.0, K = 1000.0)
-
-function build_spring_pendulum_lode(
-        q0::AbstractVector{T} = [1.05, 0.0],
-        p0::AbstractVector{T} = [0.0, 0.0];
-        timespan = (0.0, 6.0),
-        timestep = 0.15,
-        parameters = SPRING_PENDULUM_PARAMETERS
-) where {T}
-    LODEProblem(
-        _spring_pendulum_ϑ!,
-        _spring_pendulum_f!,
-        _spring_pendulum_g!,
-        _spring_pendulum_ω!,
-        _spring_pendulum_l,
+function default_lode(
+        problem::Module,
+        q0::AbstractVector{T},
+        p0::AbstractVector{T};
         timespan,
-        timestep,
-        collect(float(T), q0),
-        collect(float(T), p0);
-        v̄ = _spring_pendulum_v̄!,
-        f̄ = _spring_pendulum_f!,
-        parameters = map(float(T), parameters),
-        invariants = (h = _spring_pendulum_h,)
+        timestep
+) where {T}
+    problem.lodeproblem(
+        collect(float(T), q0), collect(float(T), p0);
+        timespan = timespan, timestep = timestep,
+        parameters = problem.default_parameters(float(T))
     )
 end
 
-# ---- Perturbed pendulum with a phase that depends on time --------------------
-# The perturbed pendulum of `GeometricProblems.PerturbedPendulum` with the phase φ(t) = φ₀ + Ω t:
-# L(t, q, v) = v² / 2 + ω² cos(q) + A(t) q v + A(t)² q² / 2,
-# H(t, q, p) = p² / 2 - ω² cos(q) - A(t) q p, with
-# A(t) = ε (3 sin(2φ(t)) + 7 sin(3φ(t))) / 10. H depends on time, so it is not conserved.
-
-function _phase_pendulum_A(t, params)
-    φ = params.φ₀ + params.Ω * t
-    params.ε * (3 * sin(2φ) + 7 * sin(3φ)) / 10
-end
-
-function _phase_pendulum_ϑ!(p, t, q, v, params)
-    p[1] = v[1] + _phase_pendulum_A(t, params) * q[1]
-    nothing
-end
-
-function _phase_pendulum_f!(f, t, q, v, params)
-    A = _phase_pendulum_A(t, params)
-    f[1] = -params.ω^2 * sin(q[1]) + A * v[1] + A^2 * q[1]
-    nothing
-end
-
-function _phase_pendulum_g!(g, t, q, v, λ, params)
-    g[1] = _phase_pendulum_A(t, params) * λ[1]
-    nothing
-end
-
-function _phase_pendulum_ω!(ω, t, q, v, params)
-    ω[1, 1] = zero(eltype(ω))
-    nothing
-end
-
-function _phase_pendulum_v̄!(v, t, q, p, params)
-    v[1] = p[1] - _phase_pendulum_A(t, params) * q[1]
-    nothing
-end
-
-function _phase_pendulum_l(t, q, v, params)
-    A = _phase_pendulum_A(t, params)
-    v[1]^2 / 2 + params.ω^2 * cos(q[1]) + A * q[1] * v[1] + A^2 * q[1]^2 / 2
-end
-
-function _phase_pendulum_h(t, q, p, params)
-    p[1]^2 / 2 - params.ω^2 * cos(q[1]) - _phase_pendulum_A(t, params) * q[1] * p[1]
-end
-
-const PHASE_PENDULUM_PARAMETERS = (ω = 0.5, ε = 0.5, φ₀ = π / 3, Ω = 1.0)
-
-function build_phase_pendulum_lode(
-        q0::AbstractVector{T} = [0.5],
-        p0::AbstractVector{T} = [0.0];
-        timespan = (0.0, 100.0),
-        timestep = 0.5,
-        parameters = PHASE_PENDULUM_PARAMETERS
-) where {T}
-    LODEProblem(
-        _phase_pendulum_ϑ!,
-        _phase_pendulum_f!,
-        _phase_pendulum_g!,
-        _phase_pendulum_ω!,
-        _phase_pendulum_l,
-        timespan,
-        timestep,
-        collect(float(T), q0),
-        collect(float(T), p0);
-        v̄ = _phase_pendulum_v̄!,
-        f̄ = _phase_pendulum_f!,
-        parameters = map(float(T), parameters)
-    )
+function default_hamiltonian(problem::Module, t, q::AbstractVector{T}, p) where {T}
+    problem.hamiltonian(t, q, p, problem.default_parameters(float(T)))
 end
 
 # ---- Exact solutions ---------------------------------------------------------
@@ -623,16 +500,16 @@ function build_ode_problem_catalog()
         0.0025,
         [1.05, 0.0],
         [0.0, 0.0],
-        (q0, p0; timespan, timestep) -> build_spring_pendulum_lode(
-            q0, p0; timespan = timespan, timestep = timestep
+        (q0, p0; timespan, timestep) -> default_lode(
+            GeometricProblems.SpringPendulum, q0, p0; timespan = timespan, timestep = timestep
         ),
-        (t, q, p) -> _spring_pendulum_h(t, q, p, SPRING_PENDULUM_PARAMETERS),
+        (t, q, p) -> default_hamiltonian(GeometricProblems.SpringPendulum, t, q, p),
         nothing,
         "Stress test; m=l=g=1, K=1000, the spring stretched by 5 % and at rest: " *
         "fast period 2π/√K = 0.199, h_ladder from 0.19 to 3.0 fast periods."
     )
 
-    # 13. Perturbed pendulum with the phase φ₀ + Ω t (stress test, explicit time)
+    # 13. Perturbed pendulum with the phase ϕ + Ω t (stress test, explicit time)
     phase_spec = ODEProblemSpec(
         :perturbed_pendulum_phase,
         "Perturbed Pendulum with Phase in Time",
@@ -644,10 +521,12 @@ function build_ode_problem_catalog()
         0.005,
         [0.5],
         [0.0],
-        (q0, p0; timespan, timestep) -> build_phase_pendulum_lode(
-            q0, p0; timespan = timespan, timestep = timestep
+        (q0, p0; timespan, timestep) -> default_lode(
+            GeometricProblems.PerturbedPendulumTimeDependent, q0, p0;
+            timespan = timespan, timestep = timestep
         ),
-        (t, q, p) -> _phase_pendulum_h(t, q, p, PHASE_PENDULUM_PARAMETERS),
+        (t, q, p) -> default_hamiltonian(
+            GeometricProblems.PerturbedPendulumTimeDependent, t, q, p),
         nothing,
         "Stress test; explicit time in the Lagrangian, ω=0.5, ε=0.5, φ(t) = π/3 + t, q0=0.5, " *
         "p0=0. The energy is not conserved."

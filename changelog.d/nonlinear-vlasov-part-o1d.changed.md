@@ -1,0 +1,11 @@
+- **The ODE benchmark takes the stiff spring pendulum and the perturbed pendulum with a phase in
+  time from GeometricProblems.** The entries `:spring_pendulum` and `:perturbed_pendulum_phase` of
+  `scripts/ode_benchmark_problems.jl` build their problems with `lodeproblem` of
+  `GeometricProblems.SpringPendulum` and `GeometricProblems.PerturbedPendulumTimeDependent`, in
+  place of copies in the script, so each problem has one definition. Their labels, step sizes,
+  final times and initial states are the same. The fields agree with those of the copies to a
+  relative 1e-14, and the reference solutions to 1e-11. The parameters of the second problem have
+  the names `ϵ` and `ϕ`, where the copy had `ε` and `φ₀`. The Hamiltonian of both entries returns
+  the floating-point type of the state. The environments of `scripts/` and `test/` require
+  GeometricProblems 0.11.2. The study of the features did not run again, and nothing in the
+  package changes.
