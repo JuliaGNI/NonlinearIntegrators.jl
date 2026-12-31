@@ -16,6 +16,7 @@ include(joinpath(@__DIR__, "..", "helpers", "allocations.jl"))
 const CATALOG = build_ode_problem_catalog()[1]
 const PENDULUM, KEPLER = CATALOG[:pendulum], CATALOG[:kepler_e07]
 const SPRING, PHASE = CATALOG[:spring_pendulum], CATALOG[:perturbed_pendulum_phase]
+const PHASE_LAGRANGIAN = GeometricProblems.PerturbedPendulumTimeDependent.lagrangian
 
 function problem(spec, h, n, ::Type{T} = Float64) where {T}
     spec.build_lode(T.(spec.q0), T.(spec.p0); timespan = (zero(T), T(n * h)), timestep = T(h))
@@ -186,8 +187,8 @@ end
     @test step.status === :maxiters
     @test step.residual≈largest_equation rtol=1e-3
     for (spec, h, l, σ, m) in (
-        (PHASE, 1.0, _phase_pendulum_l, sin, frozen_galerkin(:sin, 2)),
-        (PHASE, 1.0, _phase_pendulum_l, z -> max(z, 0)^3, frozen_galerkin(:relu3, 2)),
+        (PHASE, 1.0, PHASE_LAGRANGIAN, sin, frozen_galerkin(:sin, 2)),
+        (PHASE, 1.0, PHASE_LAGRANGIAN, z -> max(z, 0)^3, frozen_galerkin(:relu3, 2)),
         (KEPLER, 0.1, _kepler_l, tanh, frozen_galerkin(:tanh, 3)),
         (PENDULUM, 0.5, _pendulum_l, tanh, moving_galerkin(:tanh, 2)),
         (KEPLER, 0.1, _kepler_l, sin, moving_galerkin(:sin, 2)))
@@ -497,8 +498,9 @@ end
 # The spring pendulum without its spring: a free fall, whose curve is a polynomial of degree 2
 const FALL = ODEProblemSpec(
     :fall, "", :stress, 2, 1.0, 0.5, [0.5], 0.01, [1.05, 0.0], [0.3, 0.2],
-    (q0, p0; timespan, timestep) -> build_spring_pendulum_lode(
-        q0, p0; timespan, timestep, parameters = (m = 1.0, l = 1.0, g = 1.0, K = 0.0)),
+    (q0, p0; timespan, timestep) -> GeometricProblems.SpringPendulum.lodeproblem(
+        q0, p0; timespan, timestep,
+        parameters = map(eltype(q0), (m = 1, l = 1, g = 1, K = 0))),
     SPRING.hamiltonian, nothing, "")
 
 @testset "solver" begin
@@ -803,49 +805,51 @@ end
 end
 
 @testset "problems" begin
-    spring = (m = 1.3, l = 0.9, g = 0.7, K = 50.0)
-    phase = (ω = 0.7, ε = 0.6, φ₀ = 0.4, Ω = 1.7)
-    for (spec, l, H, build, a) in (
-        (
-        SPRING, _spring_pendulum_l, _spring_pendulum_h, build_spring_pendulum_lode, spring),
-        (PHASE, _phase_pendulum_l, _phase_pendulum_h, build_phase_pendulum_lode, phase))
-        pr, D, t = build(spec.q0, spec.p0; parameters = a), spec.D, 1.3
-        fs = functions(pr)
-        q, v = [0.7, -0.4][1:D], [0.3, 0.9][1:D]
-        P, F, V = zeros(D), zeros(D), zeros(D)
-        fs.ϑ(P, t, q, v, a)
-        fs.f(F, t, q, v, a)
-        initialguess(pr).v(V, t, q, P, a)
-        @test P≈ForwardDiff.gradient(x -> l(t, q, x, a), v) atol=1e-13
-        @test F≈ForwardDiff.gradient(x -> l(t, x, v, a), q) atol=1e-12
-        @test V≈v atol=1e-14
-        @test H(t, q, P, a)≈sum(P .* v) - l(t, q, v, a) atol=1e-13
-        @test all(x -> x isa Float32, values(parameters(problem(spec, 0.1, 1, Float32))))
+    # the parameters are written out, so that another default of GeometricProblems fails here
+    for (spec, a) in ((SPRING, (m = 1, l = 1, g = 1, K = 1000)),
+        (PHASE, (ω = 0.5, ϵ = 0.5, ϕ = π / 3, Ω = 1)))
+        D = spec.D
+        for T in (Float64, Float32)
+            pr = problem(spec, 0.1, 1, T)
+            @test keys(parameters(pr)) == keys(a)
+            @test all(x -> x isa T, values(parameters(pr)))
+            @test collect(values(parameters(pr)))≈collect(values(a)) rtol=8 * eps(T)
+            sol, _ = integrate(pr, polynomial_galerkin(3))
+            @test all(x -> x isa T, vcat(pr.ics.q, pr.ics.p, states(sol)...))
+            @test (@inferred spec.hamiltonian(zero(T), T.(spec.q0), T.(spec.p0))) isa T
+        end
+        # a span and a step that are neither those of the catalogue nor the defaults of the package
+        pr = spec.build_lode(spec.q0, spec.p0; timespan = (0.25, 1.0), timestep = 0.125)
+        @test (timespan(pr), timestep(pr)) == ((0.25, 1.0), 0.125)
         # integer data give the problem in Float64
         function short_run(q0, p0)
-            integrate(build(q0, p0; timespan = (0.0, 0.1), timestep = 0.1, parameters = a),
+            integrate(spec.build_lode(q0, p0; timespan = (0.0, 0.1), timestep = 0.1),
                 polynomial_galerkin(3))[1]
         end
         q0, p0 = [2, 1][1:D], [1, 3][1:D]
         @test states(short_run(q0, p0)) == states(short_run(float(q0), float(p0)))
+        # Int8 does not hold K = 1000
+        for I in (Int, Int8)
+            @test spec.hamiltonian(0.0, I.(q0), I.(p0)) ===
+                  spec.hamiltonian(0.0, float(q0), float(p0))
+        end
     end
-    # the Lagrangian of the spring pendulum, and the values of the catalogue
-    a = SPRING_PENDULUM_PARAMETERS
-    @test _spring_pendulum_l(0.0, [0.6, 0.9], [0.3, 0.2], a) ≈
-          0.13 / 2 - 500 * (sqrt(1.17) - 1)^2 - 0.9
+    # the energies of the catalogue
     @test SPRING.hamiltonian(0.0, SPRING.q0, SPRING.p0) ≈ 500 * 0.05^2
+    @test SPRING.hamiltonian(0.0, [0.6, 0.9], [0.3, 0.2]) ≈
+          0.13 / 2 + 500 * (sqrt(1.17) - 1)^2 + 0.9
     entry(s) = (
         s.label, s.category, s.default_T, s.default_h, s.h_ladder, s.h_ref, s.q0, s.p0)
     @test entry(SPRING) == ("Stiff Spring Pendulum (K=1000)", :stress, 6.0, 0.15,
         [0.0375, 0.075, 0.15, 0.3, 0.6], 0.0025, [1.05, 0.0], [0.0, 0.0])
     @test entry(PHASE) == ("Perturbed Pendulum with Phase in Time", :stress, 100.0, 0.5,
         [0.125, 0.25, 0.5, 1.0, 2.0], 0.005, [0.5], [0.0])
-    # Ω = 0 is the problem of GeometricProblems, and t moves the phase
-    pp = GeometricProblems.PerturbedPendulum
-    fixed(φ₀) = (ω = 0.5, ε = 0.5, φ₀, Ω = 0.0)
-    H(t, params) = _phase_pendulum_h(t, [0.6], [0.2], params)
-    @test H(9.0, fixed(π / 3)) ≈ pp.hamiltonian(9.0, [0.6], [0.2], pp.default_parameters())
-    @test PHASE.hamiltonian(0.4, [0.6], [0.2]) ≈ H(0.0, fixed(π / 3 + 0.4))
+    # t moves the phase φ = π/3 + t
+    for t in (0.0, 0.4)
+        φ = π / 3 + t
+        A = 0.5 * (3 * sin(2φ) + 7 * sin(3φ)) / 10
+        @test PHASE.hamiltonian(t, [0.6], [0.2]) ≈ 0.02 - 0.25 * cos(0.6) - A * 0.12
+    end
     ids = build_ode_problem_catalog()[2]
     @test length(ids) == 13 && ids[12:13] == [:spring_pendulum, :perturbed_pendulum_phase]
     other = with_initial_state(KEPLER, [0.4, 0.0], [0.0, 2.0])
