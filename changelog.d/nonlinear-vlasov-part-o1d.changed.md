@@ -8,5 +8,6 @@
   solutions to 1e-11. The parameters of the second problem have the names `ϵ` and `ϕ`, where the
   copy had `ε` and `φ₀`. The Hamiltonian of both entries returns the floating-point type of the
   state when the time argument has that type or an integer type. The environments of `scripts/` and
-  `test/` require GeometricProblems 0.11.2. The study of the features did not run again, and nothing
-  in the package changes.
+  `test/` require GeometricProblems 0.11.2, which needs GeometricEquations 0.21.11, so the package
+  requires that release too. The study of the features did not run again, and no code of the package
+  changes.
