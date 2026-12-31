@@ -7,5 +7,6 @@
   copies to round-off, below 1e-14 of the sum of the magnitudes of their terms, and the reference
   solutions to 1e-11. The parameters of the second problem have the names `ϵ` and `ϕ`, where the
   copy had `ε` and `φ₀`. The Hamiltonian of both entries returns the floating-point type of the
-  state. The environments of `scripts/` and `test/` require GeometricProblems 0.11.2. The study of
-  the features did not run again, and nothing in the package changes.
+  state when the time argument has that type or an integer type. The environments of `scripts/` and
+  `test/` require GeometricProblems 0.11.2. The study of the features did not run again, and nothing
+  in the package changes.
