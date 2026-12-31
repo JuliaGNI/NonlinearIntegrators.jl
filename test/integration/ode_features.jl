@@ -816,7 +816,7 @@ end
             @test collect(values(parameters(pr)))≈collect(values(a)) rtol=8 * eps(T)
             sol, _ = integrate(pr, polynomial_galerkin(3))
             @test all(x -> x isa T, vcat(pr.ics.q, pr.ics.p, states(sol)...))
-            @test spec.hamiltonian(zero(T), T.(spec.q0), T.(spec.p0)) isa T
+            @test (@inferred spec.hamiltonian(zero(T), T.(spec.q0), T.(spec.p0))) isa T
         end
         # a span and a step that are neither those of the catalogue nor the defaults of the package
         pr = spec.build_lode(spec.q0, spec.p0; timespan = (0.25, 1.0), timestep = 0.125)
@@ -828,7 +828,11 @@ end
         end
         q0, p0 = [2, 1][1:D], [1, 3][1:D]
         @test states(short_run(q0, p0)) == states(short_run(float(q0), float(p0)))
-        @test spec.hamiltonian(0.0, q0, p0) === spec.hamiltonian(0.0, float(q0), float(p0))
+        # Int8 does not hold K = 1000
+        for I in (Int, Int8)
+            @test spec.hamiltonian(0.0, I.(q0), I.(p0)) ===
+                  spec.hamiltonian(0.0, float(q0), float(p0))
+        end
     end
     # the energies of the catalogue
     @test SPRING.hamiltonian(0.0, SPRING.q0, SPRING.p0) ≈ 500 * 0.05^2

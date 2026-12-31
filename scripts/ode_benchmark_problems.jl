@@ -177,10 +177,6 @@ function default_lode(
     )
 end
 
-function default_hamiltonian(problem::Module, t, q::AbstractVector{T}, p) where {T}
-    problem.hamiltonian(t, q, p, problem.default_parameters(float(T)))
-end
-
 # ---- Exact solutions ---------------------------------------------------------
 
 function exact_harmonic_oscillator(
@@ -503,7 +499,8 @@ function build_ode_problem_catalog()
         (q0, p0; timespan, timestep) -> default_lode(
             GeometricProblems.SpringPendulum, q0, p0; timespan = timespan, timestep = timestep
         ),
-        (t, q, p) -> default_hamiltonian(GeometricProblems.SpringPendulum, t, q, p),
+        (t, q, p) -> GeometricProblems.SpringPendulum.hamiltonian(
+            t, q, p, GeometricProblems.SpringPendulum.default_parameters(float(eltype(q)))),
         nothing,
         "Stress test; m=l=g=1, K=1000, the spring stretched by 5 % and at rest: " *
         "fast period 2π/√K = 0.199, h_ladder from 0.19 to 3.0 fast periods."
@@ -525,8 +522,9 @@ function build_ode_problem_catalog()
             GeometricProblems.PerturbedPendulumTimeDependent, q0, p0;
             timespan = timespan, timestep = timestep
         ),
-        (t, q, p) -> default_hamiltonian(
-            GeometricProblems.PerturbedPendulumTimeDependent, t, q, p),
+        (t, q, p) -> GeometricProblems.PerturbedPendulumTimeDependent.hamiltonian(
+            t, q, p,
+            GeometricProblems.PerturbedPendulumTimeDependent.default_parameters(float(eltype(q)))),
         nothing,
         "Stress test; explicit time in the Lagrangian, ω=0.5, ε=0.5, φ(t) = π/3 + t, q0=0.5, " *
         "p0=0. The energy is not conserved."
