@@ -11,7 +11,7 @@ whether ``H`` is separable or not. As ``w_{i}^{T} J w_{i} = 0`` for the canonica
 matrix ``J``, the quantity ``w_{i}^{T} z`` is constant along the flow of ``\phi_{i} (w_{i}^{T} z)``,
 which is therefore the explicit shear
 ```math
-\phi^{i}_{t} (z) = z + t \, \phi_{i}' (w_{i}^{T} z) \, J w_{i} ,
+\varphi^{i}_{t} (z) = z + t \, \phi_{i}' (w_{i}^{T} z) \, J w_{i} ,
 \qquad \text{that is} \qquad
 q \mapsto q + t \, \phi_{i}' (w_{i}^{T} z) \, b_{i} , \quad
 p \mapsto p - t \, \phi_{i}' (w_{i}^{T} z) \, a_{i} .
@@ -29,9 +29,8 @@ combination of the powers ``(w_{i}^{T} z)^{k}`` for ``N \geq \binom{2d+k-1}{k}``
 directions, and for ``d = 1`` a polynomial of degree ``n`` is a sum of at most ``n + 1`` ridges
 (Feng and Wang, Theorem 5).
 
-The extended phase-space methods `Tao` and `Pihajoki` of GeometricIntegrators.jl treat a general
-nonseparable Hamiltonian by doubling the phase space; `RidgeSplitting` needs the Hamiltonian as
-a finite sum of ridges and stays in ``(q, p)``.
+Extended phase-space methods treat a general nonseparable Hamiltonian by doubling the phase space;
+`RidgeSplitting` needs the Hamiltonian as a finite sum of ridges and stays in ``(q, p)``.
 
 The decomposition is part of the method, and the method does not check it against the
 Hamiltonian of the problem: of the `HODEProblem` it uses only the initial condition, the time
@@ -80,7 +79,7 @@ struct RidgeSplitting{WT <: AbstractMatrix, FT, ST <: AbstractSplittingMethod, C
             throw(ArgumentError("the directions are the columns of W and have an even length 2d, got $(size(W, 1))"))
         size(W, 2) ≥ 1 || throw(ArgumentError("W needs at least one direction"))
         # one piece per direction; adjacent stages of one ridge may be merged, as its flows are
-        # exact and add up, ϕⁱ_s ∘ ϕⁱ_t = ϕⁱ_{s+t}
+        # exact and add up, φⁱ_s ∘ φⁱ_t = φⁱ_{s+t}
         f, c = GeometricIntegratorsBase.compress_stages(
             GeometricBase.coefficients(splitting, size(W, 2),
             GeometricIntegratorsBase.weighttype(eltype(W)))...)

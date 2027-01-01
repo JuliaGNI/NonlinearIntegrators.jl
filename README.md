@@ -35,6 +35,9 @@ polynomial bases to nonlinear and adaptive ansatz functions for Lagrangian mecha
   with free interior knots per step solved by action descent and Newton's method) and `TemporalELM`
   (`TemporalELMBasis`, `TEMPORAL_ELM_FEATURES`) for symplectic variational integration on an
   orthonormalised bubble ELM feature basis.
+- **Explicit splitting of a sum of ridge functions**: `RidgeSplitting` integrates an `HODEProblem`
+  whose Hamiltonian is a finite sum of ridge functions, separable or not, by composing the exact
+  flows of the ridges. It is explicit and symplectic.
 - **Trajectory diagnostics and optional Makie plotting**: continuous inter-step trajectory
   reconstruction (`continuous_solution`, `Trajectory`, `relative_invariant_error`,
   `coarse_grid_error`, and figure naming helpers), plus the `NonlinearIntegrators.Diagnostics`
