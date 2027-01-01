@@ -14,8 +14,6 @@ const NON_PUBLIC_IMPORTS = (
 
 const NON_PUBLIC_QUALIFIED = (
     :CacheType,                   # GeometricIntegratorsBase
-    :Integrators,                 # GeometricIntegrators
-    :coefficients,                # GeometricIntegrators.Integrators
     :components!,                 # GeometricIntegratorsBase
     :default_options,             # GeometricIntegratorsBase
     :initial_guess!,              # GeometricIntegratorsBase

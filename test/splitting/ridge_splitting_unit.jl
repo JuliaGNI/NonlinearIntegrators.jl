@@ -2,12 +2,13 @@
 # (q, p) = (-3, 0), on the level set H = 5, with a decomposition into five ridges.
 
 using NonlinearIntegrators
-using GeometricBase: order
+using GeometricBase: GeometricBase, order
 using GeometricEquations: HODEProblem
-using GeometricIntegrators: Gauss, LieA, LieB, McLachlan4, Strang, StrangA, StrangB,
-                            TripleJump,
-                            integrate
-using GeometricIntegratorsBase: isexplicit, isimplicit, issymplectic, ishodemethod
+using GeometricIntegrators: Gauss, McLachlan4, StrangA, StrangB, TripleJump, integrate
+using GeometricIntegratorsBase: AbstractSplittingMethod, LieA, LieB, NoExtrapolation,
+                                Strang,
+                                default_extrapolation, isexplicit, isimplicit, issymmetric,
+                                issymplectic, ishodemethod, needs_vectorfields
 using LinearAlgebra: norm
 using Test
 
@@ -22,13 +23,24 @@ end
 # H = Σᵢ ϕᵢ(wᵢᵀ z) with wᵢ = (cos θᵢ, sin θᵢ), θᵢ = (i - 1)π/5 and ϕᵢ(u) = 1/10 + u²/5 + αᵢ u⁴:
 # Σᵢ (wᵢᵀ z)² = 5|z|²/2 for these five directions, and the αᵢ solve the five equations for the
 # coefficients of q⁴, q³p, q²p², qp³ and p⁴ in Σᵢ αᵢ (wᵢᵀ z)⁴ = q²p²/2.
-const nso_θ = [(i - 1) * π / 5 for i in 1:5]
-const nso_W = permutedims(hcat(cos.(nso_θ), sin.(nso_θ)))
-const nso_α = [binomial(4, k) * cos(θ)^(4 - k) * sin(θ)^k for k in 0:4, θ in nso_θ] \
-              [0.0, 0.0, 0.5, 0.0, 0.0]
+nso_angles(T) = [(i - 1) * T(π) / 5 for i in 1:5]
+nso_directions(T) = (θ = nso_angles(T); permutedims(hcat(cos.(θ), sin.(θ))))
+function nso_coefficients(T)
+    [binomial(4, k) * cos(θ)^(4 - k) * sin(θ)^k for k in 0:4, θ in nso_angles(T)] \
+    T[0, 0, 1 // 2, 0, 0]
+end
+
+const nso_W = nso_directions(Float64)
+const nso_α = nso_coefficients(Float64)
 
 nso_ridge(i, u) = 1 / 10 + u^2 / 5 + nso_α[i] * u^4
 nso_dridge(i, u) = 2u / 5 + 4 * nso_α[i] * u^3
+
+# the ridge splitting of the test Hamiltonian with its data in the type T
+function nso_method(T, splitting)
+    α = nso_coefficients(T)
+    RidgeSplitting(nso_directions(T), (i, u) -> 2u / 5 + 4 * α[i] * u^3, splitting)
+end
 
 state(sol, n) = vcat(sol.q[n], sol.p[n])
 final(sol) = state(sol, lastindex(sol.q))
@@ -37,7 +49,8 @@ final(sol) = state(sol, lastindex(sol.q))
 function onestep(method, z, h)
     state(
         integrate(
-            nso_problem(; timespan = (0.0, h), timestep = h, q₀ = z[1:1], p₀ = z[2:2]), method), 1)
+            nso_problem(; timespan = (zero(h), h), timestep = h, q₀ = z[1:1], p₀ = z[2:2]), method),
+        1)
 end
 
 # Jacobian of one step by central differences
@@ -51,11 +64,18 @@ const J = [0.0 1.0; -1.0 0.0]
 
 symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * J * Dψ - J))
 
+# a splitting method that does not say whether it is symmetric
+struct UnknownSymmetry <: AbstractSplittingMethod end
+function GeometricBase.coefficients(::UnknownSymmetry, r::Int, ::Type{T} = Float64) where {T}
+    collect(1:r), ones(T, r)
+end
+
 @testset "RidgeSplitting" begin
     strang = RidgeSplitting(nso_W, nso_dridge)
     triplejump = RidgeSplitting(nso_W, nso_dridge, TripleJump())
 
     @testset "Traits" begin
+        @test strang.splitting === Strang()
         @test order(strang) == 2
         @test order(triplejump) == 4
         @test isexplicit(strang)
@@ -64,6 +84,12 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
         @test issymplectic(strang)
         @test isexplicit(RidgeSplitting)
         @test issymplectic(RidgeSplitting)
+        @test issymmetric(strang) === true
+        @test issymmetric(triplejump) === true
+        @test issymmetric(RidgeSplitting(nso_W, nso_dridge, LieA())) === false
+        @test issymmetric(RidgeSplitting(nso_W, nso_dridge, UnknownSymmetry())) === missing
+        @test default_extrapolation(strang) === NoExtrapolation()
+        @test needs_vectorfields(strang) === false
     end
 
     @testset "Ridge decomposition of the test Hamiltonian" begin
@@ -74,26 +100,91 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
     end
 
     @testset "Argument checks" begin
-        @test_throws ArgumentError RidgeSplitting(ones(3, 2), nso_dridge)
-        @test_throws ArgumentError RidgeSplitting(ones(2, 0), nso_dridge)
+        @test_throws r"^ArgumentError: the directions are the columns of W" RidgeSplitting(
+            ones(3, 2), nso_dridge)
+        @test_throws r"^ArgumentError: W needs at least one direction" RidgeSplitting(
+            ones(2, 0), nso_dridge)
         @test_throws DimensionMismatch integrate(nso_problem(), RidgeSplitting(ones(4, 2), nso_dridge))
         # StrangA and StrangB split into two pieces only
         @test_throws ArgumentError RidgeSplitting(nso_W, nso_dridge, StrangA())
         @test_throws ArgumentError RidgeSplitting(nso_W, nso_dridge, StrangB())
         @test RidgeSplitting(nso_W[:, 1:2], nso_dridge, StrangA()) isa RidgeSplitting
+        # the weights have a real floating-point type
+        @test_throws r"^ArgumentError: the type of the weights must be a concrete floating-point type" RidgeSplitting(
+            complex(nso_W), nso_dridge)
     end
 
     # adjacent stages of one ridge are merged and stages of weight zero dropped; each ridge keeps
     # its total weight 1, so the step is still a consistent composition
-    @testset "Stages" begin
+    @testset "Stages in $T" for T in (Float32, Float64, BigFloat)
         for (splitting, nstages) in ((LieA(), 5), (LieB(), 5), (Strang(), 9),
             (McLachlan4(), 41), (TripleJump(), 25))
-            m = RidgeSplitting(nso_W, nso_dridge, splitting)
-            @test length(m.f) == nstages
+            m = nso_method(T, splitting)
+            @test length(m.f) == length(m.c) == nstages
+            @test eltype(m.c) === T
             @test all(!iszero, m.c)
             @test all(m.f[1:(end - 1)] .≠ m.f[2:end])
-            @test all(sum(m.c[m.f .== i]) ≈ 1 for i in 1:5)
+            @test all(abs(sum(m.c[m.f .== i]) - 1) ≤ 16 * eps(T) for i in 1:5)
         end
+    end
+
+    @testset "One direction and integer directions" begin
+        for splitting in (LieA(), LieB(), Strang())
+            m = RidgeSplitting(nso_W[:, 1:1], nso_dridge, splitting)
+            @test m.f == [1]
+            @test m.c == [1]
+        end
+        m = RidgeSplitting([1 0; 0 1], (i, u) -> u)
+        @test eltype(m.c) === Float64
+        @test m.f == [1, 2, 1]
+        @test m.c == [0.5, 1.0, 0.5]
+    end
+
+    # a symmetric method undoes a step with h by a step with -h
+    @testset "Reversed step in $T" for T in (Float32, Float64, BigFloat)
+        z = T[-3, 0]
+        h = T(1) / 50
+        for splitting in (Strang(), TripleJump(), LieA())
+            m = nso_method(T, splitting)
+            z₁ = onestep(m, z, h)
+            @test eltype(z₁) === T
+            defect = norm(onestep(m, z₁, -h) - z)
+            @test issymmetric(m) ? defect ≤ 64 * eps(T) : defect > 1e4 * eps(T)
+        end
+    end
+
+    # H = (q² + p²)/2 with the coordinate axes as directions: each stage of weight c is a shear
+    # matrix, and the weights of the triple jump follow from γ = 1 / (2 - ∛2)
+    @testset "One step as a product of shears in $T" for T in (Float32, Float64, BigFloat)
+        h = T(1) / 10
+        z = [one(T), T(1) / 2]
+        v(v, t, q, p, params) = (v[1] = p[1]; nothing)
+        f(f, t, q, p, params) = (f[1] = -q[1]; nothing)
+        hamiltonian(t, q, p, params) = (q[1]^2 + p[1]^2) / 2
+        problem = HODEProblem(v, f, hamiltonian, (zero(T), h), h, z[1:1], z[2:2])
+        sol = integrate(problem, RidgeSplitting(T[1 0; 0 1], (i, u) -> u, TripleJump()))
+
+        kick(c) = [one(T) zero(T); -c*h one(T)]
+        drift(c) = [one(T) c*h; zero(T) one(T)]
+        γ = 1 / (2 - cbrt(T(2)))
+        strang_step(c) = kick(c / 2) * drift(c) * kick(c / 2)
+        reference = strang_step(γ) * strang_step(1 - 2γ) * strang_step(γ) * z
+
+        @test eltype(sol.q[end]) === eltype(sol.p[end]) === T
+        @test norm(final(sol) - reference) ≤ 16 * eps(T)
+    end
+
+    # the method reads the directions and the profiles only
+    @testset "No evaluation of the vector fields" begin
+        calls_v, calls_f = Ref(0), Ref(0)
+        v(args...) = (calls_v[] += 1; nso_v(args...))
+        f(args...) = (calls_f[] += 1; nso_f(args...))
+        problem = HODEProblem(v, f, nso_hamiltonian, (0.0, 1.0), 0.01, [-3.0], [0.0])
+        sol = integrate(problem, strang)
+        @test lastindex(sol.q) == 100
+        @test calls_v[] == 0
+        @test calls_f[] == 0
+        @test final(sol) == final(integrate(nso_problem(; timespan = (0.0, 1.0)), strang))
     end
 
     # the reference: Gauss(6) with Δt = 10⁻³ at T = 10
