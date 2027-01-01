@@ -5,7 +5,7 @@ using GeometricIntegratorsBase
 import GeometricEquations: problem
 import GeometricIntegratorsBase: default_solver, initsolver, CacheDict,
                                  cache, default_iguess, iguess, method,
-                                 nlsolution, IODEIntegratorCache, LODEMethod
+                                 nlsolution, IODEIntegratorCache, LODEMethod, HODEMethod
 import GeometricBase
 import GeometricBase: AbstractProblem, datatype, ntime, initialtime, timestep
 using GeometricSolutions: GeometricSolution
@@ -53,6 +53,9 @@ using AbstractNeuralNetworks
 using NeuralNetworkParameters: NeuralNetworkParameters, NetworkParameters
 using LinearAlgebra
 using ForwardDiff
+# `import`, not `using`: only the splitting methods are needed, for `RidgeSplitting`, and every
+# call site says `GeometricIntegrators.`, as GeometricIntegrators exports many integrator names.
+import GeometricIntegrators
 
 include("methods.jl")
 export ShallowNetMethod, DenseNetMethod, NetworkIntegratorMethod
@@ -128,6 +131,11 @@ export FreeKnotSpline
 include("elm/temporal_elm_basis.jl")
 include("elm/temporal_elm.jl")
 export TemporalELMBasis, TemporalELM, TEMPORAL_ELM_FEATURES
+
+# Explicit splitting of a sum of ridge functions into their exact flows: a SympNet whose weights
+# are read off from the Hamiltonian.
+include("splitting/ridge_splitting.jl")
+export RidgeSplitting
 
 # The plotting API. The data layer — `continuous_solution`, `Trajectory`, the error reductions —
 # and the figure naming scheme are implemented in `src/` rather than in the extension because
