@@ -52,10 +52,14 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 [compat]
 # 0.23 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.9, which
 # `NonlinearIntegrators` requires.
-GeometricIntegrators = "0.23"
+# The branch in `[sources]` has a lower version; the bound is "0.23" once 0.23 is registered.
+GeometricIntegrators = "0"
 # 0.11.2 is the first release with `SpringPendulum` and `PerturbedPendulumTimeDependent`, which
 # `ode_benchmark_problems.jl` uses.
 GeometricProblems = "0.11.2"
 
 [sources]
+# Until the release of GeometricIntegrators on GeometricIntegratorsBase 0.9 is registered.
+GeometricIntegrators = {url = "https://github.com/JuliaGNI/GeometricIntegrators.jl", rev = "splitting-move/part-g1"}
+GeometricIntegratorsBase = {url = "https://github.com/JuliaGNI/GeometricIntegratorsBase.jl", rev = "splitting-move/v0.9.0"}
 NonlinearIntegrators = {path = ".."}
