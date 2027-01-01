@@ -2,6 +2,7 @@
 # (q, p) = (-3, 0), on the level set H = 5, with a decomposition into five ridges.
 
 using NonlinearIntegrators
+using ForwardDiff: ForwardDiff
 using GeometricBase: GeometricBase, order
 using GeometricEquations: HODEProblem
 using GeometricIntegrators: Gauss, McLachlan4, StrangA, StrangB, TripleJump, integrate
@@ -138,6 +139,42 @@ end
         @test eltype(m.c) === Float64
         @test m.f == [1, 2, 1]
         @test m.c == [0.5, 1.0, 0.5]
+    end
+
+    # the weights do not depend on the directions, so they carry no partial derivatives
+    @testset "Directions of dual numbers over Float32" begin
+        W = nso_directions(Float32)
+        for splitting in (Strang(), TripleJump())
+            m = RidgeSplitting(ForwardDiff.Dual.(W, one(Float32)), nso_dridge, splitting)
+            @test eltype(m.c) === Float32
+            @test m.c == RidgeSplitting(W, nso_dridge, splitting).c
+        end
+    end
+
+    # the final state after ten steps as a function of the second entry of the third direction;
+    # the central difference has a truncation error of order δ² = 10⁻⁴⁰ and a rounding error of
+    # order eps(BigFloat) / δ ≈ 10⁻⁵⁷
+    @testset "Derivative with respect to a direction in $T" for T in (Float64, BigFloat)
+        function final_state(x::S, ::Type{R}) where {S, R}
+            W = S.(nso_directions(R))
+            W[2, 3] = x
+            α = nso_coefficients(R)
+            h = R(1) / 50
+            problem = nso_problem(; timespan = (zero(h), 10h), timestep = h,
+                q₀ = S[-3], p₀ = S[0])
+            sol = integrate(problem,
+                RidgeSplitting(W, (i, u) -> 2u / 5 + 4 * α[i] * u^3, Strang()))
+            @test lastindex(sol.q) == 10
+            final(sol)
+        end
+
+        derivative = ForwardDiff.derivative(x -> final_state(x, T), nso_directions(T)[2, 3])
+        x = nso_directions(BigFloat)[2, 3]
+        δ = big"1e-20"
+        reference = (final_state(x + δ, BigFloat) - final_state(x - δ, BigFloat)) / (2δ)
+
+        @test eltype(derivative) === T
+        @test norm(derivative - reference) ≤ 1e-10 * norm(reference)
     end
 
     # a symmetric method undoes a step with h by a step with -h

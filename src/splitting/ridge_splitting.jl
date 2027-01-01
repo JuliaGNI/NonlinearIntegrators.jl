@@ -49,10 +49,12 @@ returns the derivative ``\phi_{i}' (u)`` of the ``i``-th profile, and `splitting
 of one ridge are merged, as its flows add up exactly, and stages of weight zero are dropped, so a
 step of `Strang()` costs ``2N - 1`` shears and one of `LieA()` ``N``.
 
-The weights of the stages have the floating-point type of `W`, `float(eltype(W))`, whatever the
-type of the problem. A run in `BigFloat` therefore needs a `BigFloat` matrix: with a `Float64`
-one, weights that `Float64` does not represent exactly, such as those of `TripleJump()`, limit its
-precision.
+The weights of the stages have the real floating-point type of `W`,
+`GeometricIntegratorsBase.weighttype(eltype(W))`, whatever the type of the problem: `Float64` for
+integers, and the value type for dual numbers of ForwardDiff.jl. A run in `BigFloat` therefore
+needs a `BigFloat` matrix: with a `Float64` one, weights that `Float64` does not represent
+exactly, such as those of `TripleJump()`, limit its precision. A run with a matrix of dual numbers
+needs an initial condition of dual numbers too.
 
 Reference:
 
@@ -80,7 +82,8 @@ struct RidgeSplitting{WT <: AbstractMatrix, FT, ST <: AbstractSplittingMethod, C
         # one piece per direction; adjacent stages of one ridge may be merged, as its flows are
         # exact and add up, ϕⁱ_s ∘ ϕⁱ_t = ϕⁱ_{s+t}
         f, c = GeometricIntegratorsBase.compress_stages(
-            GeometricBase.coefficients(splitting, size(W, 2), float(eltype(W)))...)
+            GeometricBase.coefficients(splitting, size(W, 2),
+            GeometricIntegratorsBase.weighttype(eltype(W)))...)
         new{WT, FT, ST, eltype(c)}(W, dϕ, splitting, f, c)
     end
 end
