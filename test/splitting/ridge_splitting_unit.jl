@@ -7,8 +7,9 @@ using GeometricEquations: HODEProblem
 using GeometricIntegrators: Gauss, LieA, LieB, McLachlan4, Strang, StrangA, StrangB,
                             TripleJump,
                             integrate
-using GeometricIntegratorsBase: isexplicit, isimplicit, issymplectic, ishodemethod
-using LinearAlgebra: norm
+using GeometricIntegratorsBase: GeometricIntegrator, integrate_step!, isexplicit,
+                                isimplicit, issymplectic, ishodemethod
+using LinearAlgebra: exp, norm
 using Test
 
 nso_hamiltonian(t, q, p, params) = (q[1]^2 + 1) * (p[1]^2 + 1) / 2
@@ -63,6 +64,7 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
         @test ishodemethod(strang)
         @test issymplectic(strang)
         @test isexplicit(RidgeSplitting)
+        @test !isimplicit(RidgeSplitting)
         @test issymplectic(RidgeSplitting)
     end
 
@@ -74,13 +76,21 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
     end
 
     @testset "Argument checks" begin
-        @test_throws ArgumentError RidgeSplitting(ones(3, 2), nso_dridge)
-        @test_throws ArgumentError RidgeSplitting(ones(2, 0), nso_dridge)
-        @test_throws DimensionMismatch integrate(nso_problem(), RidgeSplitting(ones(4, 2), nso_dridge))
+        @test_throws r"^ArgumentError: the directions are the columns of W" RidgeSplitting(
+            ones(3, 2), nso_dridge)
+        @test_throws r"^ArgumentError: the directions are the columns of W" RidgeSplitting(
+            zeros(0, 2), nso_dridge)
+        @test_throws r"^ArgumentError: W needs at least one direction" RidgeSplitting(
+            ones(2, 0), nso_dridge)
+        @test_throws r"^DimensionMismatch: the directions have length 4, the phase space has dimension 2" integrate(
+            nso_problem(), RidgeSplitting(ones(4, 2), nso_dridge))
         # StrangA and StrangB split into two pieces only
-        @test_throws ArgumentError RidgeSplitting(nso_W, nso_dridge, StrangA())
-        @test_throws ArgumentError RidgeSplitting(nso_W, nso_dridge, StrangB())
+        @test_throws r"^ArgumentError: StrangA applies to exactly two directions" RidgeSplitting(
+            nso_W, nso_dridge, StrangA())
+        @test_throws r"^ArgumentError: StrangB applies to exactly two directions" RidgeSplitting(
+            nso_W, nso_dridge, StrangB())
         @test RidgeSplitting(nso_W[:, 1:2], nso_dridge, StrangA()) isa RidgeSplitting
+        @test RidgeSplitting(nso_W[:, 1:2], nso_dridge, StrangB()) isa RidgeSplitting
     end
 
     # adjacent stages of one ridge are merged and stages of weight zero dropped; each ridge keeps
@@ -138,5 +148,61 @@ symplecticity_defect(method, z, h) = (Dψ = jacobian(method, z, h); norm(Dψ' * 
         n½ = length(ΔH) ÷ 2
         @test maximum(ΔH[(n½ + 1):end]) ≤ 1.01 * maximum(ΔH[1:n½])
         @test log2(maximum(ΔH) / maximum(energy_errors(0.0125))) ≈ 2 atol = 0.2
+    end
+
+    # multi-DOF phase space (d = 2): catches indexing errors between q and p components
+    @testset "Multi-DOF (d = 2)" begin
+        J₄ = [0.0 0.0 1.0 0.0;
+              0.0 0.0 0.0 1.0;
+              -1.0 0.0 0.0 0.0;
+              0.0 -1.0 0.0 0.0]
+
+        # single nonlinear ridge: the shear flow is exact for any step size h
+        w₁ = [0.7, -1.3, 1.9, 0.5]
+        W₁ = reshape(w₁, 4, 1)
+        dϕ₁(i, u) = u + u^3
+        v₁(v, t, q, p, params) = (v .= 0.0; nothing)
+        f₁(f, t, q, p, params) = (f .= 0.0; nothing)
+        h₁(t, q, p, params) = 0.0
+        z₀ = [0.4, -0.8, 1.1, -0.3]
+        h_step = 0.35
+        prob₁ = HODEProblem(v₁, f₁, h₁, (0.0, h_step), h_step, z₀[1:2], z₀[3:4])
+        sol₁ = integrate(prob₁, RidgeSplitting(W₁, dϕ₁))
+        z_exact = z₀ + h_step * dϕ₁(1, w₁' * z₀) * (J₄ * w₁)
+        @test vcat(sol₁.q[end], sol₁.p[end]) ≈ z_exact rtol = 8 * eps(Float64)
+
+        # three nonseparable quadratic ridges: H(z) = 1/2 Σᵢ ωᵢ (wᵢᵀ z)² = 1/2 zᵀ A z
+        W₃ = [0.7 -0.4 1.1;
+              -1.2 0.8 0.3;
+              0.5 1.3 -0.9;
+              1.4 -0.6 0.7]
+        ω = (0.7, 1.3, 2.1)
+        A = sum(ω[i] * (W₃[:, i] * W₃[:, i]') for i in 1:3)
+        dϕ₃(i, u) = ω[i] * u
+        v₃(v, t, q, p, params) = (g = A * vcat(q, p); v .= g[3:4]; nothing)
+        f₃(f, t, q, p, params) = (g = A * vcat(q, p); f .= -g[1:2]; nothing)
+        h₃(t, q, p, params) = (z = vcat(q, p); 0.5 * (z' * A * z))
+        T_end = 1.0
+        z_ref = exp(T_end * J₄ * A) * z₀
+        m₃ = RidgeSplitting(W₃, dϕ₃)
+        dts = (0.1, 0.05, 0.025)
+        errs = [let sol = integrate(
+                        HODEProblem(v₃, f₃, h₃, (0.0, T_end), dt, z₀[1:2], z₀[3:4]), m₃)
+                    norm(vcat(sol.q[end], sol.p[end]) - z_ref)
+                end
+                for dt in dts]
+        @test all(isapprox.(log2.(errs[1:(end - 1)] ./ errs[2:end]), 2; atol = 0.05))
+    end
+
+    # mixed-precision W (Float64) with Float32 state keeps integrate_step! type-stable
+    @testset "Mixed-precision type stability" begin
+        prob32 = HODEProblem(nso_v, nso_f, nso_hamiltonian, (0.0f0, 0.1f0), 0.1f0,
+            Float32[-3.0], Float32[0.0])
+        int32 = GeometricIntegrator(prob32, strang)
+        sol32 = (q = Float32[-3.0], p = Float32[0.0])
+        @test (@inferred integrate_step!(sol32, nothing, nothing, int32)) === nothing
+        ci = first(code_typed(integrate_step!,
+            Tuple{typeof(sol32), Nothing, Nothing, typeof(int32)}))[1]
+        @test isempty(filter(t -> t isa Union, ci.ssavaluetypes))
     end
 end

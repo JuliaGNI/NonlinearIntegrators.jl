@@ -68,8 +68,8 @@ struct RidgeSplitting{WT <: AbstractMatrix, FT,
     function RidgeSplitting(W::WT, dϕ::FT,
             splitting::ST = GeometricIntegrators.Strang()) where {
             WT <: AbstractMatrix, FT, ST <: GeometricIntegrators.AbstractSplittingMethod}
-        iseven(size(W, 1)) ||
-            throw(ArgumentError("the directions are the columns of W and have an even length 2d, got $(size(W, 1))"))
+        size(W, 1) ≥ 2 && iseven(size(W, 1)) ||
+            throw(ArgumentError("the directions are the columns of W and have a positive even length 2d, got $(size(W, 1))"))
         size(W, 2) ≥ 1 || throw(ArgumentError("W needs at least one direction"))
         splitting isa Union{GeometricIntegrators.StrangA, GeometricIntegrators.StrangB} &&
             size(W, 2) ≠ 2 &&
@@ -120,7 +120,7 @@ function GeometricIntegratorsBase.integrate_step!(sol, history, params,
 
     for (i, c) in zip(method(int).f, method(int).c)
         # the argument w_i ⋅ z of the i-th ridge, constant along its flow
-        u = zero(eltype(sol.q))
+        u = zero(promote_type(eltype(W), eltype(sol.q), eltype(sol.p)))
         for j in 1:d
             u += W[j, i] * sol.q[j] + W[d + j, i] * sol.p[j]
         end
