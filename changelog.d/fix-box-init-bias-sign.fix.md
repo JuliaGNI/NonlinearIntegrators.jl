@@ -1,0 +1,1 @@
+- **`box_init_plain` gives the bias the sign of a `Dense` layer.** The bias is `-k (p · n)`, so the pre-activation `W x + b` of a `Dense` layer is zero at the sampled point `p` and reaches 1 at the corner of the unit box furthest along the neuron. The previous bias `k (p · n)` put that kink outside the box.
