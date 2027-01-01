@@ -7,12 +7,15 @@ using Test
 const NON_PUBLIC_IMPORTS = (
     :IODEIntegratorCache,  # GeometricIntegratorsBase
     :LODEMethod,           # GeometricIntegratorsBase
+    :HODEMethod,           # GeometricIntegratorsBase
     :iguess,               # GeometricIntegratorsBase
     :method               # GeometricIntegratorsBase
 )
 
 const NON_PUBLIC_QUALIFIED = (
     :CacheType,                   # GeometricIntegratorsBase
+    :Integrators,                 # GeometricIntegrators
+    :coefficients,                # GeometricIntegrators.Integrators
     :components!,                 # GeometricIntegratorsBase
     :default_options,             # GeometricIntegratorsBase
     :initial_guess!,              # GeometricIntegratorsBase
