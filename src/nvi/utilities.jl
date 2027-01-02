@@ -62,7 +62,9 @@ function box_init_plain(input_dim::Int, output_dim::Int, ::Type{T};
         p_max = map((n_i) -> n_i ≥ 0 ? one(n_i) : zero(n_i), n)
         k = 1 / dot((p_max .- p), n)
         W[i, :] = k * n
-        b[i] = k * dot(p, n)
+        # Dense evaluates σ(W x + b), so the bias is the negative of k (p · n):
+        # the pre-activation k n · (x - p) is then zero at the sampled point p.
+        b[i] = -k * dot(p, n)
     end
     return W, b
 end

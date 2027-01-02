@@ -25,8 +25,9 @@ const GO = NI.GeometricOptimizers
     end
 end
 
-# Each neuron `w·x - b` rises from 0 at the point `p` of the unit cube, the first draw, to 1 at the
-# corner of the cube furthest along `w`, whose direction is that of the second draw.
+# Each neuron `w·x + b`, the pre-activation of a `Dense` layer, is zero at the point `p` of the
+# unit cube, the first draw, and rises to 1 at the corner of the cube furthest along `w`, whose
+# direction is that of the second draw.
 @testset "box_init_plain in Float64" begin
     for seed in 1:20
         W, b = NI.box_init_plain(3, 1, Float64; rng = Random.Xoshiro(seed))
@@ -36,10 +37,34 @@ end
         # the rounding of the products and sums below, whose terms are at most `|w|`
         atol = 64 * eps() * sum(abs, w)
         @test eltype(W) === eltype(b) === Float64
-        @test isapprox(sum(w .* p), b[1]; atol)
-        @test isapprox(sum(max.(w, 0)) - b[1], 1; atol)
+        @test isapprox(sum(w .* p) + b[1], 0; atol)
+        @test isapprox(sum(max.(w, 0)) + b[1], 1; atol)
         @test isapprox(w ./ sqrt(sum(abs2, w)), n ./ sqrt(sum(abs2, n)); rtol = 64 * eps())
     end
+end
+
+# Issue #215: with one input, the kink of the Dense pre-activation W x + b is the root of W x + b = 0.
+# It has to lie in the unit interval, and the largest pre-activation on [0, 1] has to be 1.
+@testset "box_init_plain places each kink in the unit interval" begin
+    nneurons = 10_000
+    W, b = NI.box_init_plain(1, nneurons, Float64; rng = Random.Xoshiro(215))
+    inside = 0
+    inactive = 0
+    for i in 1:nneurons
+        w = W[i, 1]
+        kink = -b[i] / w
+        if 0 <= kink <= 1
+            inside += 1
+        end
+        # ReLU is inactive on the whole interval when the pre-activation never becomes positive
+        if max(b[i], w + b[i]) <= 0
+            inactive += 1
+        end
+        largest = max(b[i], w + b[i])
+        @test isapprox(largest, 1; atol = 64 * eps() * max(1, abs(w)))
+    end
+    @test inside == nneurons
+    @test inactive == 0
 end
 
 # Labels that a fit of a few passes does not reach to the early-exit thresholds of either loop
