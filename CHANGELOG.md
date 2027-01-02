@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] — 2027-01-02
+
+A breaking release. It requires Julia 1.13 and GeometricIntegratorsBase 0.9, and solves the steps with
+GeometricSolvers.jl in place of SimpleSolvers.jl. `VISEBasis` is renamed to `NestedSymbolicBasis`, a
+failed step solve is a status in place of an exception, and several default options change. New are
+`RidgeSplitting`, an explicit symplectic integrator for sums of ridge functions, and `TemporalELM`.
+
+The entries below cite known issues by an ID such as K53 of `KNOWN_ISSUES.md`. That file is removed:
+the issues that are still open are GitHub issues, most of them with the ID in the title.
+
+### New Features
+
+- **Add `RidgeSplitting`, an explicit symplectic integrator for a Hamiltonian that is a finite sum
+  of ridge functions `ϕᵢ(wᵢᵀ z)`, separable or not.** `RidgeSplitting(W, dϕ, splitting)` composes
+  the exact shear flows of the ridges with a splitting method, `Strang()` of
+  GeometricIntegratorsBase.jl by default, or for example `TripleJump()` of GeometricIntegrators.jl
+  for order four. It is explicit, symplectic in `(q, p)` and nonlinear in its parameters, and every
+  polynomial Hamiltonian is a finite sum of ridges.
+
+- **A comparison of moving and fixed features at equal numbers of unknowns.**
+  `scripts/ode_benchmark_features.jl` runs Galerkin steps with a polynomial, with frozen features
+  and with moving features on five problems, two initial states and three step sizes, with rows of
+  package methods beside them. It computes from the records whether the error of the moving features
+  is at most a third of the smallest error of the others at two neighbouring step sizes, with the
+  error of the reference counted against the moving features. The errors are those of the runs where
+  every step of the moving features converged, and else those of the best approximation of the exact
+  curve, which decides 178 of the 180 comparisons in the stored records. There the condition holds
+  for none of the five problems, on either initial state. The documentation gains two pages, "Moving
+  Features", with the rule, the conditions, the limits of the comparison and the rows, and the
+  records in `docs/src/assets/ode_features.tsv`. `feature_study_figure` and `plot_feature_study` of
+  `scripts/ode_benchmark_plots.jl` draw the errors against the work.
+  `scripts/ode_benchmark.jl` holds the final times of its core study in `CORE_FINAL_TIMES`, which
+  `scripts/ode_benchmark_autodiff.jl` reads too. Nothing public of the package changes.
+  `test/integration/ode_benchmark_features.jl` tests the script.
+
+- **One step with three dictionaries of trial functions in `scripts/ode_features.jl`.** The Galerkin
+  variational step takes a polynomial, a polynomial of degree 3 with frozen features, or a
+  polynomial of degree 3 with features whose slopes and biases the step solves for, on a
+  `LODEProblem`, with one solver and one tolerance. A fourth form fits the features before each
+  step and then holds them fixed; it is not symplectic and serves as a control. The record of a
+  step holds its relative residual on a second rule, with 64 nodes or more, which says whether the
+  quadrature rule of the step decides its result.
+  `scripts/ode_benchmark_diagnostics.jl` gains the dual residual of the curve of a step, the error
+  of each coordinate over its amplitude, and a count of the evaluations of the force.
+  `scripts/ode_benchmark_problems.jl` gains the stiff spring pendulum (`K = 1000`), the perturbed
+  pendulum with the phase `φ₀ + Ωt`, and `with_initial_state`. No study runs them, and nothing
+  public of the package changes. `test/integration/ode_features.jl` tests them.
+
+### Bug Fixes
+
+- **`ShallowNet` `TrainingMethod` trains at the working element type.** `initial_params!` passes
+  `eltype(network_inputs)` to `AbstractNeuralNetworks.NeuralNetwork` via `shallownet_training_fit`,
+  so `Float32` runs fit a `Float32` network instead of promoting the seeding fit to `Float64`.
+- **`densenet_training_fit`, `mae_loss`, and `ShallowNetAutodiff` consistency fixes.**
+  `densenet_training_fit` passes the bare network `NN` rather than the `NeuralNetwork` wrapper to
+  `mae_loss`, `mae_loss` removes the unused `λ` boundary-penalty keyword, and
+  `ShallowNetAutodiff`'s `update_solution!` initialises its accumulator with `zero(DT)`.
+- **Documentation and benchmark script fixes.** Docstrings and documentation clarify
+  `TrainingMethod` early-exit behaviour in `ShallowNet` versus `DenseNet`, state that
+  `SharedMirrorPairs` shares output weights only in the OGA seed while
+  `ShallowNetAutodiffReversible` treats all `S` output weights as independent unknowns in the step
+  solve, and describe `ShallowNetBasis(; symbolic = false)` as zero-allocation construction.
+  `scripts/default_tolerance_floor.jl` builds `NestedSymbolicBasis` with flat initial weight
+  vectors so its `VISE` and `VISEpert` families run, and `benchmark/compare_float16_activations.jl`
+  reports its `Newton/Backtracking` strategy accurately.
+
 ### Breaking
 
 - **`VISEBasis` is renamed to `NestedSymbolicBasis`, with no alias, and `VISE` solves for one
@@ -33,12 +99,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release for `AbstractNeuralNetworks` 0.11.
   `GeometricOptimizers` goes from `0.10` to `0.10.3`, the first release whose weak compat admits
   `AbstractNeuralNetworks` 0.11; 0.10.0 to 0.10.2 admit 0.10 only.
-  `GeometricSolvers` goes from `0.1.5` to `0.1.9`, the first release in which `_collect_dual_types!`
+  `GeometricSolvers`, a new dependency, has the floor `0.1.9`, the first release in which `_collect_dual_types!`
   does not throw an `UndefVarError` for parameters that hold an array type with no element type,
   which its changelog records for a variational integrator of this package on a problem of two
   degrees of freedom.
-- **`GeometricIntegratorsBase` 0.8.4 is the floor.** In `Project.toml`, `GeometricIntegratorsBase`
-  goes from `0.8` to `0.8.4`, the first release whose `MidpointExtrapolation` splits a long
+- **Julia 1.13 is the floor**, from 1.12, because GeometricSolvers requires it (see *Changed*). An
+  environment on Julia 1.12 cannot install this release.
+- **`GeometricIntegratorsBase` 0.9 is the floor.** In `Project.toml`, `GeometricIntegratorsBase`
+  goes from `0.7` to `0.9`, the release with the splitting methods of `RidgeSplitting`. It includes the
+  change of 0.8.4, the first release whose `MidpointExtrapolation` splits a long
   extrapolation by the distance from its start time,
   `while abs(t + Δt - oldsol.t) < abs(newsol.t - oldsol.t)`. Before 0.8.4 the loop compared
   absolute times, `while abs(t + Δt) < abs(newsol.t)`, so from a start time away from zero it took
@@ -48,8 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MidpointExtrapolation(5)` (`Δt = 1.0`), then got wrong starting states, of order `1e97` on a
   double pendulum, and a `DomainError` from `cos(Inf)`. The sub-step predictor that integrates each
   step at its own time, under `### Fixed`, needs this floor to give correct starting states from a
-  start time other than zero. A problem that `integrate` starts at `t = 0` is not affected, and an
-  environment that holds `GeometricIntegratorsBase` 0.8.0 to 0.8.3 no longer resolves.
+  start time other than zero. A problem that `integrate` starts at `t = 0` is not affected.
 - **`ShallowNetAutodiff` defaults to `initial_guess_method = OGA1d()`, and to an `f_abstol` of
   1.2e-14 in `Float64` and 2e-5 in `Float32`.** The seed is that of its three siblings, in place of
   `OGA1dNormalized()`, and the tolerances are those of `ShallowNetAutodiffReversible`. A run with
@@ -215,6 +283,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The package requires GeometricIntegratorsBase 0.9, whose splitting methods `RidgeSplitting`
+  composes.** `RidgeSplitting` takes any `AbstractSplittingMethod` of GeometricIntegratorsBase.jl,
+  so the package loads without GeometricIntegrators.jl; a program that also loads
+  GeometricIntegrators.jl, for its integrators or for splitting methods such as `TripleJump()`,
+  needs a release of it on GeometricIntegratorsBase 0.9. The weights of the stages have the real
+  floating-point type of the matrix of directions, so a run in `BigFloat` with a `BigFloat` matrix
+  has the precision of `BigFloat`. A matrix and an initial condition of dual numbers of
+  ForwardDiff.jl give the derivative of a run with respect to the directions.
+- **`RidgeSplitting` evaluates no vector field of the problem and answers `issymmetric`.** A run
+  skips the extrapolation of the history and the evaluation of `v` and `f` at each step, which the
+  method does not read. `issymmetric` gives the answer of the splitting method, such as `true` for
+  `Strang()` and `false` for `LieA()`.
+
+- **The ODE benchmark takes the stiff spring pendulum and the perturbed pendulum with a phase in
+  time from GeometricProblems.** The entries `:spring_pendulum` and `:perturbed_pendulum_phase` of
+  `scripts/ode_benchmark_problems.jl` build their problems with `lodeproblem` of
+  `GeometricProblems.SpringPendulum` and `GeometricProblems.PerturbedPendulumTimeDependent`, in
+  place of copies in the script, so each problem has one definition. Their labels, step sizes,
+  final times and initial states are the same. The functions ϑ, f, v̄ and H agree with those of the
+  copies to round-off, below 1e-14 of the sum of the magnitudes of their terms, and the reference
+  solutions to 1e-11. The parameters of the second problem have the names `ϵ` and `ϕ`, where the
+  copy had `ε` and `φ₀`. The Hamiltonian of both entries returns the floating-point type of the
+  state when the time argument has that type or an integer type. The environments of `scripts/` and
+  `test/` require GeometricProblems 0.11.2, which needs GeometricEquations 0.21.11, so the package
+  requires that release too. The study of the features did not run again, and no code of the package
+  changes.
+
+- **The scripts compute each unit Gauss rule once.** `composite_rule` of
+  `scripts/ode_benchmark_diagnostics.jl` stores the rule for each number of nodes and each precision
+  of `BigFloat`. A step of `fitted_galerkin` computed the 79 nodes of its trial functions again for
+  each degree of freedom, which was most of its time in one degree of freedom. The results are the
+  same bit for bit. The docstring of `moving_galerkin` states that a step can end without
+  convergence and what does not hold for it then, with counts in issue #217. The
+  docstring of `feature_step` states that a step from an equilibrium away from zero can end
+  `:stalled` with an exact end point.
+
 - **`VISE` parameter continuation and predictor configuration; the default restart behaviour and
   the default predictor change.** `VISE` accepts `reset_threshold`, whose default `T(Inf)`
   continues each step from the previous step's converged parameters and resets them to `init_w`
@@ -264,7 +368,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `0.15.5`. `GeometricBase` 0.15.4 already has `interface_violations`; 0.15.5 is the release whose
   contract lets `order` on a method type answer a string, and the new test below checks that
   contract. The method of `GeometricBase.interface_violations` for `GeometricMethod`, which the
-  test calls, is in every `GeometricIntegratorsBase` from 0.7.2, so the floor 0.8 below has it.
+  test calls, is in every `GeometricIntegratorsBase` from 0.7.2, so the floor 0.9 has it.
 - **The Newton solve of `FreeKnotSpline` is a `GeometricSolvers.solve`, and Julia 1.13 is the
   floor.** `dense_newton`, the solve of stages 1, 2 and 4 of every step, is now one
   `GeometricSolvers.solve` with `Newton(; linsolve = SVDFactorization(), best = true)` and
@@ -287,9 +391,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - with `iterations = 0`, a start whose max-norm residual is in `(tol, 10⁴ tol]` is accepted. No
     caller passes 0.
 
-  In `Project.toml`, `GeometricSolvers` is a new dependency, with `[compat]` `0.1`, and the `julia`
-  floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. An
-  environment on Julia 1.12 cannot install this release. The `ForwardDiff` floor goes from `1` to
+  In `Project.toml`, `GeometricSolvers` is a new dependency, and the `julia`
+  floor goes from `1.12` to `1.13`, because GeometricSolvers 0.1.0 requires Julia 1.13. The `ForwardDiff` floor goes from `1` to
   `1.4`, the floor that GeometricSolvers 0.1.0 requires. In `test/Project.toml`, the `JET` bound
   goes from `0.10.1, 0.11, 0.12` to `0.12`, because the General registry registers JET 0.10 and
   0.11 for `julia = "1.12"` only, so on Julia 1.13 only 0.12 resolves; the test environment of
@@ -323,15 +426,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The `ImplicitMidpoint` sub-integrations of the initial trajectory pass
   `solver = GeometricSolvers.Newton()` with `max_iterations = 1000`, the cap of SimpleSolvers'
-  `Newton`, so they keep their cap of 1000 Newton steps; GeometricSolvers' default is 100. In
-  `Project.toml`, the `GeometricSolvers` floor goes from `0.1` to `0.1.2`.
+  `Newton`, so they keep their cap of 1000 Newton steps; GeometricSolvers' default is 100.
 - **The benchmark in `benchmark/` solves with GeometricSolvers.** Its four solver strategies are
   `GeometricSolvers.Newton(; linsolve = SVDFactorization(), globalization = G)`, with `G` one of
   `Static()`, `Backtracking()`, `StrongWolfe()` and `DogLeg()`, each with its GeometricSolvers
   defaults, in place of SimpleSolvers' `Newton` with three line searches and SimpleSolvers'
   `DogLeg`. The labels and their order stay, so the quick preset, the reports and the CSV columns
-  are unchanged. In `benchmark/Project.toml`, `GeometricSolvers` replaces `SimpleSolvers`. In
-  `Project.toml`, the `GeometricSolvers` floor goes from `0.1.2` to `0.1.5`: at `Float16`, the
+  are unchanged. In `benchmark/Project.toml`, `GeometricSolvers` replaces `SimpleSolvers`. The
+  benchmark needs GeometricSolvers 0.1.5 or later, which the floor 0.1.9 gives: at `Float16`, the
   `SVDFactorization` that the network `initsolver` gives the factor type `Float32` is wider than
   the iterate. Before 0.1.5, a failed `Float32` factor or refinement, or two slow steps, made
   `Newton` factorise the Jacobian again in `Float16`, which raised a `MethodError` that
@@ -358,17 +460,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run keeps. `newton_jacobian_rank.jl` reads the solver as `solver(int)` and the status of its
   last step from the same callback. The benchmark and the scripts name nothing that
   `GeometricIntegratorsBase` 0.8 removes.
-- **The benchmark and the scripts run on `GeometricIntegrators` 0.21.** The `[compat]` bound of
-  `GeometricIntegrators` is `0.21` in `scripts/Project.toml`, where it was `0.19`, and in
-  `benchmark/Project.toml`, which had none. 0.21 is the first `GeometricIntegrators` release on
-  `GeometricIntegratorsBase` 0.8, so both environments resolve again, and the Documentation job,
-  which runs the `quick` benchmark for the figures of the Benchmarks page, builds again
-  (`KNOWN_ISSUES.md` K51).
-- **The package runs on `GeometricIntegratorsBase` 0.8.** In `Project.toml`,
-  `GeometricIntegratorsBase` goes from `0.7` to `0.8`, `GeometricSolutions` from `0.6.7, 0.7` to
-  `0.7.4` and `GeometricEquations` from `0.21.5` to `0.21.9`, the floors that
-  GeometricIntegratorsBase 0.8 requires. In `test/Project.toml`, `GeometricProblems` goes from
-  `0.10` to `0.10.1`, its first release that admits `GeometricSolutions` 0.7. The step of the network integrators and of `VISE` calls
+- **The tests, the benchmark and the scripts run on `GeometricIntegrators` 0.23.** The `[compat]`
+  bound of `GeometricIntegrators` is `0.23` in `scripts/Project.toml`, where it was `0.19`, in
+  `benchmark/Project.toml`, which had none, and in `test/Project.toml`, where it is a new dependency.
+  0.23 is the first `GeometricIntegrators` release on `GeometricIntegratorsBase` 0.9.
+- **The package uses the run loop of `GeometricIntegratorsBase` 0.8 and later.** In `Project.toml`,
+  the bound of `GeometricSolutions` goes from `0.6.7, 0.7` to `0.7.4, 0.8` and that of
+  `GeometricEquations` from `0.21.5` to `0.21.11`. In `test/Project.toml`, `GeometricProblems` goes from
+  `0.10` to `0.11.2`. The step of the network integrators and of `VISE` calls
   its `solve_step!` and returns the `GeometricSolvers.SolverStatus` of the solve, inferred as the
   concrete `SolverStatus{R}`; their `initsolver` takes the parameters of a step as its fourth
   argument and keeps the cut, the shift of `regularization_factor` and the cap of 1000. Six
@@ -433,10 +532,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"0.7.4, 0.8"`. The one breaking change of 0.8 is that `TimeSeries` loses the type parameter `N`,
   its number of steps. No code of this package names a parameter of `TimeSeries`, so nothing else
   changes.
-- **The tests, the benchmark and the scripts allow `GeometricIntegrators` 0.22**: `"0.21"` becomes
-  `"0.21, 0.22"` in `test/Project.toml`, `benchmark/Project.toml` and `scripts/Project.toml`. The
-  breaking changes of 0.22 are in `VPRKpSecondary`, `VPRKpInternal`, `VPRKpLegendre` and the solver
-  options of the projected methods. None of the three uses them, so no code changes.
 
 ### Fixed
 
@@ -659,9 +754,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bound isolates ansatz-space equivalence on `ℙ₃` rather than proximity to the analytic solution. As
   a negative control, widening to `S = 5` (`ReLU³`, `R = 8`) still ends `ReturnCode.Success` on
   every step yet fails the same bound in both `q` (`3.05e-8`) and `p` (`3.83e-8`).
-  `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency with `[compat]` `0.21`,
-  matching `GeometricIntegratorsBase` `0.8.4` and `julia` `1.13` in `Project.toml` (which is
-  unchanged).
+  `test/Project.toml` adds `GeometricIntegrators` as a test-only dependency.
 - **The solver defaults are tested on runs that converge only with them.** In
   `test/nvi/network_integrators_unit.jl`, one step of the `S = 6` `ShallowNet` run above ends
   `SUCCESS` below its `f_abstol` of 6e-13 (with `√eps`: `LINESEARCH_FAILED` at 6.7e-7), and 10
