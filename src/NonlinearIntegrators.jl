@@ -53,9 +53,6 @@ using AbstractNeuralNetworks
 using NeuralNetworkParameters: NeuralNetworkParameters, NetworkParameters
 using LinearAlgebra
 using ForwardDiff
-# `import`, not `using`: only the splitting methods are needed, for `RidgeSplitting`, and every
-# call site says `GeometricIntegrators.`, as GeometricIntegrators exports many integrator names.
-import GeometricIntegrators
 
 include("methods.jl")
 export ShallowNetMethod, DenseNetMethod, NetworkIntegratorMethod
